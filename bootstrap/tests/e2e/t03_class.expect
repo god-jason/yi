@@ -1,0 +1,16 @@
+device start 1
+Device(1)
+motor start 2 100
+250 Motor(2, 250)
+motor start 2 250
+iface read 250
+iface after 300
+true true false
+as cast 300
+static 2
+struct value 7 100
+sizeof 8 4
+enum 2 3
+warm
+caught range: negative speed
+finally

@@ -1,0 +1,40 @@
+// ============================================================================
+// YI 标准库 —— os/os_info
+// 系统信息（平台无关部分）；平台实现位于 os_info_windows.y / os_info_linux.y。
+// ============================================================================
+
+function os_info_platform(): string {
+    return os_platform()
+}
+
+function os_info_cwd(): string {
+    return os.getcwd()
+}
+
+function os_info_pid(): int {
+    return os.getpid()
+}
+
+function os_info_env(name: string, fallback: string): string {
+    var v = os.getenv(name)
+    if v.length == 0 {
+        return fallback
+    }
+    return v
+}
+
+/* 形如 "windows/x64 pid=123 cwd=..." 的一行摘要 */
+function os_info_summary(): string {
+    return os_platform() + "/" + os_arch() + " pid=" + (string)os.getpid() +
+           " cwd=" + os.getcwd()
+}
+
+function os_info_args(): Array<string> {
+    var out: Array<string> = []
+    var i = 1
+    while i < os.argc() {
+        out.add(os.argv(i))
+        i += 1
+    }
+    return out
+}

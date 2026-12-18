@@ -1,0 +1,597 @@
+// ============================================================================
+// YI 正式编译器 yi —— 命令行入口（自包含实现，不依赖初代编译器）
+//
+// 管线：源文件收集（平台后缀）→ 词法 → 语法 → 语义 → x86-64 汇编
+//       → gcc 汇编为目标文件 → 与 libyirt.a 链接为可执行文件
+//
+// 用法：yi [选项] <入口.y> [更多.y ...]
+//   -o <文件>          输出可执行文件
+//   --target <目标>    目标三元组或 arch-os 简写
+//   --list-targets     打印目标矩阵
+//   --emit=tokens      输出词法单元
+//   --emit=ast         输出语法树（声明结构）
+//   --emit=asm         只生成汇编并输出路径
+//   --emit=check       仅做前端 + 语义检查
+//   --lib              库方式编译（不要求 main，产出 .yo 目标文件）
+//   --test             启用 <base>_test.y 与 test 块
+//   -v, --verbose      详细过程
+// ============================================================================
+
+class Options {
+    var inputs: Array<string>
+    var targetName: string = "x86_64-windows-gnu"
+    var output: string = ""
+    var emit: string = ""
+    var lib: bool = false
+    var testMode: bool = false
+    var verbose: bool = false
+    var keep: bool = false
+    var wantHelp: bool = false
+    var wantVersion: bool = false
+    var wantTargets: bool = false
+
+    init() {
+        this.inputs = []
+    }
+}
+
+function usage(): void {
+    print("YI 语言正式编译器 yi 1.0（YI 实现，自带 x86-64 后端）")
+    print("用法: yi [选项] <入口.y> [更多.y ...]")
+    print("")
+    print("选项:")
+    print("  -o <文件>          指定输出文件")
+    print("  --target <目标>    目标三元组或 arch-os 简写（默认 x86_64-windows-gnu）")
+    print("  --list-targets     打印目标矩阵")
+    print("  --emit=tokens      输出词法单元")
+    print("  --emit=ast         输出语法树")
+    print("  --emit=asm         只生成汇编")
+    print("  --emit=check       仅做词法/语法/语义检查")
+    print("  --lib              库方式编译（不要求 main，产出 .yo）")
+    print("  --test             启用 <base>_test.y 与 test 块")
+    print("  --keep             保留 .s/.o 中间文件")
+    print("  -v, --verbose      显示过程")
+    print("  --version          显示版本")
+    print("  -h, --help         显示帮助")
+    print("")
+    print("平台后缀（Go 风格）：<base>_windows.y / <base>_linux.y / <base>_darwin.y /")
+    print("                    <base>_unix.y / <base>_test.y")
+}
+
+function parseArgs(o: Options, bag: DiagBag): void {
+    var argc = os.argc()
+    var i = 1
+    while i < argc {
+        var a = os.argv(i)
+        if a == "-h" || a == "--help" {
+            o.wantHelp = true
+        } else if a == "--version" {
+            o.wantVersion = true
+        } else if a == "--list-targets" {
+            o.wantTargets = true
+        } else if a == "--lib" {
+            o.lib = true
+        } else if a == "--test" {
+            o.testMode = true
+        } else if a == "--keep" {
+            o.keep = true
+        } else if a == "-v" || a == "--verbose" {
+            o.verbose = true
+        } else if a == "-o" {
+            i += 1
+            if i < argc {
+                o.output = os.argv(i)
+            } else {
+                bag.error("yi", 0, 0, "C0001", "选项 -o 需要文件名")
+            }
+        } else if a == "--target" {
+            i += 1
+            if i < argc {
+                o.targetName = os.argv(i)
+            } else {
+                bag.error("yi", 0, 0, "C0001", "选项 --target 需要目标名")
+            }
+        } else if a.startsWith("--target=") {
+            o.targetName = a.substring(9, a.length - 9)
+        } else if a.startsWith("--emit=") {
+            o.emit = a.substring(7, a.length - 7)
+        } else if a.startsWith("-") {
+            bag.error("yi", 0, 0, "C0001", "未知选项 '" + a + "'")
+        } else {
+            o.inputs.add(a)
+        }
+        i += 1
+    }
+}
+
+/* ------------------------------------------------------------ 路径工具 */
+
+function lastSlash(path: string): int {
+    var last = -1
+    var i = 0
+    while i < path.length {
+        var c = path.charCodeAt(i)
+        if c == 47 || c == 92 {
+            last = i
+        }
+        i += 1
+    }
+    return last
+}
+
+function dirOf(path: string): string {
+    var last = lastSlash(path)
+    if last < 0 {
+        return ""
+    }
+    return path.substring(0, last + 1)
+}
+
+function fileOf(path: string): string {
+    var last = lastSlash(path)
+    return path.substring(last + 1, path.length - last - 1)
+}
+
+function stemOf(name: string): string {
+    if name.endsWith(".y") {
+        return name.substring(0, name.length - 2)
+    }
+    return name
+}
+
+function replaceExt(path: string, ext: string): string {
+    var last = lastSlash(path)
+    var dot = -1
+    var i = path.length - 1
+    while i > last {
+        if path.charCodeAt(i) == 46 {
+            dot = i
+            break
+        }
+        i -= 1
+    }
+    if dot < 0 {
+        return path + ext
+    }
+    return path.substring(0, dot) + ext
+}
+
+function hostPath(p: string): string {
+    if os.getenv("OS") == "Windows_NT" {
+        var out = ""
+        var i = 0
+        while i < p.length {
+            if p.charCodeAt(i) == 47 {
+                out = out + "\\"
+            } else {
+                out = out + p.substring(i, 1)
+            }
+            i += 1
+        }
+        return out
+    }
+    return p
+}
+
+function hasSpace(s: string): bool {
+    var i = 0
+    while i < s.length {
+        if s.charCodeAt(i) == 32 {
+            return true
+        }
+        i += 1
+    }
+    return false
+}
+
+function quoteArg(s: string): string {
+    var p = hostPath(s)
+    if hasSpace(p) {
+        return "\"" + p + "\""
+    }
+    return p
+}
+
+function containsStr(xs: Array<string>, s: string): bool {
+    for x in xs {
+        if x == s {
+            return true
+        }
+    }
+    return false
+}
+
+/* ------------------------------------------------------- 源文件收集 */
+
+function suffixMatches(path: string, t: Target, testMode: bool): bool {
+    var stem = stemOf(fileOf(path))
+    if stem.endsWith("_windows") {
+        return t.os == "windows"
+    }
+    if stem.endsWith("_linux") {
+        return t.os == "linux"
+    }
+    if stem.endsWith("_darwin") {
+        return t.os == "darwin"
+    }
+    if stem.endsWith("_unix") {
+        return t.isUnix()
+    }
+    if stem.endsWith("_test") {
+        return testMode
+    }
+    return true
+}
+
+function addCompanions(files: Array<string>, path: string, t: Target, testMode: bool): void {
+    var dir = dirOf(path)
+    var stem = stemOf(fileOf(path))
+    var sfx: Array<string> = []
+    if t.os == "windows" {
+        sfx.add("_windows")
+    }
+    if t.os == "linux" {
+        sfx.add("_linux")
+    }
+    if t.os == "darwin" {
+        sfx.add("_darwin")
+    }
+    if t.isUnix() {
+        sfx.add("_unix")
+    }
+    if testMode {
+        sfx.add("_test")
+    }
+    for s in sfx {
+        var cand = dir + stem + s + ".y"
+        if File.exists(cand) && !containsStr(files, cand) {
+            files.add(cand)
+        }
+    }
+}
+
+function gatherInputs(o: Options, t: Target, bag: DiagBag): Array<string> {
+    var files: Array<string> = []
+    if o.inputs.length == 0 {
+        return files
+    }
+    var entry = o.inputs[0]
+    if !File.exists(entry) {
+        if File.exists(entry + ".y") {
+            entry = entry + ".y"
+        } else {
+            bag.error("yi", 0, 0, "F0001", "无法打开源文件 '" + entry + "'")
+            return files
+        }
+    }
+    if !suffixMatches(entry, t, o.testMode) {
+        bag.error("yi", 0, 0, "C0005", "入口文件 '" + entry + "' 的平台后缀与目标 " + t.triple +
+                  " 不匹配")
+        return files
+    }
+    files.add(entry)
+    addCompanions(files, entry, t, o.testMode)
+    var k = 1
+    while k < o.inputs.length {
+        var p = o.inputs[k]
+        if !File.exists(p) {
+            if File.exists(p + ".y") {
+                p = p + ".y"
+            }
+        }
+        if !File.exists(p) {
+            bag.error("yi", 0, 0, "F0001", "无法打开源文件 '" + o.inputs[k] + "'")
+        } else if !suffixMatches(p, t, o.testMode) {
+            if o.verbose {
+                print("[skip] " + p + "（平台后缀与 " + t.os + " 不匹配）")
+            }
+        } else if !containsStr(files, p) {
+            files.add(p)
+            addCompanions(files, p, t, o.testMode)
+        }
+        k += 1
+    }
+    return files
+}
+
+function finish(bag: DiagBag): void {
+    var n = bag.emitAll()
+    if n > 0 {
+        print("yi: " + bag.summary())
+        os.exit(1)
+    }
+}
+
+/* ------------------------------------------------------------ 前端 */
+
+function dumpTokens(path: string, bag: DiagBag): void {
+    var src = new SourceText(path)
+    if !src.present {
+        bag.error(path, 0, 0, "F0001", "无法读取源文件")
+        return
+    }
+    var lx = new Lexer(path, src.text, bag)
+    lx.scanAll()
+    for t in lx.toks {
+        print("  " + t.describe())
+    }
+    print("yi: 共 " + (string)lx.toks.length + " 个词法单元")
+}
+
+function dumpDecls(prog: Node): void {
+    for d in prog.kids {
+        if d.kind == "function" {
+            print("  第 " + (string)d.line + " 行  function " + d.name + "（参数 " +
+                  (string)d.params.length + " 个）")
+        } else if d.kind == "class" || d.kind == "interface" {
+            var methods = 0
+            var fields = 0
+            for m in d.params {
+                if m.kind == "field" {
+                    fields += 1
+                } else {
+                    methods += 1
+                }
+            }
+            for m in d.kids {
+                if m.kind == "imethod" {
+                    methods += 1
+                }
+            }
+            print("  第 " + (string)d.line + " 行  " + d.kind + " " + d.name + "（字段 " +
+                  (string)fields + "，方法 " + (string)methods + "）")
+        } else if d.kind == "enum" {
+            print("  第 " + (string)d.line + " 行  enum " + d.name + "（枚举项 " +
+                  (string)d.kids.length + "）")
+        } else if d.kind == "test" {
+            print("  第 " + (string)d.line + " 行  test \"" + d.name + "\"")
+        } else if d.kind == "global" {
+            print("  第 " + (string)d.line + " 行  global " + d.name)
+        }
+    }
+}
+
+/* 运行时库查找 */
+function findRuntime(): string {
+    var cands: Array<string> = ["bootstrap/libyirt.a", "libyirt.a", "../bootstrap/libyirt.a"]
+    for c in cands {
+        if File.exists(c) {
+            return c
+        }
+    }
+    return ""
+}
+
+function runCmd(cmd: string, verbose: bool): int {
+    if verbose {
+        print("[cmd] " + cmd)
+    }
+    return os.exec(cmd)
+}
+
+/* ------------------------------------------------------------ 入口 */
+
+function main(): void {
+    var bag = new DiagBag()
+    var o = new Options()
+    parseArgs(o, bag)
+
+    if o.wantHelp {
+        usage()
+        return
+    }
+    if o.wantVersion {
+        print("yi 1.0.0：YI 语言正式编译器（YI 实现，内置 x86-64 后端）")
+        return
+    }
+    var table = new TargetTable()
+    if o.wantTargets {
+        table.printAll()
+        return
+    }
+    if bag.hasErrors() {
+        finish(bag)
+        return
+    }
+    if o.inputs.length == 0 {
+        usage()
+        os.exit(2)
+    }
+
+    var target = table.resolve(o.targetName)
+    if target == nil {
+        bag.error("yi", 0, 0, "C0003", "未知目标 '" + o.targetName + "'，可用 --list-targets 查看")
+        finish(bag)
+        return
+    }
+
+    var files = gatherInputs(o, target, bag)
+    if bag.hasErrors() {
+        finish(bag)
+        return
+    }
+    if files.length == 0 {
+        bag.error("yi", 0, 0, "C0006", "没有可编译的源文件")
+        finish(bag)
+        return
+    }
+    if o.verbose {
+        print("yi: 目标 " + target.describe())
+        print("yi: 编译单元 " + (string)files.length + " 个文件")
+        for f in files {
+            print("  [unit] " + f)
+        }
+    }
+
+    if o.emit == "tokens" {
+        dumpTokens(files[0], bag)
+        finish(bag)
+        return
+    }
+
+    /* 语法分析：每个文件单独解析后合并为一个模块 */
+    var prog = new Node("program", 1, 1)
+    var total_tokens = 0
+    var has_main = false
+    for f in files {
+        var src = new SourceText(f)
+        if !src.present {
+            bag.error(f, 0, 0, "F0001", "无法读取源文件")
+            continue
+        }
+        if src.isEmpty() {
+            bag.warn(f, 1, 1, "F0002", "空源文件")
+        }
+        var lx = new Lexer(f, src.text, bag)
+        lx.scanAll()
+        total_tokens += lx.toks.length
+        var ps = new Parser(f, lx.toks, bag)
+        var one = ps.parse()
+        for d in one.kids {
+            if d.kind == "function" && d.name == "main" {
+                has_main = true
+            }
+            prog.kids.add(d)
+        }
+        if o.verbose {
+            print("[语法] " + f + "：" + (string)one.kids.length + " 个顶层声明，" +
+                  (string)src.lineCount() + " 行")
+        }
+    }
+    if bag.hasErrors() {
+        finish(bag)
+        return
+    }
+
+    if o.emit == "ast" {
+        print("yi: 语法树（" + (string)files.length + " 个文件，" + (string)total_tokens + " 个词法单元）")
+        dumpDecls(prog)
+        finish(bag)
+        return
+    }
+
+    /* 语义分析：字长与对象头大小随目标变化（32 位目标指针 4 字节） */
+    var word = 8
+    if target.arch == "x86" || target.arch == "arm" {
+        word = 4
+    }
+    var hdr = 24
+    if word == 4 {
+        hdr = 20
+    }
+    var sema = new Sema(files[0], prog, bag, word, hdr)
+    var ok = sema.analyze()
+    if !ok || bag.hasErrors() {
+        finish(bag)
+        return
+    }
+    if o.verbose {
+        print("[语义] 类型 " + (string)sema.classes.length + " 个，函数 " +
+              (string)sema.funcs.length + " 个")
+    }
+    if !has_main && !o.lib && !o.testMode {
+        bag.error(files[0], 1, 1, "C0004", "未找到入口函数 'main'（库编译请加 --lib）")
+        finish(bag)
+        return
+    }
+
+    print("yi: 前端通过 —— " + (string)files.length + " 个文件，" + (string)total_tokens +
+          " 个词法单元，目标 " + target.triple)
+
+    if o.emit == "check" {
+        return
+    }
+
+    /* 代码生成 */
+    var testCount = 0
+    for d in prog.kids {
+        if d.kind == "test" {
+            testCount += 1
+        }
+    }
+    if !has_main && !o.lib && testCount == 0 {
+        bag.error(files[0], 1, 1, "C0004", "未找到入口函数 'main'（库编译请加 --lib）")
+        finish(bag)
+        return
+    }
+    var wantMain = !o.lib && o.emit != "asm" && (has_main || testCount > 0)
+    /* 选择平台与指令后端：同一份 AST 走不同实现 */
+    var pf = new PlatformTable().create(target.arch, target.os)
+    var out: Array<string> = []
+    var be = new BackendTable().create(target.arch, target.os, out)
+    var cg = new Cg(sema, wantMain, be, pf, out)
+    cg.generate()
+    if cg.errors > 0 {
+        print("yi: 代码生成失败（" + (string)cg.errors + " 处）")
+        os.exit(1)
+    }
+
+    var outBase = o.output
+    if outBase.length == 0 {
+        outBase = files[0]
+    }
+    var asmPath = replaceExt(outBase, ".s")
+    cg.writeTo(asmPath)
+    if o.verbose {
+        print("[代码生成] " + target.arch + " 后端 / " + pf.osName() + " 平台，" +
+              (string)out.length + " 行汇编")
+    }
+    if o.emit == "asm" {
+        print(asmPath)
+        return
+    }
+
+    /* 汇编：库编译直接产出 .yo，可执行文件产出 .o */
+    var objPath = replaceExt(outBase, ".o")
+    if o.lib {
+        objPath = o.output
+        if objPath.length == 0 {
+            objPath = replaceExt(files[0], ".yo")
+        }
+    }
+    /* 工具链：Windows x64 用本机 MinGW，其余目标需要交叉工具链 */
+    if !pf.localToolchain() {
+        print("yi: 已生成 " + target.arch + "-" + pf.osName() + " 汇编：" + asmPath)
+        print("    本机缺少该目标的工具链，未汇编/链接。")
+        print("    " + pf.hint())
+        return
+    }
+    var rc = runCmd(pf.assembleCmd(asmPath, objPath, target.triple), o.verbose)
+    if rc != 0 {
+        print("yi: 汇编失败")
+        os.exit(1)
+    }
+
+    if o.lib {
+        print(objPath)
+        if !o.keep {
+            File.remove(asmPath)
+        }
+        return
+    }
+
+    var exePath = o.output
+    if exePath.length == 0 {
+        exePath = replaceExt(files[0], target.exeSuffix())
+    }
+    var rt = ""
+    for cand in pf.runtimeLibs() {
+        if File.exists(cand) {
+            rt = cand
+        }
+    }
+    if rt.length == 0 {
+        print("yi: 未找到运行时库（" + pf.osName() + " 目标；请按 README 交叉构建 libyirt）")
+        os.exit(1)
+    }
+    var rc2 = runCmd(pf.linkCmd(objPath, rt, exePath, target.triple), o.verbose)
+    if rc2 != 0 {
+        print("yi: 链接失败")
+        os.exit(1)
+    }
+    if !o.keep {
+        File.remove(asmPath)
+        File.remove(objPath)
+    }
+    print("yi: 生成 " + exePath)
+}

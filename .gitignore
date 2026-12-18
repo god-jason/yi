@@ -1,6 +1,13 @@
 # Prerequisites
 *.d
 
+# YI 构建产物
+build/
+bootstrap/build/
+.xmake/
+*.s
+*.yo
+
 # Object files
 *.o
 *.ko
@@ -53,3 +60,7 @@ dkms.conf
 
 # debug information files
 *.dwo
+/bootstrap/build
+.xmake
+/.screenshots
+/build

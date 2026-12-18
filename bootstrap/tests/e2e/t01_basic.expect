@@ -1,0 +1,16 @@
+add 13
+sub 7
+mul 30
+div 3
+rem 1
+float 6
+cmp true false true
+logic true true
+bit 2 7 5 24 3
+while 10
+for 4
+range 15
+fib 55
+neg 7 6
+f 3 true
+ternary 100

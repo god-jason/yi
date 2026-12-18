@@ -1,0 +1,200 @@
+// ============================================================================
+// 示例：递归下降表达式求值器（词法 + 语法 + 求值，面向对象）
+// 支持 + - * / % 括号 一元负号，整数与浮点。
+//   build/yi.exe examples/calc.y -o build/calc.exe
+//   build/calc.exe "1 + 2 * (3 - 4)"
+// ============================================================================
+
+enum TKind: int {
+    NUM = 0
+    OP = 1
+    END = 2
+}
+
+class Tk {
+    var kind: TKind = TKind.END
+    var text: string = ""
+    var value: float = 0.0
+
+    init(kind: TKind, text: string, value: float) {
+        this.kind = kind
+        this.text = text
+        this.value = value
+    }
+}
+
+class Scanner {
+    var src: string = ""
+    var pos: int = 0
+    var toks: Array<Tk>
+
+    init(src: string) {
+        this.src = src
+        this.toks = []
+    }
+
+    isDigit(c: int): bool {
+        return c >= 48 && c <= 57
+    }
+
+    isSpace(c: int): bool {
+        return c == 32 || c == 9 || c == 13 || c == 10
+    }
+
+    scanAll(): Array<Tk> {
+        while this.pos < this.src.length {
+            var c = this.src.charCodeAt(this.pos)
+            if this.isSpace(c) {
+                this.pos += 1
+            } else if this.isDigit(c) || c == 46 {
+                this.scanNumber()
+            } else {
+                this.toks.add(new Tk(TKind.OP, this.src.substring(this.pos, 1), 0.0))
+                this.pos += 1
+            }
+        }
+        this.toks.add(new Tk(TKind.END, "", 0.0))
+        return this.toks
+    }
+
+    scanNumber(): void {
+        var start = this.pos
+        var dot = false
+        while this.pos < this.src.length {
+            var c = this.src.charCodeAt(this.pos)
+            if this.isDigit(c) {
+                this.pos += 1
+            } else if c == 46 && !dot {
+                dot = true
+                this.pos += 1
+            } else {
+                break
+            }
+        }
+        var text = this.src.substring(start, this.pos - start)
+        this.toks.add(new Tk(TKind.NUM, text, text.toFloat()))
+    }
+}
+
+// 语法分析 + 立即求值
+class Parser {
+    var toks: Array<Tk>
+    var i: int = 0
+    var error: string = ""
+
+    init(toks: Array<Tk>) {
+        this.toks = toks
+    }
+
+    cur(): Tk {
+        return this.toks[this.i]
+    }
+
+    take(): Tk {
+        var t = this.toks[this.i]
+        this.i += 1
+        return t
+    }
+
+    expr(): float {
+        var left = this.term()
+        while this.error.length == 0 && this.cur().kind == TKind.OP {
+            var op = this.cur().text
+            if op != "+" && op != "-" {
+                break
+            }
+            this.take()
+            var right = this.term()
+            if op == "+" {
+                left = left + right
+            } else {
+                left = left - right
+            }
+        }
+        return left
+    }
+
+    term(): float {
+        var left = this.unary()
+        while this.error.length == 0 && this.cur().kind == TKind.OP {
+            var op = this.cur().text
+            if op != "*" && op != "/" && op != "%" {
+                break
+            }
+            this.take()
+            var right = this.unary()
+            if op == "*" {
+                left = left * right
+            } else if op == "/" {
+                if right == 0.0 {
+                    this.error = "除数为 0"
+                    return 0.0
+                }
+                left = left / right
+            } else {
+                left = left % right
+            }
+        }
+        return left
+    }
+
+    unary(): float {
+        if this.cur().kind == TKind.OP && this.cur().text == "-" {
+            this.take()
+            return -this.unary()
+        }
+        return this.primary()
+    }
+
+    primary(): float {
+        var t = this.take()
+        if t.kind == TKind.NUM {
+            return t.value
+        }
+        if t.kind == TKind.OP && t.text == "(" {
+            var v = this.expr()
+            var close = this.take()
+            if !(close.kind == TKind.OP && close.text == ")") {
+                this.error = "缺少 ')'"
+            }
+            return v
+        }
+        this.error = "意外的记号 '" + t.text + "'"
+        return 0.0
+    }
+
+    evaluateAll(): float {
+        var v = this.expr()
+        if this.error.length == 0 {
+            var t = this.cur()
+            if t.kind != TKind.END {
+                this.error = "多余的记号 '" + t.text + "'"
+            }
+        }
+        return v
+    }
+}
+
+function evaluate(text: string): float {
+    var sc = new Scanner(text)
+    var ps = new Parser(sc.scanAll())
+    var v = ps.evaluateAll()
+    if ps.error.length > 0 {
+        print("错误: " + ps.error)
+        return 0.0
+    }
+    return v
+}
+
+function main(): void {
+    var args = os.argc()
+    if args > 1 {
+        var text = os.argv(1)
+        print(text + " = " + (string)evaluate(text))
+        return
+    }
+    var samples: Array<string> = ["1 + 2 * 3", "(1 + 2) * 3", "-4 + 10 % 3", "2 * (3 + 4) - 5 / 2"]
+    for s in samples {
+        print(s + " = " + (string)evaluate(s))
+    }
+}

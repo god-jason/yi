@@ -1,0 +1,12 @@
+body
+defer 1
+defer 2
+using db
+caught: boom
+cleanup
+generic class 42
+generic fn hello 7
+lambda 42
+lambda expr 7
+iface any 0
+dispose db

@@ -1,0 +1,1435 @@
+/*
+ * YI 运行时库实现（初代 C 版本）
+ */
+#include "yi_rt.h"
+
+#include <math.h>
+#include <setjmp.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#ifdef _WIN32
+#include <windows.h>
+#include <direct.h>
+#include <fcntl.h>
+#include <io.h>
+#else
+#include <unistd.h>
+#include <sys/stat.h>
+#endif
+
+/* 运行时构造：统一输出为二进制模式，保证跨平台换行一致 */
+__attribute__((constructor)) static void yi_rt_ctor(void) {
+#ifdef _WIN32
+    _setmode(_fileno(stdout), _O_BINARY);
+    _setmode(_fileno(stderr), _O_BINARY);
+#endif
+}
+
+/* ================================================================ 对象头 */
+
+typedef struct yi_string {
+    yi_header h;
+    int64_t len;
+    char *data;
+} yi_string;
+
+typedef struct yi_array {
+    yi_header h;
+    int64_t len;
+    int64_t cap;
+    yi_value *items;
+} yi_array;
+
+typedef struct yi_entry {
+    yi_value key;
+    yi_value val;
+    int64_t used;
+} yi_entry;
+
+typedef struct yi_map {
+    yi_header h;
+    int64_t len;
+    int64_t cap;
+    yi_entry *entries;
+} yi_map;
+
+typedef struct yi_buffer {
+    yi_header h;
+    int64_t len;
+    int64_t cap;
+    unsigned char *data;
+} yi_buffer;
+
+typedef struct yi_file {
+    yi_header h;
+    FILE *fp;
+} yi_file;
+
+/* 内建类型描述符 */
+static void **yi_empty_vtable[1];
+yi_type yi_string_type;
+yi_type yi_array_type;
+yi_type yi_map_type;
+yi_type yi_set_type;
+yi_type yi_buffer_type;
+yi_type yi_file_type;
+yi_type yi_error_type;
+
+static void init_types(void) {
+    yi_string_type.vtable = yi_empty_vtable;
+    yi_string_type.name = "string";
+    yi_string_type.size = (int64_t)sizeof(yi_string);
+    yi_string_type.kind = 1;
+    yi_array_type.vtable = yi_empty_vtable;
+    yi_array_type.name = "Array";
+    yi_array_type.size = (int64_t)sizeof(yi_array);
+    yi_array_type.kind = 1;
+    yi_map_type.vtable = yi_empty_vtable;
+    yi_map_type.name = "Map";
+    yi_map_type.size = (int64_t)sizeof(yi_map);
+    yi_map_type.kind = 1;
+    yi_set_type = yi_map_type;
+    yi_set_type.name = "Set";
+    yi_buffer_type.vtable = yi_empty_vtable;
+    yi_buffer_type.name = "Buffer";
+    yi_buffer_type.size = (int64_t)sizeof(yi_buffer);
+    yi_buffer_type.kind = 1;
+    yi_file_type.vtable = yi_empty_vtable;
+    yi_file_type.name = "File";
+    yi_file_type.size = (int64_t)sizeof(yi_file);
+    yi_file_type.kind = 1;
+    yi_error_type.vtable = yi_empty_vtable;
+    yi_error_type.name = "Error";
+    yi_error_type.size = 48;
+    yi_error_type.kind = 1;
+}
+
+/* ================================================================ 内存 */
+
+void *yi_alloc(int64_t size) {
+    if (size < 8) size = 8;
+    void *p = calloc(1, (size_t)size);
+    if (!p) {
+        fprintf(stderr, "yi: out of memory (%lld bytes)\n", (long long)size);
+        exit(2);
+    }
+    return p;
+}
+
+void *yi_new_object(void *type_desc) {
+    yi_type *t = (yi_type *)type_desc;
+    int64_t size = t ? t->size : 32;
+    yi_header *h = (yi_header *)yi_alloc(size);
+    h->type = type_desc;
+    h->rc = 1;
+    h->flags = 0;
+    return h;
+}
+
+void yi_retain(void *obj) {
+    if (!obj) return;
+    yi_header *h = (yi_header *)obj;
+    if (h->rc < 0 || (h->flags & YI_FLAG_STATIC)) return;
+    h->rc++;
+}
+
+void yi_release(void *obj) {
+    if (!obj) return;
+    yi_header *h = (yi_header *)obj;
+    if (h->rc < 0 || (h->flags & YI_FLAG_STATIC)) return;
+    h->rc--;
+    if (h->rc > 0) return;
+    yi_type *t = (yi_type *)h->type;
+    if (t && t->dtor) t->dtor(obj);
+    free(obj);
+}
+
+/* ================================================================ 类型 */
+
+static void yi_init_once(void) {
+    static int done = 0;
+    if (!done) {
+        done = 1;
+        init_types();
+    }
+}
+
+int64_t yi_is_instance(void *obj, void *desc) {
+    if (!obj) return 0;
+    yi_header *h = (yi_header *)obj;
+    yi_type *t = (yi_type *)h->type;
+    yi_type *want = (yi_type *)desc;
+    if (!want) return 1;
+    for (; t; t = t->parent) {
+        if (t == want) return 1;
+        if (t->name && want->name && strcmp(t->name, want->name) == 0) return 1;
+    }
+    return 0;
+}
+
+static void *g_type_err;
+static void *g_range_err;
+static void *g_io_err;
+
+void yi_set_error_descs(void *runtime_err, void *range_err, void *type_err, void *assert_err,
+                        void *io_err, void *overflow_err) {
+    yi_init_once();
+    g_type_err = type_err ? type_err : runtime_err;
+    g_range_err = range_err ? range_err : runtime_err;
+    g_io_err = io_err ? io_err : runtime_err;
+    (void)assert_err;
+    (void)overflow_err;
+}
+
+static void yi_throw_impl(void *err);
+
+void *yi_as(void *obj, void *desc) {
+    if (!obj) return NULL;
+    if (!yi_is_instance(obj, desc)) {
+        yi_throw_impl(yi_error_new(g_type_err, yi_string_new_static("type cast failed")));
+    }
+    return obj;
+}
+
+void **yi_itab(void *obj, int64_t iface_id) {
+    if (!obj) return NULL;
+    yi_header *h = (yi_header *)obj;
+    yi_type *t = (yi_type *)h->type;
+    for (; t; t = t->parent) {
+        for (int64_t i = 0; i < t->iface_count; i++) {
+            if (t->ifaces[i].id == iface_id) return t->ifaces[i].tab;
+        }
+    }
+    return NULL;
+}
+
+/* ================================================================ 异常 */
+
+static yi_try_frame *g_try_top;
+static void *g_current_error;
+
+static void *g_overflow_err;
+static void *g_assert_err;
+
+void yi_try_push(yi_try_frame *fr) {
+    fr->prev = g_try_top;
+    g_try_top = fr;
+}
+
+void yi_try_pop(void) {
+    if (g_try_top) g_try_top = (yi_try_frame *)g_try_top->prev;
+}
+
+void *yi_error_new(void *desc, void *msg) {
+    yi_init_once();
+    if (!desc) desc = &yi_error_type;
+    yi_header *h = (yi_header *)yi_new_object(desc);
+    int64_t *fields = (int64_t *)((char *)h + 24);
+    fields[0] = 0;              /* code */
+    fields[1] = (int64_t)msg;   /* message */
+    fields[2] = 0;              /* cause */
+    return h;
+}
+
+void *yi_error_message(void *err) {
+    if (!err) return NULL;
+    int64_t *fields = (int64_t *)((char *)err + 24);
+    return (void *)fields[1];
+}
+
+static void yi_throw_impl(void *err) {
+    if (!err) err = yi_error_new(g_type_err, yi_string_new_static("nil error"));
+    g_current_error = err;
+    if (!g_try_top) {
+        void *msg = yi_error_message(err);
+        yi_header *h = (yi_header *)err;
+        yi_type *t = (yi_type *)h->type;
+        fflush(stdout);
+        fprintf(stderr, "uncaught error (%s): %s\n", t && t->name ? t->name : "Error",
+                msg ? yi_str_cstr(msg) : "");
+        exit(1);
+    }
+    yi_jump_ctx(g_try_top);
+}
+
+void yi_throw(void *err) { yi_throw_impl(err); }
+
+void yi_rethrow(void) { yi_throw_impl(g_current_error); }
+
+void *yi_current_error(void) { return g_current_error; }
+
+void yi_throw_overflow(void) {
+    yi_throw_impl(yi_error_new(g_overflow_err ? g_overflow_err : g_range_err,
+                              yi_string_new_static("integer overflow")));
+}
+void yi_throw_div0(void) {
+    yi_throw_impl(yi_error_new(g_range_err, yi_string_new_static("division by zero")));
+}
+void yi_throw_null(void) {
+    yi_throw_impl(yi_error_new(g_type_err, yi_string_new_static("nil pointer dereference")));
+}
+void yi_throw_bounds(void) {
+    yi_throw_impl(yi_error_new(g_range_err, yi_string_new_static("index out of bounds")));
+}
+void yi_throw_cast(void) {
+    yi_throw_impl(yi_error_new(g_type_err, yi_string_new_static("invalid cast")));
+}
+
+/* ================================================================ 清理栈 */
+
+typedef struct yi_cleanup {
+    void (*fn)(void *);
+    void *env;
+} yi_cleanup;
+
+static yi_cleanup *g_cleanups;
+static int64_t g_cleanup_len;
+static int64_t g_cleanup_cap;
+
+int64_t yi_cleanup_mark(void) { return g_cleanup_len; }
+
+void yi_cleanup_push(void (*fn)(void *), void *env) {
+    if (g_cleanup_len == g_cleanup_cap) {
+        g_cleanup_cap = g_cleanup_cap ? g_cleanup_cap * 2 : 32;
+        g_cleanups = (yi_cleanup *)realloc(g_cleanups, sizeof(yi_cleanup) * (size_t)g_cleanup_cap);
+    }
+    g_cleanups[g_cleanup_len].fn = fn;
+    g_cleanups[g_cleanup_len].env = env;
+    g_cleanup_len++;
+}
+
+void yi_cleanup_run(int64_t to) {
+    while (g_cleanup_len > to) {
+        g_cleanup_len--;
+        yi_cleanup c = g_cleanups[g_cleanup_len];
+        if (c.fn) c.fn(c.env);
+    }
+}
+
+/* ================================================================ 字符串 */
+
+static yi_string *str_alloc(int64_t len, int64_t total) {
+    yi_init_once();
+    yi_string *s = (yi_string *)yi_alloc((int64_t)sizeof(yi_string));
+    s->h.type = &yi_string_type;
+    s->h.rc = 1;
+    s->len = len;
+    s->data = (char *)yi_alloc(total + 1);
+    s->data[total] = '\0';
+    return s;
+}
+
+void *yi_string_new(const char *c) {
+    if (!c) c = "";
+    size_t n = strlen(c);
+    yi_string *s = str_alloc((int64_t)n, (int64_t)n);
+    memcpy(s->data, c, n);
+    return s;
+}
+
+void *yi_string_new_static(const char *c) {
+    static yi_string *cache[64];
+    static const char *keys[64];
+    static int count = 0;
+    yi_init_once();
+    for (int i = 0; i < count; i++) {
+        if (strcmp(keys[i], c ? c : "") == 0) return cache[i];
+    }
+    yi_string *s = str_alloc(c ? (int64_t)strlen(c) : 0, c ? (int64_t)strlen(c) : 0);
+    if (c) memcpy(s->data, c, strlen(c));
+    s->h.flags |= YI_FLAG_STATIC;
+    s->h.rc = -1;
+    if (count < 64) {
+        keys[count] = c ? c : "";
+        cache[count] = s;
+        count++;
+    }
+    return s;
+}
+
+const char *yi_str_cstr(void *sv) {
+    if (!sv) return "";
+    yi_string *s = (yi_string *)sv;
+    return s->data ? s->data : "";
+}
+
+void *yi_string_from_i64(int64_t v) {
+    char buf[32];
+    snprintf(buf, sizeof(buf), "%lld", (long long)v);
+    return yi_string_new(buf);
+}
+
+void *yi_string_from_u64(uint64_t v) {
+    char buf[32];
+    snprintf(buf, sizeof(buf), "%llu", (unsigned long long)v);
+    return yi_string_new(buf);
+}
+
+void *yi_string_from_f64(double v) {
+    char buf[64];
+    snprintf(buf, sizeof(buf), "%g", v);
+    return yi_string_new(buf);
+}
+
+void *yi_string_from_bool(int64_t v) { return yi_string_new_static(v ? "true" : "false"); }
+
+void *yi_string_concat(void *a, void *b) {
+    if (!a) a = yi_string_new_static("");
+    if (!b) b = yi_string_new_static("");
+    yi_string *x = (yi_string *)a;
+    yi_string *y = (yi_string *)b;
+    yi_string *r = str_alloc(x->len + y->len, x->len + y->len);
+    if (x->len) memcpy(r->data, x->data, (size_t)x->len);
+    if (y->len) memcpy(r->data + x->len, y->data, (size_t)y->len);
+    return r;
+}
+
+void *yi_to_string(yi_value *v) {
+    if (!v) return yi_string_new_static("nil");
+    switch (v->tag) {
+        case YI_TAG_NIL: return yi_string_new_static("nil");
+        case YI_TAG_BOOL: return yi_string_from_bool(v->payload);
+        case YI_TAG_INT: return yi_string_from_i64(v->payload);
+        case YI_TAG_UINT: return yi_string_from_u64((uint64_t)v->payload);
+        case YI_TAG_FLOAT: {
+            double d;
+            memcpy(&d, &v->payload, sizeof(d));
+            return yi_string_from_f64(d);
+        }
+        case YI_TAG_OBJ: {
+            void *obj = (void *)v->payload;
+            if (!obj) return yi_string_new_static("nil");
+            yi_header *h = (yi_header *)obj;
+            if (h->type == &yi_string_type) return obj;
+            yi_type *t = (yi_type *)h->type;
+            char buf[160];
+            snprintf(buf, sizeof(buf), "<%s>", t && t->name ? t->name : "object");
+            return yi_string_new(buf);
+        }
+        default: return yi_string_new_static("?");
+    }
+}
+
+int64_t yi_string_len(void *s) { return s ? ((yi_string *)s)->len : 0; }
+int64_t yi_string_is_empty(void *s) { return yi_string_len(s) == 0; }
+
+int64_t yi_string_char_code_at(void *s, int64_t idx) {
+    if (!s) return -1;
+    yi_string *x = (yi_string *)s;
+    if (idx < 0 || idx >= x->len) return -1;
+    return (int64_t)(unsigned char)x->data[idx];
+}
+
+int64_t yi_string_eq(void *a, void *b) {
+    if (a == b) return 1;
+    if (!a || !b) return 0;
+    yi_string *x = (yi_string *)a;
+    yi_string *y = (yi_string *)b;
+    if (x->len != y->len) return 0;
+    return memcmp(x->data, y->data, (size_t)x->len) == 0;
+}
+
+int64_t yi_string_cmp(void *a, void *b) {
+    if (!a) a = "";
+    if (!b) b = "";
+    return strcmp(yi_str_cstr(a), yi_str_cstr(b));
+}
+
+int64_t yi_string_contains(void *s, void *sub) {
+    if (!s || !sub) return 0;
+    return strstr(yi_str_cstr(s), yi_str_cstr(sub)) != NULL;
+}
+
+int64_t yi_string_starts_with(void *s, void *pre) {
+    if (!s || !pre) return 0;
+    const char *a = yi_str_cstr(s);
+    const char *b = yi_str_cstr(pre);
+    size_t nb = strlen(b);
+    return strncmp(a, b, nb) == 0;
+}
+
+int64_t yi_string_ends_with(void *s, void *suf) {
+    if (!s || !suf) return 0;
+    const char *a = yi_str_cstr(s);
+    const char *b = yi_str_cstr(suf);
+    size_t la = strlen(a), lb = strlen(b);
+    if (lb > la) return 0;
+    return strcmp(a + la - lb, b) == 0;
+}
+
+int64_t yi_string_index_of(void *s, void *sub) {
+    if (!s || !sub) return -1;
+    const char *p = strstr(yi_str_cstr(s), yi_str_cstr(sub));
+    if (!p) return -1;
+    return (int64_t)(p - yi_str_cstr(s));
+}
+
+void *yi_string_substring(void *s, int64_t start, int64_t len) {
+    if (!s) return yi_string_new_static("");
+    yi_string *x = (yi_string *)s;
+    if (start < 0) start = 0;
+    if (start > x->len) start = x->len;
+    if (len < 0 || start + len > x->len) len = x->len - start;
+    yi_string *r = str_alloc(len, len);
+    memcpy(r->data, x->data + start, (size_t)len);
+    return r;
+}
+
+void *yi_string_at(void *s, int64_t idx) {
+    if (!s) return yi_string_new_static("");
+    yi_string *x = (yi_string *)s;
+    if (idx < 0 || idx >= x->len) {
+        yi_throw_bounds();
+        return NULL;
+    }
+    return yi_string_substring(s, idx, 1);
+}
+
+void *yi_string_replace(void *s, void *from, void *to) {
+    if (!s) return yi_string_new_static("");
+    const char *src = yi_str_cstr(s);
+    const char *pat = yi_str_cstr(from);
+    const char *rep = yi_str_cstr(to);
+    size_t pl = strlen(pat);
+    if (pl == 0) return s;
+    size_t cap = strlen(src) + 1;
+    char *buf = (char *)yi_alloc((int64_t)cap);
+    size_t used = 0;
+    const char *p = src;
+    while (*p) {
+        if (strncmp(p, pat, pl) == 0) {
+            size_t rl = strlen(rep);
+            if (used + rl + 1 > cap) {
+                cap = (used + rl + 1) * 2;
+                buf = (char *)realloc(buf, cap);
+            }
+            memcpy(buf + used, rep, rl);
+            used += rl;
+            p += pl;
+        } else {
+            if (used + 2 > cap) {
+                cap *= 2;
+                buf = (char *)realloc(buf, cap);
+            }
+            buf[used++] = *p++;
+        }
+    }
+    buf[used] = '\0';
+    void *r = yi_string_new(buf);
+    free(buf);
+    return r;
+}
+
+void *yi_string_split(void *s, void *sep) {
+    void *arr = yi_array_new();
+    if (!s) return arr;
+    const char *src = yi_str_cstr(s);
+    const char *sp = yi_str_cstr(sep);
+    size_t sl = strlen(sp);
+    if (sl == 0) {
+        yi_value v;
+        v.tag = YI_TAG_OBJ;
+        v.payload = (int64_t)yi_string_new(src);
+        yi_array_add(arr, &v);
+        return arr;
+    }
+    const char *p = src;
+    for (;;) {
+        const char *q = strstr(p, sp);
+        size_t n = q ? (size_t)(q - p) : strlen(p);
+        void *part = yi_string_substring((void *)s, (int64_t)(p - src), (int64_t)n);
+        yi_value v;
+        v.tag = YI_TAG_OBJ;
+        v.payload = (int64_t)part;
+        yi_array_add(arr, &v);
+        if (!q) break;
+        p = q + sl;
+    }
+    return arr;
+}
+
+void *yi_string_trim(void *s) {
+    if (!s) return yi_string_new_static("");
+    const char *a = yi_str_cstr(s);
+    while (*a == ' ' || *a == '\t' || *a == '\r' || *a == '\n') a++;
+    size_t n = strlen(a);
+    while (n > 0 && (a[n - 1] == ' ' || a[n - 1] == '\t' || a[n - 1] == '\r' || a[n - 1] == '\n'))
+        n--;
+    yi_string *r = str_alloc((int64_t)n, (int64_t)n);
+    memcpy(r->data, a, n);
+    return r;
+}
+
+void *yi_string_upper(void *s) {
+    if (!s) return yi_string_new_static("");
+    yi_string *x = (yi_string *)s;
+    yi_string *r = str_alloc(x->len, x->len);
+    for (int64_t i = 0; i < x->len; i++) {
+        char c = x->data[i];
+        r->data[i] = (c >= 'a' && c <= 'z') ? (char)(c - 32) : c;
+    }
+    return r;
+}
+
+void *yi_string_lower(void *s) {
+    if (!s) return yi_string_new_static("");
+    yi_string *x = (yi_string *)s;
+    yi_string *r = str_alloc(x->len, x->len);
+    for (int64_t i = 0; i < x->len; i++) {
+        char c = x->data[i];
+        r->data[i] = (c >= 'A' && c <= 'Z') ? (char)(c + 32) : c;
+    }
+    return r;
+}
+
+void *yi_string_self(void *s) { return s; }
+
+int64_t yi_string_to_int(void *s) { return s ? (int64_t)strtoll(yi_str_cstr(s), NULL, 10) : 0; }
+
+double yi_string_to_float(void *s) { return s ? strtod(yi_str_cstr(s), NULL) : 0; }
+
+/* ================================================================ 装箱辅助 */
+
+static int64_t val_hash(yi_value *v) {
+    switch (v->tag) {
+        case YI_TAG_NIL: return 0;
+        case YI_TAG_BOOL:
+        case YI_TAG_INT:
+        case YI_TAG_UINT: return (int64_t)v->payload * 1099511628211LL;
+        case YI_TAG_FLOAT: return (int64_t)(v->payload >> 3);
+        case YI_TAG_OBJ: {
+            void *o = (void *)v->payload;
+            if (!o) return 0;
+            yi_header *h = (yi_header *)o;
+            if (h->type == &yi_string_type) {
+                const char *s = yi_str_cstr(o);
+                int64_t hv = 2166136261LL;
+                while (*s) {
+                    hv ^= (int64_t)(unsigned char)*s++;
+                    hv *= 16777619LL;
+                }
+                return hv;
+            }
+            return (int64_t)((uintptr_t)o >> 4);
+        }
+        default: return 0;
+    }
+}
+
+static int64_t val_eq(yi_value *a, yi_value *b) {
+    if (a->tag == YI_TAG_OBJ && b->tag == YI_TAG_OBJ) {
+        void *x = (void *)a->payload;
+        void *y = (void *)b->payload;
+        if (x == y) return 1;
+        if (!x || !y) return 0;
+        yi_header *hx = (yi_header *)x;
+        yi_header *hy = (yi_header *)y;
+        if (hx->type == &yi_string_type && hy->type == &yi_string_type)
+            return yi_string_eq(x, y);
+        return 0;
+    }
+    if (a->tag != b->tag) {
+        if ((a->tag == YI_TAG_INT && b->tag == YI_TAG_UINT) ||
+            (a->tag == YI_TAG_UINT && b->tag == YI_TAG_INT))
+            return a->payload == b->payload;
+        return 0;
+    }
+    return a->payload == b->payload;
+}
+
+/* ================================================================ Array */
+
+void *yi_array_new(void) {
+    yi_init_once();
+    yi_array *a = (yi_array *)yi_new_object(&yi_array_type);
+    a->len = 0;
+    a->cap = 0;
+    a->items = NULL;
+    return a;
+}
+
+static void array_reserve(yi_array *a, int64_t need) {
+    if (need <= a->cap) return;
+    int64_t cap = a->cap ? a->cap * 2 : 8;
+    while (cap < need) cap *= 2;
+    a->items = (yi_value *)realloc(a->items, (size_t)cap * sizeof(yi_value));
+    a->cap = cap;
+}
+
+/* 容器元素的引用计数所有权：
+ * 集合存储的是 yi_value 副本，其中对象载荷必须自持一份引用，
+ * 否则调用方释放临时对象后集合内即为悬垂指针。 */
+static void box_retain(yi_value *v) {
+    if (v && v->tag == YI_TAG_OBJ && v->payload) yi_retain((void *)(intptr_t)v->payload);
+}
+
+static void box_release(yi_value *v) {
+    if (v && v->tag == YI_TAG_OBJ && v->payload) yi_release((void *)(intptr_t)v->payload);
+}
+
+void yi_array_add(void *arr, yi_value *v) {
+    if (!arr) return;
+    yi_array *a = (yi_array *)arr;
+    array_reserve(a, a->len + 1);
+    a->items[a->len] = *v;
+    box_retain(&a->items[a->len]);
+    a->len++;
+}
+
+void *yi_array_from(yi_value *v) {
+    void *arr = yi_array_new();
+    if (v && v->tag == YI_TAG_OBJ && v->payload) {
+        yi_header *h = (yi_header *)v->payload;
+        if (h->type && yi_array_type.name && h->type != &yi_array_type) {
+            /* 拷贝数组元素 */
+        }
+        yi_array *src = (yi_array *)v->payload;
+        for (int64_t i = 0; i < src->len; i++) yi_array_add(arr, &src->items[i]);
+    }
+    return arr;
+}
+
+void *yi_array_get_box(void *arr, int64_t i) {
+    if (!arr) return NULL;
+    yi_array *a = (yi_array *)arr;
+    if (i < 0 || i >= a->len) return NULL;
+    return &a->items[i];
+}
+
+void yi_array_set(void *arr, int64_t i, yi_value *v) {
+    if (!arr) return;
+    yi_array *a = (yi_array *)arr;
+    if (i < 0 || i >= a->len) {
+        if (i == a->len) {
+            yi_array_add(arr, v);
+            return;
+        }
+        yi_throw_bounds();
+        return;
+    }
+    box_release(&a->items[i]);
+    a->items[i] = *v;
+    box_retain(&a->items[i]);
+}
+
+void yi_array_insert(void *arr, int64_t i, yi_value *v) {
+    if (!arr) return;
+    yi_array *a = (yi_array *)arr;
+    if (i < 0) i = 0;
+    if (i > a->len) i = a->len;
+    array_reserve(a, a->len + 1);
+    for (int64_t k = a->len; k > i; k--) a->items[k] = a->items[k - 1];
+    a->items[i] = *v;
+    box_retain(&a->items[i]);
+    a->len++;
+}
+
+void yi_array_remove(void *arr, int64_t i) {
+    if (!arr) return;
+    yi_array *a = (yi_array *)arr;
+    if (i < 0 || i >= a->len) return;
+    box_release(&a->items[i]);
+    for (int64_t k = i; k + 1 < a->len; k++) a->items[k] = a->items[k + 1];
+    a->len--;
+}
+
+void yi_array_clear(void *arr) {
+    if (!arr) return;
+    yi_array *a = (yi_array *)arr;
+    for (int64_t k = 0; k < a->len; k++) box_release(&a->items[k]);
+    a->len = 0;
+}
+
+int64_t yi_array_len(void *arr) { return arr ? ((yi_array *)arr)->len : 0; }
+
+int64_t yi_array_contains(void *arr, yi_value *v) {
+    if (!arr) return 0;
+    yi_array *a = (yi_array *)arr;
+    for (int64_t i = 0; i < a->len; i++)
+        if (val_eq(&a->items[i], v)) return 1;
+    return 0;
+}
+
+int64_t yi_array_index_of(void *arr, yi_value *v) {
+    if (!arr) return -1;
+    yi_array *a = (yi_array *)arr;
+    for (int64_t i = 0; i < a->len; i++)
+        if (val_eq(&a->items[i], v)) return i;
+    return -1;
+}
+
+void *yi_array_first(void *arr) {
+    if (!arr) return NULL;
+    yi_array *a = (yi_array *)arr;
+    return a->len > 0 ? &a->items[0] : NULL;
+}
+
+void *yi_array_last(void *arr) {
+    if (!arr) return NULL;
+    yi_array *a = (yi_array *)arr;
+    return a->len > 0 ? &a->items[a->len - 1] : NULL;
+}
+
+/* ================================================================ Map */
+
+void *yi_map_new(void) {
+    yi_init_once();
+    yi_map *m = (yi_map *)yi_new_object(&yi_map_type);
+    m->len = 0;
+    m->cap = 0;
+    m->entries = NULL;
+    return m;
+}
+
+static yi_entry *map_find_slot(yi_map *m, yi_value *k) {
+    if (m->cap == 0) return NULL;
+    int64_t mask = m->cap - 1;
+    int64_t i = val_hash(k) & mask;
+    for (;;) {
+        yi_entry *e = &m->entries[i];
+        if (!e->used) return e;
+        if (val_eq(&e->key, k)) return e;
+        i = (i + 1) & mask;
+    }
+}
+
+static void map_grow(yi_map *m) {
+    int64_t oldcap = m->cap;
+    yi_entry *old = m->entries;
+    int64_t cap = oldcap ? oldcap * 2 : 16;
+    yi_entry *ne = (yi_entry *)yi_alloc((int64_t)sizeof(yi_entry) * cap);
+    m->entries = ne;
+    m->cap = cap;
+    m->len = 0;
+    for (int64_t i = 0; i < oldcap; i++) {
+        if (!old[i].used) continue;
+        yi_value k = old[i].key;
+        yi_value v = old[i].val;
+        yi_entry *slot = map_find_slot(m, &k);
+        if (slot) {
+            slot->used = 1;
+            slot->key = k;
+            slot->val = v;
+            m->len++;
+        }
+    }
+    free(old);
+}
+
+void yi_map_set(void *mv, yi_value *k, yi_value *v) {
+    if (!mv) return;
+    yi_map *m = (yi_map *)mv;
+    if (!m->cap || (m->len + 1) * 4 >= m->cap * 3) map_grow(m);
+    yi_entry *e = map_find_slot(m, k);
+    if (!e) return;
+    if (e->used) {
+        if (val_eq(&e->val, v)) return;
+        box_release(&e->val);
+        e->val = *v;
+        box_retain(&e->val);
+        return;
+    }
+    e->used = 1;
+    m->len++;
+    e->key = *k;
+    box_retain(&e->key);
+    e->val = *v;
+    box_retain(&e->val);
+}
+
+void *yi_map_get_box(void *mv, yi_value *k) {
+    if (!mv) return NULL;
+    yi_map *m = (yi_map *)mv;
+    yi_entry *e = map_find_slot(m, k);
+    if (!e || !e->used) return NULL;
+    return &e->val;
+}
+
+int64_t yi_map_has(void *mv, yi_value *k) {
+    if (!mv) return 0;
+    yi_map *m = (yi_map *)mv;
+    yi_entry *e = map_find_slot(m, k);
+    return e && e->used;
+}
+
+void yi_map_delete(void *mv, yi_value *k) {
+    if (!mv) return;
+    yi_map *m = (yi_map *)mv;
+    yi_entry *e = map_find_slot(m, k);
+    if (!e || !e->used) return;
+    box_release(&e->key);
+    box_release(&e->val);
+    e->used = 0;
+    m->len--;
+}
+
+void yi_map_clear(void *mv) {
+    if (!mv) return;
+    yi_map *m = (yi_map *)mv;
+    for (int64_t i = 0; i < m->cap; i++) {
+        if (!m->entries[i].used) continue;
+        box_release(&m->entries[i].key);
+        box_release(&m->entries[i].val);
+    }
+    memset(m->entries, 0, (size_t)(m->cap * (int64_t)sizeof(yi_entry)));
+    m->len = 0;
+}
+
+int64_t yi_map_len(void *mv) { return mv ? ((yi_map *)mv)->len : 0; }
+
+void *yi_map_keys(void *mv) {
+    void *arr = yi_array_new();
+    if (!mv) return arr;
+    yi_map *m = (yi_map *)mv;
+    for (int64_t i = 0; i < m->cap; i++) {
+        if (m->entries[i].used) yi_array_add(arr, &m->entries[i].key);
+    }
+    return arr;
+}
+
+void *yi_map_values(void *mv) {
+    void *arr = yi_array_new();
+    if (!mv) return arr;
+    yi_map *m = (yi_map *)mv;
+    for (int64_t i = 0; i < m->cap; i++) {
+        if (m->entries[i].used) yi_array_add(arr, &m->entries[i].val);
+    }
+    return arr;
+}
+
+/* ================================================================ Set */
+
+void *yi_set_new(void) { return yi_map_new(); }
+
+void *yi_set_from(yi_value *v) {
+    void *s = yi_set_new();
+    if (v && v->tag == YI_TAG_OBJ && v->payload) {
+        yi_array *src = (yi_array *)v->payload;
+        for (int64_t i = 0; i < src->len; i++) {
+            yi_value one;
+            one.tag = YI_TAG_BOOL;
+            one.payload = 1;
+            yi_map_set(s, &src->items[i], &one);
+        }
+    }
+    return s;
+}
+
+void yi_set_add(void *s, yi_value *v) {
+    yi_value one;
+    one.tag = YI_TAG_BOOL;
+    one.payload = 1;
+    yi_map_set(s, v, &one);
+}
+
+void yi_set_remove(void *s, yi_value *v) { yi_map_delete(s, v); }
+
+int64_t yi_set_has(void *s, yi_value *v) { return yi_map_has(s, v); }
+
+void yi_set_clear(void *s) { yi_map_clear(s); }
+
+int64_t yi_set_len(void *s) { return yi_map_len(s); }
+
+void *yi_set_values(void *s) { return yi_map_keys(s); }
+
+/* ================================================================ Buffer */
+
+void *yi_buffer_new(void) {
+    yi_init_once();
+    yi_buffer *b = (yi_buffer *)yi_new_object(&yi_buffer_type);
+    b->len = 0;
+    b->cap = 0;
+    b->data = NULL;
+    return b;
+}
+
+static void buf_reserve(yi_buffer *b, int64_t need) {
+    if (need <= b->cap) return;
+    int64_t cap = b->cap ? b->cap * 2 : 64;
+    while (cap < need) cap *= 2;
+    b->data = (unsigned char *)realloc(b->data, (size_t)cap);
+    b->cap = cap;
+}
+
+void yi_buffer_write_u8(void *bv, int64_t v) {
+    yi_buffer *b = (yi_buffer *)bv;
+    buf_reserve(b, b->len + 1);
+    b->data[b->len++] = (unsigned char)v;
+}
+
+void yi_buffer_write_u16(void *bv, int64_t v) {
+    yi_buffer_write_u8(bv, v & 0xFF);
+    yi_buffer_write_u8(bv, (v >> 8) & 0xFF);
+}
+
+void yi_buffer_write_u32(void *bv, int64_t v) {
+    yi_buffer_write_u16(bv, v & 0xFFFF);
+    yi_buffer_write_u16(bv, (v >> 16) & 0xFFFF);
+}
+
+static int64_t g_read_pos;
+
+int64_t yi_buffer_read_u8(void *bv) {
+    yi_buffer *b = (yi_buffer *)bv;
+    if (g_read_pos >= b->len) return 0;
+    return b->data[g_read_pos++];
+}
+
+int64_t yi_buffer_read_u16(void *bv) {
+    int64_t a = yi_buffer_read_u8(bv);
+    int64_t c = yi_buffer_read_u8(bv);
+    return a | (c << 8);
+}
+
+int64_t yi_buffer_read_u32(void *bv) {
+    int64_t a = yi_buffer_read_u16(bv);
+    int64_t c = yi_buffer_read_u16(bv);
+    return a | (c << 16);
+}
+
+int64_t yi_buffer_get_u8(void *bv, int64_t off) {
+    yi_buffer *b = (yi_buffer *)bv;
+    if (off < 0 || off >= b->len) return 0;
+    return b->data[off];
+}
+
+void yi_buffer_set_u8(void *bv, int64_t off, int64_t v) {
+    yi_buffer *b = (yi_buffer *)bv;
+    if (off < 0) return;
+    if (off >= b->len) {
+        buf_reserve(b, off + 1);
+        while (b->len <= off) b->data[b->len++] = 0;
+    }
+    b->data[off] = (unsigned char)v;
+}
+
+int64_t yi_buffer_get_u16(void *bv, int64_t off) {
+    return yi_buffer_get_u8(bv, off) | (yi_buffer_get_u8(bv, off + 1) << 8);
+}
+
+void yi_buffer_set_u16(void *bv, int64_t off, int64_t v) {
+    yi_buffer_set_u8(bv, off, v & 0xFF);
+    yi_buffer_set_u8(bv, off + 1, (v >> 8) & 0xFF);
+}
+
+int64_t yi_buffer_get_u32(void *bv, int64_t off) {
+    return yi_buffer_get_u16(bv, off) | (yi_buffer_get_u16(bv, off + 2) << 16);
+}
+
+void yi_buffer_set_u32(void *bv, int64_t off, int64_t v) {
+    yi_buffer_set_u16(bv, off, v & 0xFFFF);
+    yi_buffer_set_u16(bv, off + 2, (v >> 16) & 0xFFFF);
+}
+
+void yi_buffer_clear(void *bv) {
+    yi_buffer *b = (yi_buffer *)bv;
+    b->len = 0;
+    g_read_pos = 0;
+}
+
+void yi_buffer_resize(void *bv, int64_t n) {
+    yi_buffer *b = (yi_buffer *)bv;
+    if (n < 0) n = 0;
+    buf_reserve(b, n);
+    if (n > b->len) memset(b->data + b->len, 0, (size_t)(n - b->len));
+    b->len = n;
+}
+
+int64_t yi_buffer_len(void *bv) { return bv ? ((yi_buffer *)bv)->len : 0; }
+
+/* ================================================================ File */
+
+void *yi_file_open(void *path) {
+    yi_init_once();
+    FILE *fp = fopen(yi_str_cstr(path), "rb");
+    if (!fp) {
+        yi_throw_impl(yi_error_new(g_type_err, yi_string_concat(yi_string_new_static("open failed: "),
+                                                               path)));
+        return NULL;
+    }
+    yi_file *f = (yi_file *)yi_new_object(&yi_file_type);
+    f->fp = fp;
+    return f;
+}
+
+void *yi_file_read_all(void *fv) {
+    yi_file *f = (yi_file *)fv;
+    if (!f || !f->fp) return yi_string_new_static("");
+    fseek(f->fp, 0, SEEK_END);
+    long n = ftell(f->fp);
+    fseek(f->fp, 0, SEEK_SET);
+    if (n < 0) n = 0;
+    char *buf = (char *)yi_alloc(n + 1);
+    size_t got = fread(buf, 1, (size_t)n, f->fp);
+    buf[got] = '\0';
+    void *s = yi_string_new(buf);
+    free(buf);
+    return s;
+}
+
+void yi_file_write_all(void *fv, void *sv) {
+    yi_file *f = (yi_file *)fv;
+    if (!f || !f->fp) return;
+    const char *s = yi_str_cstr(sv);
+    fwrite(s, 1, strlen(s), f->fp);
+    fflush(f->fp);
+}
+
+void yi_file_close(void *fv) {
+    yi_file *f = (yi_file *)fv;
+    if (f && f->fp) {
+        fclose(f->fp);
+        f->fp = NULL;
+    }
+}
+
+int64_t yi_file_exists(void *path) {
+    FILE *fp = fopen(yi_str_cstr(path), "rb");
+    if (fp) {
+        fclose(fp);
+        return 1;
+    }
+    return 0;
+}
+
+void *yi_file_read_all_path(void *path) {
+    FILE *fp = fopen(yi_str_cstr(path), "rb");
+    if (!fp) return yi_string_new_static("");
+    fseek(fp, 0, SEEK_END);
+    long n = ftell(fp);
+    fseek(fp, 0, SEEK_SET);
+    char *buf = (char *)yi_alloc((n > 0 ? n : 0) + 1);
+    size_t got = fread(buf, 1, (size_t)(n > 0 ? n : 0), fp);
+    buf[got] = '\0';
+    fclose(fp);
+    void *s = yi_string_new(buf);
+    free(buf);
+    return s;
+}
+
+void yi_file_write_all_path(void *path) { (void)path; }
+
+void yi_file_write_text(void *path, void *text) {
+    FILE *fp = fopen(yi_str_cstr(path), "wb");
+    if (!fp) {
+        yi_throw(yi_error_new(g_io_err, yi_string_new_static("文件写入失败")));
+        return;
+    }
+    const char *s = yi_str_cstr(text);
+    fwrite(s, 1, strlen(s), fp);
+    fclose(fp);
+}
+
+void yi_file_append_text(void *path, void *text) {
+    FILE *fp = fopen(yi_str_cstr(path), "ab");
+    if (!fp) {
+        yi_throw(yi_error_new(g_io_err, yi_string_new_static("文件写入失败")));
+        return;
+    }
+    const char *s = yi_str_cstr(text);
+    fwrite(s, 1, strlen(s), fp);
+    fclose(fp);
+}
+
+int64_t yi_file_remove(void *path) { return remove(yi_str_cstr(path)) == 0; }
+
+int64_t yi_file_size(void *path) {
+    FILE *fp = fopen(yi_str_cstr(path), "rb");
+    if (!fp) return -1;
+    fseek(fp, 0, SEEK_END);
+    long n = ftell(fp);
+    fclose(fp);
+    return (int64_t)n;
+}
+
+/* ================================================================ 输出 */
+
+static void print_indent(int64_t depth) {
+    for (int64_t i = 0; i < depth; i++) fputs("  ", stdout);
+}
+
+static void print_value_rec(yi_value *v, int64_t depth) {
+    if (!v) {
+        fputs("nil", stdout);
+        return;
+    }
+    switch (v->tag) {
+        case YI_TAG_NIL: fputs("nil", stdout); break;
+        case YI_TAG_BOOL: fputs(v->payload ? "true" : "false", stdout); break;
+        case YI_TAG_INT: printf("%lld", (long long)v->payload); break;
+        case YI_TAG_UINT: printf("%llu", (unsigned long long)v->payload); break;
+        case YI_TAG_FLOAT: {
+            double d;
+            memcpy(&d, &v->payload, sizeof(d));
+            printf("%g", d);
+            break;
+        }
+        case YI_TAG_OBJ: {
+            void *obj = (void *)v->payload;
+            if (!obj) {
+                fputs("nil", stdout);
+                break;
+            }
+            yi_header *h = (yi_header *)obj;
+            if (h->type == &yi_string_type) {
+                fputs(yi_str_cstr(obj), stdout);
+                break;
+            }
+            if (h->type == &yi_array_type) {
+                yi_array *a = (yi_array *)obj;
+                fputc('[', stdout);
+                for (int64_t i = 0; i < a->len; i++) {
+                    if (i) fputs(", ", stdout);
+                    print_value_rec(&a->items[i], depth + 1);
+                }
+                fputc(']', stdout);
+                break;
+            }
+            if (h->type == &yi_map_type || h->type == &yi_set_type) {
+                yi_map *m = (yi_map *)obj;
+                int is_set = h->type == &yi_set_type;
+                fputc('{', stdout);
+                int first = 1;
+                for (int64_t i = 0; i < m->cap; i++) {
+                    if (!m->entries[i].used) continue;
+                    if (!first) fputs(", ", stdout);
+                    first = 0;
+                    print_value_rec(&m->entries[i].key, depth + 1);
+                    if (!is_set) {
+                        fputs(": ", stdout);
+                        print_value_rec(&m->entries[i].val, depth + 1);
+                    }
+                }
+                fputc('}', stdout);
+                break;
+            }
+            if (h->type == &yi_buffer_type) {
+                yi_buffer *b = (yi_buffer *)obj;
+                printf("<Buffer len=%lld>", (long long)b->len);
+                break;
+            }
+            if (h->type == &yi_file_type) {
+                fputs("<File>", stdout);
+                break;
+            }
+            /* Error 及用户类 */
+            yi_type *t = (yi_type *)h->type;
+            if (t && t->size == 48 && t->name &&
+                (strstr(t->name, "Error") || strcmp(t->name, "Error") == 0)) {
+                void *msg = yi_error_message(obj);
+                printf("%s(%s)", t->name, msg ? yi_str_cstr(msg) : "");
+                break;
+            }
+            printf("<%s>", t && t->name ? t->name : "object");
+            break;
+        }
+        default: fputs("?", stdout); break;
+    }
+}
+
+/* ================================================================ 测试运行器 */
+
+static int64_t g_test_total;
+static int64_t g_test_done;
+
+void yi_test_begin(int64_t total) {
+    g_test_total = total;
+    g_test_done = 0;
+    fputs("运行测试 ", stdout);
+    printf("%lld", (long long)total);
+    fputs(" 个\n", stdout);
+    fflush(stdout);
+}
+
+void yi_test_step(void) {
+    g_test_done++;
+    fputs(".", stdout);
+    fflush(stdout);
+}
+
+void yi_test_end(void) {
+    printf("\n通过 %lld 个测试\n", (long long)g_test_done);
+    fflush(stdout);
+}
+
+void yi_print_value(yi_value *v) { print_value_rec(v, 0); }
+void yi_print_nl(void) {
+    fputc('\n', stdout);
+    fflush(stdout);
+}
+void yi_print_str(void *s) { fputs(yi_str_cstr(s), stdout); }
+
+void yi_assert(int64_t cond, void *msg) {
+    if (!cond) {
+        yi_init_once();
+        void *m = msg ? msg : yi_string_new_static("assertion failed");
+        if (g_assert_err) yi_throw_impl(yi_error_new(g_assert_err, m));
+        fflush(stdout);
+        fprintf(stderr, "assertion failed: %s\n", yi_str_cstr(m));
+        exit(1);
+    }
+}
+
+void yi_panic(void *msg) {
+    fflush(stdout);
+    fprintf(stderr, "panic: %s\n", msg ? yi_str_cstr(msg) : "");
+    exit(1);
+}
+
+void yi_panic_cstr(const char *msg) {
+    fflush(stdout);
+    fprintf(stderr, "panic: %s\n", msg ? msg : "");
+    exit(1);
+}
+
+/* ================================================================ 数学 */
+
+int64_t yi_math_abs(int64_t v) { return v < 0 ? -v : v; }
+int64_t yi_math_min(int64_t a, int64_t b) { return a < b ? a : b; }
+int64_t yi_math_max(int64_t a, int64_t b) { return a > b ? a : b; }
+double yi_math_floor(double v) { return floor(v); }
+double yi_math_ceil(double v) { return ceil(v); }
+double yi_math_round(double v) { return floor(v + 0.5); }
+double yi_math_sqrt(double v) { return sqrt(v); }
+double yi_math_pow(double a, double b) { return pow(a, b); }
+double yi_math_sin(double v) { return sin(v); }
+double yi_math_cos(double v) { return cos(v); }
+double yi_math_tan(double v) { return tan(v); }
+double yi_math_log(double v) { return log(v); }
+double yi_math_log10(double v) { return log10(v); }
+double yi_math_exp(double v) { return exp(v); }
+
+double yi_math_random(void) {
+    static int seeded = 0;
+    if (!seeded) {
+        seeded = 1;
+        srand((unsigned)time(NULL));
+    }
+    return (double)rand() / (double)RAND_MAX;
+}
+
+double yi_math_clamp(double v, double lo, double hi) {
+    if (v < lo) return lo;
+    if (v > hi) return hi;
+    return v;
+}
+
+int64_t yi_number_parse_int(void *s) { return yi_string_to_int(s); }
+double yi_number_parse_float(void *s) { return yi_string_to_float(s); }
+
+int64_t yi_number_is_nan(double v) { return v != v; }
+void *yi_number_to_string(int64_t v) { return yi_string_from_i64(v); }
+
+int64_t yi_number_to_int(yi_value *v) {
+    if (!v) return 0;
+    if (v->tag == YI_TAG_INT || v->tag == YI_TAG_UINT || v->tag == YI_TAG_BOOL) return v->payload;
+    if (v->tag == YI_TAG_FLOAT) {
+        double d;
+        memcpy(&d, &v->payload, sizeof(d));
+        return (int64_t)d;
+    }
+    if (v->tag == YI_TAG_OBJ) return yi_string_to_int((void *)v->payload);
+    return 0;
+}
+
+double yi_number_to_float(yi_value *v) {
+    if (!v) return 0;
+    if (v->tag == YI_TAG_FLOAT) {
+        double d;
+        memcpy(&d, &v->payload, sizeof(d));
+        return d;
+    }
+    if (v->tag == YI_TAG_INT || v->tag == YI_TAG_UINT || v->tag == YI_TAG_BOOL)
+        return (double)v->payload;
+    if (v->tag == YI_TAG_OBJ) return yi_string_to_float((void *)v->payload);
+    return 0;
+}
+
+/* ================================================================ 时间/系统 */
+
+int64_t yi_time_now(void) {
+    /* 返回 Unix 毫秒时间戳 */
+    return (int64_t)time(NULL) * 1000;
+}
+
+void *yi_time_format(int64_t ts, void *fmt) {
+    time_t t = (time_t)(ts / 1000);
+    struct tm *tmv = localtime(&t);
+    char buf[256];
+    if (!tmv) return yi_string_new_static("");
+    strftime(buf, sizeof(buf), yi_str_cstr(fmt), tmv);
+    return yi_string_new(buf);
+}
+
+int64_t yi_timer_sleep(int64_t ms) {
+#ifdef _WIN32
+    Sleep((DWORD)ms);
+#else
+    struct timespec req;
+    req.tv_sec = ms / 1000;
+    req.tv_nsec = (ms % 1000) * 1000000L;
+    nanosleep(&req, NULL);
+#endif
+    return 0;
+}
+
+void *yi_os_getcwd(void) {
+    char buf[1024];
+#ifdef _WIN32
+    if (!_getcwd(buf, sizeof(buf))) return yi_string_new_static("");
+#else
+    if (!getcwd(buf, sizeof(buf))) return yi_string_new_static("");
+#endif
+    return yi_string_new(buf);
+}
+
+void *yi_os_getenv(void *name) {
+    const char *v = getenv(yi_str_cstr(name));
+    return v ? yi_string_new(v) : yi_string_new_static("");
+}
+
+int64_t yi_os_getpid(void) {
+#ifdef _WIN32
+    return (int64_t)GetCurrentProcessId();
+#else
+    return (int64_t)getpid();
+#endif
+}
+
+void yi_os_exit(int64_t code) { exit((int)code); }
+
+int64_t yi_os_run(void *cmd) { return (int64_t)system(yi_str_cstr(cmd)); }
+
+int64_t yi_os_setenv(void *name, void *value) {
+#ifdef _WIN32
+    return _putenv_s(yi_str_cstr(name), yi_str_cstr(value)) == 0;
+#else
+    return setenv(yi_str_cstr(name), yi_str_cstr(value), 1) == 0;
+#endif
+}
+
+int64_t yi_os_mkdir(void *path) {
+#ifdef _WIN32
+    return _mkdir(yi_str_cstr(path)) == 0;
+#else
+    return mkdir(yi_str_cstr(path), 0777) == 0;
+#endif
+}
+
+/* ------------------------------------------------------- 进程参数 */
+static int64_t g_argc;
+static char **g_argv;
+
+void yi_rt_set_args(int64_t argc, char **argv) {
+    g_argc = argc;
+    g_argv = argv;
+}
+
+int64_t yi_os_argc(void) { return g_argc; }
+
+void *yi_os_argv(int64_t i) {
+    if (i < 0 || i >= g_argc || !g_argv[i]) return yi_string_new_static("");
+    return yi_string_new(g_argv[i]);
+}
