@@ -109,7 +109,7 @@ function rt_file_size(path: int): int {
 }
 
 function rt_file_read_bytes(path: int): int {
-    var b = rt_buffer_new()
+    var b = new Buffer()
     var fp = fopen(rt_cstr(path), rt_cstr("rb"))
     if fp == 0 {
         return b
@@ -120,13 +120,13 @@ function rt_file_read_bytes(path: int): int {
     if n < 0 {
         n = 0
     }
-    rt_buf_reserve(b, n + 1)
+    b.reserve(n + 1)
     var got = 0
     if n > 0 {
-        got = fread(Memory.load(b, 48), 1, n, fp)
+        got = fread(b.data, 1, n, fp)
     }
     fclose(fp)
-    Memory.store(b, 32, got)
+    b.len = got
     return b
 }
 

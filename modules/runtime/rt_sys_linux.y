@@ -122,7 +122,7 @@ function rt_file_size(path: int): int {
 }
 
 function rt_file_read_bytes(path: int): int {
-    var b = rt_buffer_new()
+    var b = new Buffer()
     var fd = rt_os_open(path, 0, 0)
     if fd < 0 {
         return b
@@ -132,17 +132,17 @@ function rt_file_read_bytes(path: int): int {
     if n < 0 {
         n = 0
     }
-    rt_buf_reserve(b, n + 1)
+    b.reserve(n + 1)
     var got = 0
     while got < n {
-        var k = rt_os_read(fd, Memory.load(b, 48) + got, n - got)
+        var k = rt_os_read(fd, b.data + got, n - got)
         if k <= 0 {
             break
         }
         got = got + k
     }
     rt_os_close(fd)
-    Memory.store(b, 32, got)
+    b.len = got
     return b
 }
 

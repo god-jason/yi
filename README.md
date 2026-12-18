@@ -17,8 +17,9 @@
 `yi` 完全用 YI 语言写，**不依赖初代编译器的 C 运行时，也不依赖外部汇编器/链接器**：
 它自己做词法、语法、语义分析、五种架构的机器码编码（各架构自带汇编器）、
 COFF 目标文件写出与映像链接（Windows 出 PE32+，Linux x86-64 出 ELF64）；
-内置类型（Array/Map/List/Set/Buffer/Bytes/Event/Error、字符串、打印、测试运行器）
-由 `modules/runtime/*.y` 以 YI 代码实现，与用户程序编进同一个目标文件 —— 不再链接
+运行时类型（`Array<T>` / `Map<K,V>` / `List<T>` / `Set<T>` 为泛型类，另有 `Buffer`、
+`Bytes`、`Event`、`Error`、字符串、打印与测试运行器）由 `modules/runtime/*.y`
+以 YI 代码实现，与用户程序编进同一个目标文件 —— 不再链接
 `bootstrap/libyirt.a`。初代编译器只在**构建** `yi` 时用作 stage-0。
 
 ```bash
@@ -42,7 +43,7 @@ xmake -P bootstrap
 ./build/yi-self.exe compiler/yi.y ... -o build/yi-self2.exe
 ```
 
-实测：stage-2 与 stage-3 产物均为 1,087,488 字节，自举已收敛；全过程只调用 `yi` 自己。
+实测：stage-2 与 stage-3 产物均为 1,181,696 字节，自举已收敛；全过程只调用 `yi` 自己。
 （`yi` 编译任何程序时都会自动并入 `modules/runtime/` 下的运行时源码，见第二节。）
 
 ## 二、正式编译器 `yi` 的管线
@@ -264,14 +265,36 @@ Array/Set/Map/string）、`break/continue/return`、`test "..."`、`print/assert
 `Buffer`（字节缓冲：`writeUint8/16/32/64`、`get*`、`set*`、`appendBytes`、`textAt`、
 `length`、`resize`、`clear`）与 `File.readBytes/writeBytes/appendBytes`、
 `extern function`（C ABI 外部函数声明）、`Memory.load/store/load8/store8/f64Bits/bitsF64`
-（裸内存原语，运行时自举实现用）、顶层 `var` 全局变量、`List<T>`（等同 `Array<T>`）。
+（裸内存原语，运行时自举实现用）、顶层 `var` 全局变量、`class X<T>` 泛型类（类型参数
+按**擦除**处理：`T` 的运行时表示是指向 16 字节装箱值的指针）、`List<T>`（等同 `Array<T>`）。
+
+> `Array/Map/Set/List/Buffer/Bytes/Error/Event` 不是编译器内建类型，而是
+> `modules/runtime/rt_coll.y` 里用 YI 写的类（前四者是泛型类，类型参数按擦除处理）。
+> 该文件**只有类、没有任何 `rt_*` 自由函数**：下标、`for in`、数组/映射字面量等语法糖
+> 由代码生成直接调用 `get/set/add/length/keys/values` 等方法（类内部只依赖
+> `rt_alloc`/`rt_memcpy`/`rt_box_copy`/`rt_string_eq` 等 `rt_core.y` 原语）。
 
 > `any` 在代码生成中是 8 字节原值（无静态标签）；装箱输出时由运行时
 > `yi_box_auto` 按堆地址范围区分"对象指针 / 整数"，因此 `print(anyValue)` 不会崩。
 
-尚未实现（给出明确诊断，不静默失败）：泛型实例化、`struct`、`try/catch/finally`、
-`throw`、`defer`、`using`、`switch`、Lambda/捕获闭包、属性取值语法
-（`obj.prop` 读取/写入 setter）、`is/as`、跨编译单元的 `import`。
+尚未实现（对照 `docs/YI语言设计文档v1.0.md`；标注"诊断"的会给出明确报错）：
+
+- 语句：`switch`（诊断）、`try/catch/finally`（诊断）、`throw`（诊断）、`defer`（诊断）、
+  `using`（诊断）、解构声明（诊断）
+- 函数：泛型函数与泛型约束 `where T: I`（诊断）、Lambda/捕获闭包（诊断）、`Callback`
+  类型、函数重载（同名后者覆盖）、命名参数（按位置传参）、可变参数 `...`、
+  默认参数（解析但调用点不补齐）、`alias` 类型别名（诊断）
+- 类型：`struct`（诊断）、`Ptr<T>`/`&`/`*`/`unsafe`、固定长度数组 `T[N]`、
+  `is/as` 受检查转换、`Object` 根类型（现按 `any` 处理）、
+  `int8/16/32`、`float32` 的独立宽度（现统一为 64 位存储）
+- 类与接口：属性访问器接线（`get/set` 只生成 `get_x/set_x` 方法，`obj.prop` 仍按字段/
+  无参方法解析）、泛型 Interface、接口聚合（接口嵌入其它接口）、可见性与 `weak`
+  检查、`override` 校验、`deinit/dispose` 与 ARC（现为无操作）
+- 并发与事件：`async/await/run`、`Task`、并发同步原语、事件总线
+  （`Event` 类只有 `set/reset/isSet/wait`）
+- 模块与互操作：真正的 `import/export/包管理`（现多文件合并、`export` 仅记标志）、
+  导出为 C ABI、Struct/Ptr 的 C 映射、Callback→C 函数指针、链接外部静态库
+- 集合：函数式方法 `map/filter/reduce`、固定长度数组与文档中的其余集合接口
 
 ## 九、初代编译器 `bs-yi`（bootstrap/，stage-0）
 
@@ -340,5 +363,19 @@ Linux x64 产物是静态 ELF64（两个 PT_LOAD、无 `.interp`、无动态依�
 7. `.yar` 打包与 `alink/adump/afmt/alint/atest/abind` 等工具未实现。
 8. `bs-yi` 的异常展开用 Win64 汇编恢复上下文（无 DWARF `.eh_frame`）。
 9. 模块系统是"多文件合并为一个编译单元"，尚无独立编译 + 链接的模块边界。
-10. `Bytes` / `Event` 已在 `rt_coll.y` 实现（kind 6 / 9，供运行时内部使用），
-    但尚未在 `sema` 中以类型名暴露给用户代码；`Error` 目前由 `bootstrap` 侧作为类提供。
+10. `Bytes` / `Error` / `Event` 已在 `rt_coll.y` 实现为类（kind 6 / 8 / 9，布局与打印约定一致），
+    但语言层尚无异常（`try/throw`）与事件总线语义。
+
+## 十二、性能基准
+
+`benchmarks/` 用同一套算法分别实现 C / Go / YI 六个典型基准（整数循环、递归、
+动态数组、哈希表、字符串、快排），一键编译、运行并生成对比报告：
+
+```bash
+bash benchmarks/run.sh                 # 默认规模，3 次取最小值
+REPS=5 SCALE=2 bash benchmarks/run.sh  # 调整重复次数与规模
+```
+
+输出 `benchmarks/RESULTS.md`：相对 C 的运行耗时倍率、构建耗时、校验值一致性。
+当前机器（gcc 10.3 -O2 / go 1.27 / 自举 yi 无优化器）实测：整数循环与递归约为 C 的
+1.7–2.0 倍，哈希表 2.2 倍，动态数组 5.3 倍，字符串构造 6.6 倍，快排 3.2 倍。

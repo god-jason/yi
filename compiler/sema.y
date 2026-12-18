@@ -11,6 +11,8 @@ class T {
     var elem: T
     var elem2: T
     var cls: KClass
+    /* 泛型实参（class Array<string> 的 args[0] 是 string） */
+    var args: Array<T>
 
     init(kind: string, name: string) {
         this.kind = kind
@@ -18,6 +20,7 @@ class T {
         this.elem = nil
         this.elem2 = nil
         this.cls = nil
+        this.args = []
     }
 
     isInt(): bool {
@@ -32,10 +35,15 @@ class T {
         return this.isInt() || this.isFloat()
     }
 
+    /* 泛型擦除表示：tparam = 类型参数本身，gen = 已实例化的装箱元素 */
+    isBoxed(): bool {
+        return this.kind == "tparam" || this.kind == "gen"
+    }
+
     isRef(): bool {
         return this.kind == "string" || this.kind == "class" || this.kind == "iface" ||
                this.kind == "array" || this.kind == "map" || this.kind == "set" ||
-               this.kind == "buffer" || this.kind == "any"
+               this.kind == "buffer" || this.kind == "any" || this.isBoxed()
     }
 
     isVoid(): bool {
@@ -43,6 +51,12 @@ class T {
     }
 
     describe(): string {
+        if this.kind == "gen" {
+            if this.elem != nil {
+                return "T<" + this.elem.describe() + ">"
+            }
+            return "T"
+        }
         if this.kind == "array" {
             if this.elem != nil {
                 return "Array<" + this.elem.describe() + ">"
@@ -106,6 +120,7 @@ class KClass {
     var iface_id: int = 0
     var ifaces: Array<KClass>
     var imethods: Array<Sym>
+    var tparams: Array<string>
     var resolved: bool = false
     var resolving: bool = false
 
@@ -119,6 +134,7 @@ class KClass {
         this.member_map = new Map<string, Sym>()
         this.ifaces = []
         this.imethods = []
+        this.tparams = []
     }
 
     findField(name: string): Sym {
@@ -164,6 +180,7 @@ class Sema {
     var cur_class: KClass
     var cur_fn: Sym
     var cur_ret: T
+    var cur_tparams: Array<string>
     var local_count: int = 0
     var loop_depth: int = 0
     var next_iface_id: int = 1
@@ -196,6 +213,7 @@ class Sema {
         this.cur_class = nil
         this.cur_fn = nil
         this.cur_ret = nil
+        this.cur_tparams = []
 
         this.t_void = new T("void", "void")
         this.t_int = new T("int", "int")
@@ -269,7 +287,161 @@ class Sema {
         if kc.kind == "interface" {
             t.kind = "iface"
         }
+        for tp in kc.tparams {
+            t.args.add(this.paramType(tp))
+        }
         return t
+    }
+
+    /* 类型参数 T 的擦除表示：运行时是指向 16 字节装箱值的指针 */
+    paramType(name: string): T {
+        return new T("tparam", name)
+    }
+
+    isTParam(name: string): bool {
+        for tp in this.cur_tparams {
+            if tp == name {
+                return true
+            }
+        }
+        return false
+    }
+
+    /* 把具体类型包装成"已装箱元素"（16 字节箱的指针） */
+    boxedOf(t: T): T {
+        if t == nil {
+            return this.t_any
+        }
+        if t.isBoxed() {
+            return t
+        }
+        var g = new T("gen", "T")
+        g.elem = t
+        return g
+    }
+
+    /* 泛型实参替换：把声明中的类型参数换成接收者的实参 */
+    subst(t: T, recv: T): T {
+        if t == nil {
+            return nil
+        }
+        if t.kind == "tparam" {
+            var a = this.substArg(t, recv)
+            if a == nil || a.kind == "tparam" {
+                return t
+            }
+            return this.boxedOf(a)
+        }
+        if t.kind == "array" || t.kind == "set" || t.kind == "map" {
+            var n = new T(t.kind, t.name)
+            n.cls = t.cls
+            n.elem = this.substElem(t.elem, recv)
+            n.elem2 = this.substElem(t.elem2, recv)
+            for a0 in t.args {
+                n.args.add(this.substElem(a0, recv))
+            }
+            return n
+        }
+        return t
+    }
+
+    /* 容器元素替换：返回具体类型本身（不再套箱） */
+    substElem(t: T, recv: T): T {
+        if t == nil {
+            return nil
+        }
+        if t.kind == "tparam" {
+            var a = this.substArg(t, recv)
+            if a == nil {
+                return t
+            }
+            return a
+        }
+        if t.kind == "array" || t.kind == "set" || t.kind == "map" {
+            return this.subst(t, recv)
+        }
+        return t
+    }
+
+    substArg(t: T, recv: T): T {
+        if recv == nil || recv.cls == nil {
+            return nil
+        }
+        var idx = -1
+        var i = 0
+        for tp in recv.cls.tparams {
+            if tp == t.name {
+                idx = i
+            }
+            i += 1
+        }
+        if idx < 0 || idx >= recv.args.length {
+            return nil
+        }
+        return recv.args[idx]
+    }
+
+    /* 具体类型 + 泛型实参 → T；容器类保留 array/map/set/buffer 种类，
+     * 以便沿用既有的下标/迭代/字面量代码生成路径。 */
+    classTypeWith(kc: KClass, tr: TypeRef): T {
+        var t = this.classType(kc)
+        if kc.tparams.length > 0 {
+            t.args = []
+            var i = 0
+            while i < kc.tparams.length {
+                if tr != nil && i < tr.args.length {
+                    t.args.add(this.resolveType(tr.args[i]))
+                } else {
+                    t.args.add(this.paramType(kc.tparams[i]))
+                }
+                i += 1
+            }
+        }
+        if kc.name == "Array" || kc.name == "List" {
+            t.kind = "array"
+            if t.args.length > 0 {
+                t.elem = t.args[0]
+            }
+        } else if kc.name == "Map" {
+            t.kind = "map"
+            if t.args.length > 0 {
+                t.elem = t.args[0]
+            }
+            if t.args.length > 1 {
+                t.elem2 = t.args[1]
+            }
+        } else if kc.name == "Set" {
+            t.kind = "set"
+            if t.args.length > 0 {
+                t.elem = t.args[0]
+            }
+        } else if kc.name == "Buffer" {
+            t.kind = "buffer"
+        }
+        return t
+    }
+
+    /* 容器类型：运行时类存在时带上 cls（成员/方法解析走类），
+     * 否则退回内建种类（stage-1 由 bs-yi + C 运行时提供）。 */
+    makeContainer(kind: string, clsName: string, elem: T, elem2: T): T {
+        if this.class_map.has(clsName) {
+            var t = this.classType(this.class_map[clsName])
+            t.kind = kind
+            t.elem = elem
+            t.elem2 = elem2
+            t.args = []
+            if elem != nil {
+                t.args.add(elem)
+            }
+            if elem2 != nil {
+                t.args.add(elem2)
+            }
+            return t
+        }
+        var t2 = new T(kind, clsName)
+        t2.elem = elem
+        t2.elem2 = elem2
+        return t2
     }
 
     /* -------------------------------------------------------- 类型解析 */
@@ -306,6 +478,14 @@ class Sema {
         if n == "nil" {
             return this.t_nil
         }
+        if this.isTParam(n) {
+            return this.paramType(n)
+        }
+        /* 用户/运行时定义的类优先（泛型容器 Array/Map/Set/Buffer 亦由
+         * modules/runtime/rt_coll.y 以类形式提供） */
+        if this.class_map.has(n) {
+            return this.classTypeWith(this.class_map[n], tr)
+        }
         if n == "Array" || n == "List" {
             var a = new T("array", "Array")
             if tr.args.length > 0 {
@@ -341,9 +521,6 @@ class Sema {
         if n == "Buffer" {
             /* 二进制字节缓冲（编译器自带汇编器/链接器写 COFF、PE 用） */
             return new T("buffer", "Buffer")
-        }
-        if this.class_map.has(n) {
-            return this.classType(this.class_map[n])
         }
         if this.globals.has(n) {
             var g = this.globals[n]
@@ -960,6 +1137,7 @@ class Sema {
                 } else {
                     var kc = new KClass(d.name, d.kind)
                     kc.node = d
+                    kc.tparams = d.tparams
                     this.classes.add(kc)
                     this.class_map[d.name] = kc
                 }
@@ -1020,6 +1198,8 @@ class Sema {
             kc.resolved = true
             return
         }
+        var savedTp = this.cur_tparams
+        this.cur_tparams = kc.tparams
         if kc.node.a != nil {
             var pn = kc.node.a.name
             if this.class_map.has(pn) {
@@ -1063,6 +1243,7 @@ class Sema {
             kc.imethods = kc.methods
             kc.resolved = true
             kc.resolving = false
+            this.cur_tparams = savedTp
             return
         }
         /* 类：字段与方法 */
@@ -1124,6 +1305,7 @@ class Sema {
         }
         kc.resolved = true
         kc.resolving = false
+        this.cur_tparams = savedTp
     }
 
     /* 计算类实现了哪些接口（结构匹配） */
@@ -1261,13 +1443,25 @@ class Sema {
         if k == "index" {
             var ct = this.semaExpr(n.a)
             var it = this.semaExpr(n.b)
+            if ct.kind == "gen" && ct.elem != nil {
+                ct = ct.elem
+            }
+            var useBox = ct.cls != nil
             if ct.kind == "array" {
-                n.ty = ct.elem
+                if useBox {
+                    n.ty = this.boxedOf(ct.elem)
+                } else {
+                    n.ty = ct.elem
+                }
                 if n.ty == nil {
                     n.ty = this.t_any
                 }
             } else if ct.kind == "map" {
-                n.ty = ct.elem2
+                if useBox {
+                    n.ty = this.boxedOf(ct.elem2)
+                } else {
+                    n.ty = ct.elem2
+                }
                 if n.ty == nil {
                     n.ty = this.t_any
                 }
@@ -1286,6 +1480,17 @@ class Sema {
         }
         if k == "new" {
             var cls_name = n.tref.name
+            if this.class_map.has(cls_name) {
+                var kc = this.class_map[cls_name]
+                this.resolveClass(kc)
+                n.sym = new Sym(cls_name, "class")
+                n.sym.owner = kc
+                n.ty = this.classTypeWith(kc, n.tref)
+                for a in n.params {
+                    this.semaExpr(a)
+                }
+                return n.ty
+            }
             var builtin = this.builtinNewType(cls_name, n.tref)
             if builtin != nil {
                 n.ty = builtin
@@ -1294,20 +1499,9 @@ class Sema {
                 }
                 return builtin
             }
-            if !this.class_map.has(cls_name) {
-                this.err(n, "S0015", "未知类型 '" + cls_name + "'")
-                n.ty = this.t_err
-                return this.t_err
-            }
-            var kc = this.class_map[cls_name]
-            this.resolveClass(kc)
-            n.sym = new Sym(cls_name, "class")
-            n.sym.owner = kc
-            n.ty = this.classType(kc)
-            for a in n.params {
-                this.semaExpr(a)
-            }
-            return n.ty
+            this.err(n, "S0015", "未知类型 '" + cls_name + "'")
+            n.ty = this.t_err
+            return this.t_err
         }
         if k == "cast" {
             var to = this.resolveType(n.tref)
@@ -1322,6 +1516,9 @@ class Sema {
                 n.ty = this.t_bool
                 return n.ty
             }
+            if at != nil && at.kind == "gen" && at.elem != nil {
+                at = at.elem
+            }
             n.ty = at
             return at
         }
@@ -1334,6 +1531,13 @@ class Sema {
             }
             var lt = this.semaExpr(n.a)
             var rt = this.semaExpr(n.b)
+            /* 运算按拆箱后的具体类型进行（容器元素取出后是装箱指针） */
+            if lt != nil && lt.kind == "gen" && lt.elem != nil {
+                lt = lt.elem
+            }
+            if rt != nil && rt.kind == "gen" && rt.elem != nil {
+                rt = rt.elem
+            }
             var op = n.op
             if op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">=" ||
                op == "&&" || op == "||" {
@@ -1364,6 +1568,12 @@ class Sema {
             this.semaExpr(n.a)
             var t1 = this.semaExpr(n.b)
             var t2 = this.semaExpr(n.c)
+            if t1 != nil && t1.kind == "gen" && t1.elem != nil {
+                t1 = t1.elem
+            }
+            if t2 != nil && t2.kind == "gen" && t2.elem != nil {
+                t2 = t2.elem
+            }
             if t1.describe() == t2.describe() {
                 n.ty = t1
             } else {
@@ -1381,8 +1591,7 @@ class Sema {
                     first = false
                 }
             }
-            var at = new T("array", "Array")
-            at.elem = et
+            var at = this.makeContainer("array", "Array", et, nil)
             n.ty = at
             return at
         }
@@ -1399,9 +1608,7 @@ class Sema {
                     firstk = false
                 }
             }
-            var mt = new T("map", "Map")
-            mt.elem = kt
-            mt.elem2 = vt
+            var mt = this.makeContainer("map", "Map", kt, vt)
             n.ty = mt
             return mt
         }
@@ -1426,6 +1633,9 @@ class Sema {
             return n.ty
         }
         var bt = this.semaExpr(base)
+        if bt.kind == "gen" && bt.elem != nil {
+            bt = bt.elem
+        }
         if bt.kind == "module" {
             n.sym = this.moduleBuiltin(bt.name, n.name)
             if n.sym == nil {
@@ -1436,30 +1646,27 @@ class Sema {
             n.ty = n.sym.ret
             return n.ty
         }
-        if bt.kind == "class" || bt.kind == "iface" {
+        /* Array.from / Set.from / List.from 由运行时泛型类的静态方法提供 */
+        if bt.cls != nil {
             var kc = bt.cls
-            if kc == nil {
-                n.ty = this.t_any
-                return this.t_any
-            }
             this.resolveClass(kc)
             var f = kc.findField(n.name)
             if f != nil {
                 n.sym = f
-                n.ty = f.ty
+                n.ty = this.subst(f.ty, bt)
                 return n.ty
             }
             var m = kc.findMethod(n.name)
             if m != nil {
                 n.sym = m
-                n.ty = m.ret
+                n.ty = this.subst(m.ret, bt)
                 return n.ty
             }
             if kc.parent != nil && kc.parent.kind == "interface" {
                 var im = kc.parent.member_map
                 if im.has(n.name) {
                     n.sym = im[n.name]
-                    n.ty = n.sym.ret
+                    n.ty = this.subst(n.sym.ret, bt)
                     return n.ty
                 }
             }
@@ -1541,14 +1748,15 @@ class Sema {
             var base = callee.a
             var bt = this.semaExpr(base)
             callee.ty = bt
+            if bt.kind == "gen" && bt.elem != nil {
+                bt = bt.elem
+            }
             /* super.method(...) */
             var is_super = base.kind == "super"
             var kc: KClass = nil
-            if bt.kind == "class" || bt.kind == "iface" {
+            if bt.cls != nil {
                 kc = bt.cls
-                if kc != nil {
-                    this.resolveClass(kc)
-                }
+                this.resolveClass(kc)
             }
             for a in n.params {
                 this.semaExpr(a)
@@ -1574,8 +1782,19 @@ class Sema {
                 }
                 callee.sym = m
                 n.sym = m
-                n.ty = m.ret
+                n.ty = this.subst(m.ret, bt)
                 n.flag = is_super
+                /* 实参按形参（含泛型擦除后的装箱类型）转换 */
+                n.ptys = []
+                var pi = 0
+                for a0 in n.params {
+                    if pi < m.ptypes.length {
+                        n.ptys.add(this.subst(m.ptypes[pi], bt))
+                    } else {
+                        n.ptys.add(nil)
+                    }
+                    pi += 1
+                }
                 return n.ty
             }
             var b2 = this.builtinFor(bt, callee.name)
@@ -1616,6 +1835,10 @@ class Sema {
             var it = this.semaExpr(n.a)
             if n.tref == nil {
                 t = it
+                /* 类型推断不保留"装箱元素"包装：变量里存的是拆箱后的值 */
+                if t != nil && t.kind == "gen" && t.elem != nil {
+                    t = t.elem
+                }
             }
         }
         var s = new Sym(n.name, "var")
@@ -1783,6 +2006,7 @@ class Sema {
         }
         this.cur_fn = s
         this.cur_ret = s.ret
+        this.cur_tparams = []
         this.local_count = 0
         this.scopes = []
         this.pushScope()
@@ -1811,6 +2035,7 @@ class Sema {
         this.cur_fn = m
         this.cur_ret = m.ret
         this.cur_class = c
+        this.cur_tparams = c.tparams
         this.local_count = 0
         this.scopes = []
         this.pushScope()
@@ -1831,6 +2056,7 @@ class Sema {
         this.popScope()
         d.extra = this.local_count
         this.cur_class = nil
+        this.cur_tparams = []
     }
 
     /* ------------------------------------------------------------ 主流程 */
@@ -1847,12 +2073,14 @@ class Sema {
                 continue
             }
             this.cur_class = kc
+            this.cur_tparams = kc.tparams
             for f in kc.fields {
                 if f.defNode != nil {
                     this.semaExpr(f.defNode)
                 }
             }
             this.cur_class = nil
+            this.cur_tparams = []
         }
         for s in this.funcs {
             this.checkFunction(s)

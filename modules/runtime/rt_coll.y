@@ -1,770 +1,956 @@
 // ============================================================================
-// YI 运行时（YI 语言实现）—— 容器：Array / Map / Set / Buffer / Bytes / Error / Event
+// YI 运行时（YI 语言实现）—— 容器类
 //
-// 全部使用统一对象布局（见 rt_core.y）：
-//   kind 2=Array 3=Map 4=Set 5=Buffer 6=Bytes 8=Error 9=Event
-//   Array：len/cap，data 指向 len 个 16 字节装箱值
-//   Map/Set：len/cap，data 指向 cap 个 32 字节条目（键装箱 + 值装箱；空条目标记为 -1）
-//   Buffer/Bytes：len/cap，data 指向字节缓冲
+// 这里只有类，没有 rt_* 自由函数：Array<T> / List<T> / Map<K,V> / Set<T> /
+// Buffer / Bytes / Error / Event 全部用 YI 类实现，内部只依赖 rt_core.y 的
+// 底层原语（rt_alloc / rt_memcpy / rt_plat_free / rt_box_copy / rt_string_eq /
+// rt_str_alloc / rt_plat_sleep）与 Memory.*。
+//
+// 对象布局（与 rt_core.y 的打印/反射约定一致）：
+//   kind 24  2=Array 3=Map 4=Set 5=Buffer 6=Bytes 8=Error 9=Event
+//   len  32  cap  40  data 48
+//   Array：data 指向 len 个 16 字节装箱值
+//   Map/Set：data 指向 cap 个 32 字节条目（键装箱 + 值装箱；空条目标记为 -1）
+//   Buffer/Bytes：data 指向字节缓冲
+//
+// 泛型参数按"擦除"处理：T 的运行时表示是指向 16 字节装箱值 {tag,payload}
+// 的指针，类型只参与静态检查与调用点的装箱/拆箱。
 // ============================================================================
 
-/* ---------------------------------------------------------------- 装箱相等 */
+class Array<T> {
+    var kind: int = 2
+    var len: int = 0
+    var cap: int = 0
+    var data: int = 0
 
-function rt_box_eq(a: int, b: int): int {
-    var ta = Memory.load(a, 0)
-    var tb = Memory.load(b, 0)
-    if ta != tb {
-        return 0
+    length(): int {
+        return this.len
     }
-    var va = Memory.load(a, 8)
-    var vb = Memory.load(b, 8)
-    if ta == 5 {
+
+    /* 预留容量：cap 不足时倍增扩容并搬运已有元素 */
+    reserve(need: int): void {
+        if need <= this.cap {
+            return
+        }
+        var nc = this.cap * 2
+        if nc < 8 {
+            nc = 8
+        }
+        while nc < need {
+            nc = nc * 2
+        }
+        var nd = rt_alloc(nc * 16)
+        if this.len > 0 && this.data != 0 {
+            rt_memcpy(nd, this.data, this.len * 16)
+        }
+        if this.data != 0 {
+            rt_plat_free(this.data)
+        }
+        this.cap = nc
+        this.data = nd
+    }
+
+    add(v: T): void {
+        this.reserve(this.len + 1)
+        rt_box_copy(this.data + this.len * 16, v)
+        this.len += 1
+    }
+
+    get(i: int): T {
+        if i < 0 || i >= this.len {
+            return rt_nil_box()
+        }
+        return this.data + i * 16
+    }
+
+    set(i: int, v: T): void {
+        if i < 0 || i >= this.len {
+            return
+        }
+        rt_box_copy(this.data + i * 16, v)
+    }
+
+    insert(i: int, v: T): void {
+        var pos = i
+        if pos < 0 {
+            pos = 0
+        }
+        if pos > this.len {
+            pos = this.len
+        }
+        this.reserve(this.len + 1)
+        var k = this.len
+        while k > pos {
+            rt_box_copy(this.data + k * 16, this.data + (k - 1) * 16)
+            k -= 1
+        }
+        rt_box_copy(this.data + pos * 16, v)
+        this.len += 1
+    }
+
+    remove(i: int): void {
+        if i < 0 || i >= this.len {
+            return
+        }
+        var k = i
+        while k + 1 < this.len {
+            rt_box_copy(this.data + k * 16, this.data + (k + 1) * 16)
+            k += 1
+        }
+        this.len -= 1
+    }
+
+    clear(): void {
+        this.len = 0
+    }
+
+    /* 装箱值相等（字符串按内容比较） */
+    sameBox(a: int, b: int): bool {
+        var ta = Memory.load(a, 0)
+        var tb = Memory.load(b, 0)
+        if ta != tb {
+            return false
+        }
+        var va = Memory.load(a, 8)
+        var vb = Memory.load(b, 8)
         if va == vb {
-            return 1
+            return true
         }
-        if va != 0 && vb != 0 && Memory.load(va, 24) == 1 && Memory.load(vb, 24) == 1 {
-            return rt_string_eq(va, vb)
+        if ta == 5 && va != 0 && vb != 0 && Memory.load(va, 24) == 1 &&
+           Memory.load(vb, 24) == 1 {
+            return rt_string_eq(va, vb) != 0
         }
-        return 0
+        return false
     }
-    if va == vb {
-        return 1
-    }
-    return 0
-}
 
-function rt_box_hash(b: int): int {
-    var t = Memory.load(b, 0)
-    var v = Memory.load(b, 8)
-    if t == 0 {
-        return 0
-    }
-    if t == 5 {
-        if v != 0 && Memory.load(v, 24) == 1 {
-            /* 字符串：FNV-1a */
-            var n = Memory.load(v, 32)
-            var d = Memory.load(v, 48)
-            var h = 2166136261
-            var i = 0
-            while i < n {
-                h = (h * 16777619) + Memory.load8(d, i)
-                i += 1
+    indexOf(v: T): int {
+        var i = 0
+        while i < this.len {
+            if this.sameBox(this.data + i * 16, v) {
+                return i
             }
-            return h
+            i += 1
         }
-        return v
-    }
-    return v * 31
-}
-
-/* ---------------------------------------------------------------- Array */
-
-function rt_array_new(): int {
-    var o = new RtObj()
-    o.kind = 2
-    o.len = 0
-    o.cap = 0
-    o.data = 0
-    return (int)o
-}
-
-function rt_array_len(a: int): int {
-    if a == 0 {
-        return 0
-    }
-    return Memory.load(a, 32)
-}
-
-function rt_arr_reserve(a: int, need: int): void {
-    var cap = Memory.load(a, 40)
-    if need <= cap {
-        return
-    }
-    var nc = cap * 2
-    if nc < 8 {
-        nc = 8
-    }
-    while nc < need {
-        nc = nc * 2
-    }
-    var nd = rt_alloc(nc * 16)
-    var old = Memory.load(a, 48)
-    var n = Memory.load(a, 32)
-    if n > 0 && old != 0 {
-        rt_memcpy(nd, old, n * 16)
-    }
-    if old != 0 {
-        rt_plat_free(old)
-    }
-    Memory.store(a, 40, nc)
-    Memory.store(a, 48, nd)
-}
-
-function rt_array_add(a: int, box: int): void {
-    if a == 0 {
-        return
-    }
-    var n = Memory.load(a, 32)
-    rt_arr_reserve(a, n + 1)
-    rt_box_copy(Memory.load(a, 48) + n * 16, box)
-    Memory.store(a, 32, n + 1)
-}
-
-function rt_array_get_box(a: int, i: int): int {
-    if a == 0 {
-        return rt_nil_box()
-    }
-    var n = Memory.load(a, 32)
-    if i < 0 || i >= n {
-        return rt_nil_box()
-    }
-    return Memory.load(a, 48) + i * 16
-}
-
-function rt_array_set(a: int, i: int, box: int): void {
-    if a == 0 {
-        return
-    }
-    var n = Memory.load(a, 32)
-    if i < 0 || i >= n {
-        return
-    }
-    rt_box_copy(Memory.load(a, 48) + i * 16, box)
-}
-
-function rt_array_insert(a: int, i: int, box: int): void {
-    if a == 0 {
-        return
-    }
-    var n = Memory.load(a, 32)
-    var pos = i
-    if pos < 0 {
-        pos = 0
-    }
-    if pos > n {
-        pos = n
-    }
-    rt_arr_reserve(a, n + 1)
-    var d = Memory.load(a, 48)
-    var k = n
-    while k > pos {
-        rt_box_copy(d + k * 16, d + (k - 1) * 16)
-        k -= 1
-    }
-    rt_box_copy(d + pos * 16, box)
-    Memory.store(a, 32, n + 1)
-}
-
-function rt_array_remove(a: int, i: int): void {
-    if a == 0 {
-        return
-    }
-    var n = Memory.load(a, 32)
-    if i < 0 || i >= n {
-        return
-    }
-    var d = Memory.load(a, 48)
-    var k = i
-    while k + 1 < n {
-        rt_box_copy(d + k * 16, d + (k + 1) * 16)
-        k += 1
-    }
-    Memory.store(a, 32, n - 1)
-}
-
-function rt_array_clear(a: int): void {
-    if a == 0 {
-        return
-    }
-    Memory.store(a, 32, 0)
-}
-
-function rt_array_index_of(a: int, box: int): int {
-    if a == 0 {
         return -1
     }
-    var n = Memory.load(a, 32)
-    var d = Memory.load(a, 48)
-    var i = 0
-    while i < n {
-        if rt_box_eq(d + i * 16, box) == 1 {
-            return i
+
+    contains(v: T): bool {
+        return this.indexOf(v) >= 0
+    }
+
+    static from(src: Array<any>): Array<T> {
+        var out = new Array<T>()
+        var n = src.length
+        var i = 0
+        while i < n {
+            out.add(src[i])
+            i += 1
         }
-        i += 1
+        return out
     }
-    return -1
 }
 
-function rt_array_contains(a: int, box: int): int {
-    if rt_array_index_of(a, box) >= 0 {
-        return 1
-    }
-    return 0
-}
+class List<T> {
+    var kind: int = 2
+    var len: int = 0
+    var cap: int = 0
+    var data: int = 0
 
-/* Array.from(src)：src 是装箱后的数组对象 */
-function rt_array_from(v: int): int {
-    var arr = rt_array_new()
-    if v == 0 {
-        return arr
+    length(): int {
+        return this.len
     }
-    var tag = Memory.load(v, 0)
-    if tag != 5 {
-        return arr
-    }
-    var src = Memory.load(v, 8)
-    if src == 0 || Memory.load(src, 24) != 2 {
-        return arr
-    }
-    var n = Memory.load(src, 32)
-    var d = Memory.load(src, 48)
-    var i = 0
-    while i < n {
-        rt_array_add(arr, d + i * 16)
-        i += 1
-    }
-    return arr
-}
 
-/* ---------------------------------------------------------------- Map */
-
-function rt_map_new(): int {
-    var o = new RtObj()
-    o.kind = 3
-    return (int)o
-}
-
-function rt_map_len(m: int): int {
-    if m == 0 {
-        return 0
+    reserve(need: int): void {
+        if need <= this.cap {
+            return
+        }
+        var nc = this.cap * 2
+        if nc < 8 {
+            nc = 8
+        }
+        while nc < need {
+            nc = nc * 2
+        }
+        var nd = rt_alloc(nc * 16)
+        if this.len > 0 && this.data != 0 {
+            rt_memcpy(nd, this.data, this.len * 16)
+        }
+        if this.data != 0 {
+            rt_plat_free(this.data)
+        }
+        this.cap = nc
+        this.data = nd
     }
-    return Memory.load(m, 32)
-}
 
-function rt_map_slot(m: int, kb: int): int {
-    var cap = Memory.load(m, 40)
-    if cap == 0 {
+    add(v: T): void {
+        this.reserve(this.len + 1)
+        rt_box_copy(this.data + this.len * 16, v)
+        this.len += 1
+    }
+
+    get(i: int): T {
+        if i < 0 || i >= this.len {
+            return rt_nil_box()
+        }
+        return this.data + i * 16
+    }
+
+    set(i: int, v: T): void {
+        if i < 0 || i >= this.len {
+            return
+        }
+        rt_box_copy(this.data + i * 16, v)
+    }
+
+    insert(i: int, v: T): void {
+        var pos = i
+        if pos < 0 {
+            pos = 0
+        }
+        if pos > this.len {
+            pos = this.len
+        }
+        this.reserve(this.len + 1)
+        var k = this.len
+        while k > pos {
+            rt_box_copy(this.data + k * 16, this.data + (k - 1) * 16)
+            k -= 1
+        }
+        rt_box_copy(this.data + pos * 16, v)
+        this.len += 1
+    }
+
+    remove(i: int): void {
+        if i < 0 || i >= this.len {
+            return
+        }
+        var k = i
+        while k + 1 < this.len {
+            rt_box_copy(this.data + k * 16, this.data + (k + 1) * 16)
+            k += 1
+        }
+        this.len -= 1
+    }
+
+    clear(): void {
+        this.len = 0
+    }
+
+    sameBox(a: int, b: int): bool {
+        var ta = Memory.load(a, 0)
+        var tb = Memory.load(b, 0)
+        if ta != tb {
+            return false
+        }
+        var va = Memory.load(a, 8)
+        var vb = Memory.load(b, 8)
+        if va == vb {
+            return true
+        }
+        if ta == 5 && va != 0 && vb != 0 && Memory.load(va, 24) == 1 &&
+           Memory.load(vb, 24) == 1 {
+            return rt_string_eq(va, vb) != 0
+        }
+        return false
+    }
+
+    indexOf(v: T): int {
+        var i = 0
+        while i < this.len {
+            if this.sameBox(this.data + i * 16, v) {
+                return i
+            }
+            i += 1
+        }
         return -1
     }
-    var d = Memory.load(m, 48)
-    var start = rt_box_hash(kb) - (rt_box_hash(kb) / cap) * cap
-    if start < 0 {
-        start = 0 - start
+
+    contains(v: T): bool {
+        return this.indexOf(v) >= 0
     }
-    var i = start
-    var probes = 0
-    while probes < cap {
-        var e = d + i * 32
-        if Memory.load(e, 0) == -1 {
-            return i
+
+    static from(src: Array<any>): List<T> {
+        var out = new List<T>()
+        var n = src.length
+        var i = 0
+        while i < n {
+            out.add(src[i])
+            i += 1
         }
-        if rt_box_eq(e, kb) == 1 {
-            return i
-        }
-        i += 1
-        if i >= cap {
-            i = 0
-        }
-        probes += 1
+        return out
     }
-    return -1
 }
 
-function rt_map_find(m: int, kb: int): int {
-    var cap = Memory.load(m, 40)
-    if cap == 0 {
-        return -1
+class Map<K, V> {
+    var kind: int = 3
+    var len: int = 0
+    var cap: int = 0
+    var data: int = 0
+
+    size(): int {
+        return this.len
     }
-    var d = Memory.load(m, 48)
-    var hv = rt_box_hash(kb)
-    var start = hv - (hv / cap) * cap
-    if start < 0 {
-        start = 0 - start
+
+    hashBox(b: K): int {
+        var t = Memory.load(b, 0)
+        var v = Memory.load(b, 8)
+        if t == 0 {
+            return 0
+        }
+        if t == 5 {
+            if v != 0 && Memory.load(v, 24) == 1 {
+                /* 字符串：FNV-1a */
+                var n = Memory.load(v, 32)
+                var d = Memory.load(v, 48)
+                var h = 2166136261
+                var i = 0
+                while i < n {
+                    h = (h * 16777619) + Memory.load8(d, i)
+                    i += 1
+                }
+                return h
+            }
+            return v
+        }
+        return v * 31
     }
-    var i = start
-    var probes = 0
-    while probes < cap {
-        var e = d + i * 32
-        var tag = Memory.load(e, 0)
-        if tag == -1 {
+
+    sameBox(a: int, b: int): bool {
+        var ta = Memory.load(a, 0)
+        var tb = Memory.load(b, 0)
+        if ta != tb {
+            return false
+        }
+        var va = Memory.load(a, 8)
+        var vb = Memory.load(b, 8)
+        if va == vb {
+            return true
+        }
+        if ta == 5 && va != 0 && vb != 0 && Memory.load(va, 24) == 1 &&
+           Memory.load(vb, 24) == 1 {
+            return rt_string_eq(va, vb) != 0
+        }
+        return false
+    }
+
+    /* 插入位置：空槽或同键槽；表满返回 -1 */
+    slotOf(kb: K): int {
+        if this.cap == 0 {
             return -1
         }
-        if rt_box_eq(e, kb) == 1 {
-            return i
+        var hv = this.hashBox(kb)
+        var start = hv - (hv / this.cap) * this.cap
+        if start < 0 {
+            start = 0 - start
         }
-        i += 1
-        if i >= cap {
-            i = 0
+        var i = start
+        var probes = 0
+        while probes < this.cap {
+            var e = this.data + i * 32
+            if Memory.load(e, 0) == -1 {
+                return i
+            }
+            if this.sameBox(e, kb) {
+                return i
+            }
+            i += 1
+            if i >= this.cap {
+                i = 0
+            }
+            probes += 1
         }
-        probes += 1
+        return -1
     }
-    return -1
+
+    findSlot(kb: K): int {
+        if this.cap == 0 {
+            return -1
+        }
+        var hv = this.hashBox(kb)
+        var start = hv - (hv / this.cap) * this.cap
+        if start < 0 {
+            start = 0 - start
+        }
+        var i = start
+        var probes = 0
+        while probes < this.cap {
+            var e = this.data + i * 32
+            var tag = Memory.load(e, 0)
+            if tag == -1 {
+                return -1
+            }
+            if this.sameBox(e, kb) {
+                return i
+            }
+            i += 1
+            if i >= this.cap {
+                i = 0
+            }
+            probes += 1
+        }
+        return -1
+    }
+
+    grow(): void {
+        var nc = this.cap * 2
+        if nc < 16 {
+            nc = 16
+        }
+        var old = this.data
+        var oldCap = this.cap
+        var nd = rt_alloc(nc * 32)
+        var i = 0
+        while i < nc {
+            Memory.store(nd, i * 32, -1)
+            i += 1
+        }
+        this.cap = nc
+        this.data = nd
+        i = 0
+        while i < oldCap {
+            var e = old + i * 32
+            if Memory.load(e, 0) != -1 {
+                var slot = this.slotOf(e)
+                if slot >= 0 {
+                    rt_box_copy(nd + slot * 32, e)
+                    rt_box_copy(nd + slot * 32 + 16, e + 16)
+                }
+            }
+            i += 1
+        }
+        if old != 0 {
+            rt_plat_free(old)
+        }
+    }
+
+    set(k: K, v: V): void {
+        if this.cap == 0 || this.len * 2 >= this.cap {
+            this.grow()
+        }
+        var slot = this.findSlot(k)
+        if slot >= 0 {
+            rt_box_copy(this.data + slot * 32 + 16, v)
+            return
+        }
+        slot = this.slotOf(k)
+        if slot < 0 {
+            return
+        }
+        var e = this.data + slot * 32
+        rt_box_copy(e, k)
+        rt_box_copy(e + 16, v)
+        this.len += 1
+    }
+
+    get(k: K): V {
+        if this.cap == 0 {
+            return rt_nil_box()
+        }
+        var slot = this.findSlot(k)
+        if slot < 0 {
+            return rt_nil_box()
+        }
+        return this.data + slot * 32 + 16
+    }
+
+    has(k: K): bool {
+        return this.findSlot(k) >= 0
+    }
+
+    delete(k: K): void {
+        var slot = this.findSlot(k)
+        if slot < 0 {
+            return
+        }
+        Memory.store(this.data + slot * 32, 0, -1)
+        this.len -= 1
+    }
+
+    clear(): void {
+        var i = 0
+        while i < this.cap {
+            Memory.store(this.data, i * 32, -1)
+            i += 1
+        }
+        this.len = 0
+    }
+
+    keys(): Array<K> {
+        var out = new Array<K>()
+        var i = 0
+        while i < this.cap {
+            if Memory.load(this.data + i * 32, 0) != -1 {
+                out.add(this.data + i * 32)
+            }
+            i += 1
+        }
+        return out
+    }
+
+    values(): Array<V> {
+        var out = new Array<V>()
+        var i = 0
+        while i < this.cap {
+            if Memory.load(this.data + i * 32, 0) != -1 {
+                out.add(this.data + i * 32 + 16)
+            }
+            i += 1
+        }
+        return out
+    }
 }
 
-/* 扩容：重新哈希全部条目（cap 翻倍） */
-function rt_map_grow(m: int): void {
-    var cap = Memory.load(m, 40)
-    var nc = cap * 2
-    if nc < 16 {
-        nc = 16
+class Set<T> {
+    var kind: int = 4
+    var len: int = 0
+    var cap: int = 0
+    var data: int = 0
+
+    size(): int {
+        return this.len
     }
-    var old = Memory.load(m, 48)
-    var oldCap = cap
-    var nd = rt_alloc(nc * 32)
-    var i = 0
-    while i < nc {
-        Memory.store(nd, i * 32, -1)
-        i += 1
+
+    hashBox(b: T): int {
+        var t = Memory.load(b, 0)
+        var v = Memory.load(b, 8)
+        if t == 0 {
+            return 0
+        }
+        if t == 5 {
+            if v != 0 && Memory.load(v, 24) == 1 {
+                var n = Memory.load(v, 32)
+                var d = Memory.load(v, 48)
+                var h = 2166136261
+                var i = 0
+                while i < n {
+                    h = (h * 16777619) + Memory.load8(d, i)
+                    i += 1
+                }
+                return h
+            }
+            return v
+        }
+        return v * 31
     }
-    Memory.store(m, 40, nc)
-    Memory.store(m, 48, nd)
-    i = 0
-    while i < oldCap {
-        var e = old + i * 32
-        if Memory.load(e, 0) != -1 {
-            var slot = rt_map_slot(m, e)
-            if slot >= 0 {
-                rt_box_copy(nd + slot * 32, e)
-                rt_box_copy(nd + slot * 32 + 16, e + 16)
+
+    sameBox(a: int, b: int): bool {
+        var ta = Memory.load(a, 0)
+        var tb = Memory.load(b, 0)
+        if ta != tb {
+            return false
+        }
+        var va = Memory.load(a, 8)
+        var vb = Memory.load(b, 8)
+        if va == vb {
+            return true
+        }
+        if ta == 5 && va != 0 && vb != 0 && Memory.load(va, 24) == 1 &&
+           Memory.load(vb, 24) == 1 {
+            return rt_string_eq(va, vb) != 0
+        }
+        return false
+    }
+
+    slotOf(kb: T): int {
+        if this.cap == 0 {
+            return -1
+        }
+        var hv = this.hashBox(kb)
+        var start = hv - (hv / this.cap) * this.cap
+        if start < 0 {
+            start = 0 - start
+        }
+        var i = start
+        var probes = 0
+        while probes < this.cap {
+            var e = this.data + i * 32
+            if Memory.load(e, 0) == -1 {
+                return i
+            }
+            if this.sameBox(e, kb) {
+                return i
+            }
+            i += 1
+            if i >= this.cap {
+                i = 0
+            }
+            probes += 1
+        }
+        return -1
+    }
+
+    findSlot(kb: T): int {
+        if this.cap == 0 {
+            return -1
+        }
+        var hv = this.hashBox(kb)
+        var start = hv - (hv / this.cap) * this.cap
+        if start < 0 {
+            start = 0 - start
+        }
+        var i = start
+        var probes = 0
+        while probes < this.cap {
+            var e = this.data + i * 32
+            if Memory.load(e, 0) == -1 {
+                return -1
+            }
+            if this.sameBox(e, kb) {
+                return i
+            }
+            i += 1
+            if i >= this.cap {
+                i = 0
+            }
+            probes += 1
+        }
+        return -1
+    }
+
+    grow(): void {
+        var nc = this.cap * 2
+        if nc < 16 {
+            nc = 16
+        }
+        var old = this.data
+        var oldCap = this.cap
+        var nd = rt_alloc(nc * 32)
+        var i = 0
+        while i < nc {
+            Memory.store(nd, i * 32, -1)
+            i += 1
+        }
+        this.cap = nc
+        this.data = nd
+        i = 0
+        while i < oldCap {
+            var e = old + i * 32
+            if Memory.load(e, 0) != -1 {
+                var slot = this.slotOf(e)
+                if slot >= 0 {
+                    rt_box_copy(nd + slot * 32, e)
+                }
+            }
+            i += 1
+        }
+        if old != 0 {
+            rt_plat_free(old)
+        }
+    }
+
+    add(v: T): void {
+        if this.cap == 0 || this.len * 2 >= this.cap {
+            this.grow()
+        }
+        if this.findSlot(v) >= 0 {
+            return
+        }
+        var slot = this.slotOf(v)
+        if slot < 0 {
+            return
+        }
+        rt_box_copy(this.data + slot * 32, v)
+        this.len += 1
+    }
+
+    remove(v: T): void {
+        var slot = this.findSlot(v)
+        if slot < 0 {
+            return
+        }
+        Memory.store(this.data + slot * 32, 0, -1)
+        this.len -= 1
+    }
+
+    has(v: T): bool {
+        return this.findSlot(v) >= 0
+    }
+
+    clear(): void {
+        var i = 0
+        while i < this.cap {
+            Memory.store(this.data, i * 32, -1)
+            i += 1
+        }
+        this.len = 0
+    }
+
+    values(): Array<T> {
+        var out = new Array<T>()
+        var i = 0
+        while i < this.cap {
+            if Memory.load(this.data + i * 32, 0) != -1 {
+                out.add(this.data + i * 32)
+            }
+            i += 1
+        }
+        return out
+    }
+
+    static from(src: Array<any>): Set<T> {
+        var out = new Set<T>()
+        var n = src.length
+        var i = 0
+        while i < n {
+            out.add(src[i])
+            i += 1
+        }
+        return out
+    }
+}
+
+class Buffer {
+    var kind: int = 5
+    var len: int = 0
+    var cap: int = 0
+    var data: int = 0
+
+    length(): int {
+        return this.len
+    }
+
+    reserve(need: int): void {
+        if need <= this.cap {
+            return
+        }
+        var nc = this.cap * 2
+        if nc < 16 {
+            nc = 16
+        }
+        while nc < need {
+            nc = nc * 2
+        }
+        var nd = rt_alloc(nc)
+        if this.len > 0 && this.data != 0 {
+            rt_memcpy(nd, this.data, this.len)
+        }
+        if this.data != 0 {
+            rt_plat_free(this.data)
+        }
+        this.cap = nc
+        this.data = nd
+    }
+
+    writeUint8(v: int): void {
+        this.reserve(this.len + 1)
+        Memory.store8(this.data, this.len, v & 255)
+        this.len += 1
+    }
+
+    writeUint16(v: int): void {
+        this.writeUint8(v & 255)
+        this.writeUint8((v >> 8) & 255)
+    }
+
+    writeUint32(v: int): void {
+        this.writeUint8(v & 255)
+        this.writeUint8((v >> 8) & 255)
+        this.writeUint8((v >> 16) & 255)
+        this.writeUint8((v >> 24) & 255)
+    }
+
+    writeUint64(v: int): void {
+        this.writeUint32(v & 4294967295)
+        this.writeUint32((v >> 32) & 4294967295)
+    }
+
+    getUint8(off: int): int {
+        if off < 0 || off >= this.len {
+            return 0
+        }
+        return Memory.load8(this.data, off)
+    }
+
+    getUint16(off: int): int {
+        return this.getUint8(off) + this.getUint8(off + 1) * 256
+    }
+
+    getUint32(off: int): int {
+        return this.getUint16(off) + this.getUint16(off + 2) * 65536
+    }
+
+    getUint64(off: int): int {
+        var lo = this.getUint32(off)
+        var hi = this.getUint32(off + 4)
+        return lo + hi * 4294967296
+    }
+
+    setUint8(off: int, v: int): void {
+        if off < 0 || off >= this.len {
+            return
+        }
+        Memory.store8(this.data, off, v & 255)
+    }
+
+    setUint16(off: int, v: int): void {
+        this.setUint8(off, v & 255)
+        this.setUint8(off + 1, (v >> 8) & 255)
+    }
+
+    setUint32(off: int, v: int): void {
+        this.setUint8(off, v & 255)
+        this.setUint8(off + 1, (v >> 8) & 255)
+        this.setUint8(off + 2, (v >> 16) & 255)
+        this.setUint8(off + 3, (v >> 24) & 255)
+    }
+
+    setUint64(off: int, v: int): void {
+        this.setUint32(off, v & 4294967295)
+        this.setUint32(off + 4, (v >> 32) & 4294967295)
+    }
+
+    clear(): void {
+        this.len = 0
+    }
+
+    resize(n: int): void {
+        var cnt = n
+        if cnt < 0 {
+            cnt = 0
+        }
+        this.reserve(cnt)
+        var old = this.len
+        if cnt > old {
+            var i = old
+            while i < cnt {
+                Memory.store8(this.data, i, 0)
+                i += 1
             }
         }
-        i += 1
+        this.len = cnt
     }
-    if old != 0 {
-        rt_plat_free(old)
-    }
-}
 
-function rt_map_set(m: int, kb: int, vb: int): void {
-    if m == 0 {
-        return
-    }
-    var cap = Memory.load(m, 40)
-    var n = Memory.load(m, 32)
-    if cap == 0 || n * 2 >= cap {
-        rt_map_grow(m)
-        cap = Memory.load(m, 40)
-    }
-    var slot = rt_map_find(m, kb)
-    if slot >= 0 {
-        var e0 = Memory.load(m, 48) + slot * 32
-        rt_box_copy(e0 + 16, vb)
-        return
-    }
-    slot = rt_map_slot(m, kb)
-    if slot < 0 {
-        return
-    }
-    var e = Memory.load(m, 48) + slot * 32
-    rt_box_copy(e, kb)
-    rt_box_copy(e + 16, vb)
-    Memory.store(m, 32, n + 1)
-}
-
-function rt_map_get_box(m: int, kb: int): int {
-    if m == 0 {
-        return rt_nil_box()
-    }
-    var slot = rt_map_find(m, kb)
-    if slot < 0 {
-        return rt_nil_box()
-    }
-    return Memory.load(m, 48) + slot * 32 + 16
-}
-
-function rt_map_has(m: int, kb: int): int {
-    if m == 0 {
-        return 0
-    }
-    if rt_map_find(m, kb) >= 0 {
-        return 1
-    }
-    return 0
-}
-
-function rt_map_delete(m: int, kb: int): void {
-    if m == 0 {
-        return
-    }
-    var slot = rt_map_find(m, kb)
-    if slot < 0 {
-        return
-    }
-    var e = Memory.load(m, 48) + slot * 32
-    Memory.store(e, 0, -1)
-    Memory.store(m, 32, Memory.load(m, 32) - 1)
-}
-
-function rt_map_clear(m: int): void {
-    if m == 0 {
-        return
-    }
-    var cap = Memory.load(m, 40)
-    var d = Memory.load(m, 48)
-    var i = 0
-    while i < cap {
-        Memory.store(d, i * 32, -1)
-        i += 1
-    }
-    Memory.store(m, 32, 0)
-}
-
-function rt_map_keys(m: int): int {
-    var arr = rt_array_new()
-    if m == 0 {
-        return arr
-    }
-    var cap = Memory.load(m, 40)
-    var d = Memory.load(m, 48)
-    var i = 0
-    while i < cap {
-        if Memory.load(d, i * 32) != -1 {
-            rt_array_add(arr, d + i * 32)
+    appendBytes(src: Buffer, off: int, cnt: int): void {
+        if src == nil || cnt <= 0 {
+            return
         }
-        i += 1
-    }
-    return arr
-}
-
-function rt_map_values(m: int): int {
-    var arr = rt_array_new()
-    if m == 0 {
-        return arr
-    }
-    var cap = Memory.load(m, 40)
-    var d = Memory.load(m, 48)
-    var i = 0
-    while i < cap {
-        if Memory.load(d, i * 32) != -1 {
-            rt_array_add(arr, d + i * 32 + 16)
+        var so = off
+        var sl = cnt
+        if so < 0 {
+            so = 0
         }
-        i += 1
+        if so + sl > src.len {
+            sl = src.len - so
+        }
+        if sl <= 0 {
+            return
+        }
+        this.reserve(this.len + sl)
+        rt_memcpy(this.data + this.len, src.data + so, sl)
+        this.len += sl
     }
-    return arr
-}
 
-/* ---------------------------------------------------------------- Set */
-
-function rt_set_new(): int {
-    var o = new RtObj()
-    o.kind = 4
-    return (int)o
-}
-
-function rt_set_add(s: int, box: int): void {
-    if s == 0 {
-        return
+    textAt(off: int, cnt: int): string {
+        var st = off
+        var ln = cnt
+        if st < 0 {
+            st = 0
+        }
+        if st >= this.len || ln <= 0 {
+            return ""
+        }
+        if st + ln > this.len {
+            ln = this.len - st
+        }
+        var o = rt_str_alloc(ln)
+        rt_memcpy(Memory.load(o, 48), this.data + st, ln)
+        return o
     }
-    var nilb = rt_nil_box()
-    rt_map_set(s, box, nilb)
 }
 
-function rt_set_remove(s: int, box: int): void {
-    rt_map_delete(s, box)
-}
+/* Bytes：定长字节块（kind 6） */
+class Bytes {
+    var kind: int = 6
+    var len: int = 0
+    var cap: int = 0
+    var data: int = 0
 
-function rt_set_has(s: int, box: int): int {
-    return rt_map_has(s, box)
-}
-
-function rt_set_clear(s: int): void {
-    rt_map_clear(s)
-}
-
-function rt_set_len(s: int): int {
-    return rt_map_len(s)
-}
-
-function rt_set_values(s: int): int {
-    return rt_map_keys(s)
-}
-
-/* Set.from(src)：src 是装箱后的数组对象 */
-function rt_set_from(v: int): int {
-    var st = rt_set_new()
-    var arr = rt_array_from(v)
-    var n = rt_array_len(arr)
-    var d = Memory.load(arr, 48)
-    var i = 0
-    while i < n {
-        rt_set_add(st, d + i * 16)
-        i += 1
-    }
-    return st
-}
-
-/* ---------------------------------------------------------------- Buffer */
-
-function rt_buffer_new(): int {
-    var o = new RtObj()
-    o.kind = 5
-    return (int)o
-}
-
-function rt_buf_reserve(b: int, need: int): void {
-    var cap = Memory.load(b, 40)
-    if need <= cap {
-        return
-    }
-    var nc = cap * 2
-    if nc < 16 {
-        nc = 16
-    }
-    while nc < need {
-        nc = nc * 2
-    }
-    var nd = rt_alloc(nc)
-    var n = Memory.load(b, 32)
-    var old = Memory.load(b, 48)
-    if n > 0 && old != 0 {
-        rt_memcpy(nd, old, n)
-    }
-    if old != 0 {
-        rt_plat_free(old)
-    }
-    Memory.store(b, 40, nc)
-    Memory.store(b, 48, nd)
-}
-
-function rt_buffer_len(b: int): int {
-    if b == 0 {
-        return 0
-    }
-    return Memory.load(b, 32)
-}
-
-function rt_buffer_write_u8(b: int, v: int): void {
-    var n = Memory.load(b, 32)
-    rt_buf_reserve(b, n + 1)
-    Memory.store8(Memory.load(b, 48), n, v & 255)
-    Memory.store(b, 32, n + 1)
-}
-
-function rt_buffer_write_u16(b: int, v: int): void {
-    rt_buffer_write_u8(b, v & 255)
-    rt_buffer_write_u8(b, (v >> 8) & 255)
-}
-
-function rt_buffer_write_u32(b: int, v: int): void {
-    rt_buffer_write_u8(b, v & 255)
-    rt_buffer_write_u8(b, (v >> 8) & 255)
-    rt_buffer_write_u8(b, (v >> 16) & 255)
-    rt_buffer_write_u8(b, (v >> 24) & 255)
-}
-
-function rt_buffer_write_u64(b: int, v: int): void {
-    rt_buffer_write_u32(b, v & 4294967295)
-    rt_buffer_write_u32(b, (v >> 32) & 4294967295)
-}
-
-function rt_buffer_get_u8(b: int, off: int): int {
-    var n = Memory.load(b, 32)
-    if off < 0 || off >= n {
-        return 0
-    }
-    return Memory.load8(Memory.load(b, 48), off)
-}
-
-function rt_buffer_get_u16(b: int, off: int): int {
-    return rt_buffer_get_u8(b, off) + rt_buffer_get_u8(b, off + 1) * 256
-}
-
-function rt_buffer_get_u32(b: int, off: int): int {
-    return rt_buffer_get_u16(b, off) + rt_buffer_get_u16(b, off + 2) * 65536
-}
-
-function rt_buffer_get_u64(b: int, off: int): int {
-    var lo = rt_buffer_get_u32(b, off)
-    var hi = rt_buffer_get_u32(b, off + 4)
-    return lo + hi * 4294967296
-}
-
-function rt_buffer_set_u8(b: int, off: int, v: int): void {
-    var n = Memory.load(b, 32)
-    if off < 0 || off >= n {
-        return
-    }
-    Memory.store8(Memory.load(b, 48), off, v & 255)
-}
-
-function rt_buffer_set_u16(b: int, off: int, v: int): void {
-    rt_buffer_set_u8(b, off, v & 255)
-    rt_buffer_set_u8(b, off + 1, (v >> 8) & 255)
-}
-
-function rt_buffer_set_u32(b: int, off: int, v: int): void {
-    rt_buffer_set_u8(b, off, v & 255)
-    rt_buffer_set_u8(b, off + 1, (v >> 8) & 255)
-    rt_buffer_set_u8(b, off + 2, (v >> 16) & 255)
-    rt_buffer_set_u8(b, off + 3, (v >> 24) & 255)
-}
-
-function rt_buffer_set_u64(b: int, off: int, v: int): void {
-    rt_buffer_set_u32(b, off, v & 4294967295)
-    rt_buffer_set_u32(b, off + 4, (v >> 32) & 4294967295)
-}
-
-function rt_buffer_clear(b: int): void {
-    Memory.store(b, 32, 0)
-}
-
-function rt_buffer_resize(b: int, n: int): void {
-    var cnt = n
-    if cnt < 0 {
-        cnt = 0
-    }
-    rt_buf_reserve(b, cnt)
-    var old = Memory.load(b, 32)
-    var d = Memory.load(b, 48)
-    if cnt > old {
-        var i = old
-        while i < cnt {
-            Memory.store8(d, i, 0)
-            i += 1
+    init(n: int) {
+        var cnt = n
+        if cnt < 0 {
+            cnt = 0
+        }
+        this.len = cnt
+        this.cap = cnt
+        if cnt > 0 {
+            this.data = rt_alloc(cnt)
+            var i = 0
+            while i < cnt {
+                Memory.store8(this.data, i, 0)
+                i += 1
+            }
         }
     }
-    Memory.store(b, 32, cnt)
-}
 
-function rt_buffer_append_bytes(dst: int, src: int, srcOff: int, len: int): void {
-    if dst == 0 || src == 0 || len <= 0 {
-        return
+    length(): int {
+        return this.len
     }
-    var sn = Memory.load(src, 32)
-    var sl = len
-    var so = srcOff
-    if so < 0 {
-        so = 0
-    }
-    if so + sl > sn {
-        sl = sn - so
-    }
-    if sl <= 0 {
-        return
-    }
-    var n = Memory.load(dst, 32)
-    rt_buf_reserve(dst, n + sl)
-    rt_memcpy(Memory.load(dst, 48) + n, Memory.load(src, 48) + so, sl)
-    Memory.store(dst, 32, n + sl)
-}
 
-function rt_buffer_text_at(b: int, off: int, len: int): int {
-    var n = Memory.load(b, 32)
-    var st = off
-    var ln = len
-    if st < 0 {
-        st = 0
-    }
-    if st >= n || ln <= 0 {
-        return ""
-    }
-    if st + ln > n {
-        ln = n - st
-    }
-    var o = rt_str_alloc(ln)
-    rt_memcpy(Memory.load(o, 48), Memory.load(b, 48) + st, ln)
-    return o
-}
-
-/* ---------------------------------------------------------------- Bytes */
-
-function rt_bytes_new(n: int): int {
-    var o = new RtObj()
-    o.kind = 6
-    var cnt = n
-    if cnt < 0 {
-        cnt = 0
-    }
-    o.len = cnt
-    o.cap = cnt
-    if cnt > 0 {
-        o.data = rt_alloc(cnt)
-        var i = 0
-        while i < cnt {
-            Memory.store8(o.data, i, 0)
-            i += 1
+    get(i: int): int {
+        if i < 0 || i >= this.len {
+            return 0
         }
+        return Memory.load8(this.data, i)
     }
-    return (int)o
-}
 
-function rt_bytes_len(o: int): int {
-    if o == 0 {
-        return 0
+    set(i: int, v: int): void {
+        if i < 0 || i >= this.len {
+            return
+        }
+        Memory.store8(this.data, i, v - (v / 256) * 256)
     }
-    return Memory.load(o, 32)
-}
 
-function rt_bytes_get(o: int, i: int): int {
-    var n = Memory.load(o, 32)
-    if i < 0 || i >= n {
-        return 0
+    static fromString(s: string): Bytes {
+        var n = s.length
+        var o = new Bytes(n)
+        if n > 0 {
+            rt_memcpy(o.data, Memory.load(s, 48), n)
+        }
+        return o
     }
-    return Memory.load8(Memory.load(o, 48), i)
 }
 
-function rt_bytes_set(o: int, i: int, v: int): void {
-    var n = Memory.load(o, 32)
-    if i < 0 || i >= n {
-        return
+/* Error：错误对象（kind 8：偏移 32 为消息串，偏移 56 为描述符指针） */
+class Error {
+    var kind: int = 8
+    var msg: string = ""
+    var cap: int = 0
+    var data: int = 0
+    var aux: int = 0
+
+    init(desc: int, text: string) {
+        this.aux = desc
+        this.msg = text
     }
-    Memory.store8(Memory.load(o, 48), i, v - (v / 256) * 256)
-}
 
-/* Bytes.fromString：把字符串的字节复制成 Bytes */
-function rt_bytes_from(s: int): int {
-    var n = rt_string_len(s)
-    var o = rt_bytes_new(n)
-    if n > 0 {
-        rt_memcpy(Memory.load(o, 48), Memory.load(s, 48), n)
+    message(): string {
+        return this.msg
     }
-    return o
 }
 
-/* ---------------------------------------------------------------- Error */
+/* Event：单线程轮询实现的信号（kind 9：aux 为置位标志） */
+class Event {
+    var kind: int = 9
+    var len: int = 0
+    var cap: int = 0
+    var data: int = 0
+    var aux: int = 0
 
-function rt_error_new(desc: int, msg: int): int {
-    var o = new RtObj()
-    o.kind = 8
-    o.len = msg
-    o.aux = desc
-    return (int)o
-}
-
-function rt_error_message(e: int): int {
-    if e == 0 {
-        return ""
+    set(): void {
+        this.aux = 1
     }
-    return Memory.load(e, 32)
-}
 
-/* ---------------------------------------------------------------- Event */
-
-function rt_event_new(): int {
-    var o = new RtObj()
-    o.kind = 9
-    o.aux = 0
-    return (int)o
-}
-
-function rt_event_set(e: int): void {
-    Memory.store(e, 56, 1)
-}
-
-function rt_event_reset(e: int): void {
-    Memory.store(e, 56, 0)
-}
-
-function rt_event_is_set(e: int): int {
-    if Memory.load(e, 56) != 0 {
-        return 1
+    reset(): void {
+        this.aux = 0
     }
-    return 0
-}
 
-/* 等待信号：轮询 + Sleep（单线程运行时的简单实现） */
-function rt_event_wait(e: int): void {
-    while Memory.load(e, 56) == 0 {
-        rt_plat_sleep(1)
+    isSet(): bool {
+        return this.aux != 0
+    }
+
+    wait(): void {
+        while this.aux == 0 {
+            rt_plat_sleep(1)
+        }
     }
 }

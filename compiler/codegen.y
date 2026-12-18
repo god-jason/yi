@@ -121,6 +121,15 @@ class Cg {
 
     /* 装箱：把槽 off 的值按类型 t 写入 16 字节箱区 boxOff */
     boxInto(off: int, t: T, boxOff: int): void {
+        /* 泛型擦除值本身就是 16 字节箱的指针：整箱复制 */
+        if t != nil && (t.kind == "gen" || t.kind == "tparam") {
+            var gb = this.allocTemp()
+            this.be.addrOf(gb, boxOff)
+            this.be.placeArgs([gb, off], [false, false])
+            this.be.call(this.rt("yi_box_copy"))
+            this.be.endArgs()
+            return
+        }
         /* 静态类型未知（any）：由运行时按指针范围判定标签 */
         if t != nil && t.kind == "any" {
             var bp = this.allocTemp()
@@ -157,6 +166,33 @@ class Cg {
         if from.kind == to.kind {
             return off
         }
+        /* 泛型擦除：
+         *   - 目标是类型参数 T：恒等（调用方已按约定传装箱指针）
+         *   - 目标是已实例化的装箱元素 T<X>：具体值 → 构造 16 字节箱并传地址
+         *   - 来源是类型参数：恒等（泛型体内一律按指针处理）
+         *   - 来源是装箱元素：取出 payload（载荷） */
+        if to.kind == "tparam" {
+            return off
+        }
+        if to.kind == "gen" {
+            if from.kind == "gen" || from.kind == "tparam" || from.kind == "any" {
+                return off
+            }
+            var hi = this.allocTemp()
+            var lo = this.allocTemp()
+            this.boxInto(off, from, lo)
+            var bp = this.allocTemp()
+            this.be.addrOf(bp, lo)
+            return bp
+        }
+        if from.kind == "tparam" {
+            return off
+        }
+        if from.kind == "gen" {
+            var pl = this.allocTemp()
+            this.be.loadFld(off, 8, pl)
+            return this.convert(pl, from.elem, to)
+        }
         if to.kind == "float" && from.isInt() {
             var r = this.allocTemp()
             var tmp = this.allocTemp()
@@ -192,6 +228,14 @@ class Cg {
                 return r3
             }
             return off
+        }
+        return off
+    }
+
+    /* 条件/布尔上下文：装箱元素先拆箱 */
+    unboxed(off: int, t: T): int {
+        if t != nil && t.kind == "gen" && t.elem != nil {
+            return this.convert(off, t, t.elem)
         }
         return off
     }
@@ -321,7 +365,7 @@ class Cg {
         var elseL = this.newLabel()
         var endL = this.newLabel()
         var mark = this.ntemp
-        var c = this.genExpr(n.a)
+        var c = this.unboxed(this.genExpr(n.a), n.a.ty)
         this.be.brZero(c, elseL)
         this.ntemp = mark
         this.genBlock(n.b)
@@ -342,7 +386,7 @@ class Cg {
         var endL = this.newLabel()
         this.be.lbl(condL)
         var mark = this.ntemp
-        var c = this.genExpr(n.a)
+        var c = this.unboxed(this.genExpr(n.a), n.a.ty)
         this.be.brZero(c, endL)
         this.ntemp = mark
         this.breaks.add(endL)
@@ -404,6 +448,9 @@ class Cg {
         if it == nil {
             return
         }
+        if it.kind == "gen" && it.elem != nil {
+            it = it.elem
+        }
         var varSlot = n.sym
         var condL = this.newLabel()
         var stepL = this.newLabel()
@@ -439,43 +486,78 @@ class Cg {
 
         /* 集合：collT=原集合，iterT=迭代数组（map 取键数组） */
         var coll = this.genExpr(iter)
+        if iter.ty != nil && iter.ty.kind == "gen" && iter.ty.elem != nil {
+            coll = this.convert(coll, iter.ty, iter.ty.elem)
+            it = iter.ty.elem
+        }
+        /* 运行时容器（类实现）的元素是装箱指针 */
+        var useClass = it.cls != nil && it.kind != "string"
+        /* map/set 迭代的是 keys()/values() 返回的 Array，长度与取元素走 Array */
+        var iterCls = ""
+        if useClass {
+            iterCls = it.cls.name
+        }
+        if it.kind == "map" || it.kind == "set" {
+            iterCls = "Array"
+        }
         var collT = this.allocTemp()
         var iterT = this.allocTemp()
         this.be.copyW(coll, collT)
         this.be.copyW(coll, iterT)
         if it.kind == "map" {
-            this.be.placeArgs([collT], [false])
-            this.be.call(this.rt("yi_map_keys"))
-            this.be.endArgs()
-            this.be.takeRet(iterT, false)
+            if useClass {
+                var ks = this.callMethodDirect(collT, it.cls.name, "keys", [])
+                this.be.copyW(ks, iterT)
+            } else {
+                this.be.placeArgs([collT], [false])
+                this.be.call(this.rt("yi_map_keys"))
+                this.be.endArgs()
+                this.be.takeRet(iterT, false)
+            }
         } else if it.kind == "set" {
-            this.be.placeArgs([collT], [false])
-            this.be.call(this.rt("yi_set_values"))
-            this.be.endArgs()
-            this.be.takeRet(iterT, false)
+            if useClass {
+                var vs = this.callMethodDirect(collT, it.cls.name, "values", [])
+                this.be.copyW(vs, iterT)
+            } else {
+                this.be.placeArgs([collT], [false])
+                this.be.call(this.rt("yi_set_values"))
+                this.be.endArgs()
+                this.be.takeRet(iterT, false)
+            }
         }
 
         var lenT = this.allocTemp()
         var idxT = this.allocTemp()
-        this.be.placeArgs([iterT], [false])
         if it.kind == "string" {
+            this.be.placeArgs([iterT], [false])
             this.be.call(this.rt("yi_string_len"))
+            this.be.endArgs()
+            this.be.takeRet(lenT, false)
+        } else if useClass {
+            var ln = this.callMethodDirect(iterT, iterCls, "length", [])
+            this.be.copyW(ln, lenT)
         } else {
+            this.be.placeArgs([iterT], [false])
             this.be.call(this.rt("yi_array_len"))
+            this.be.endArgs()
+            this.be.takeRet(lenT, false)
         }
-        this.be.endArgs()
-        this.be.takeRet(lenT, false)
         this.be.immW(idxT, 0)
 
         this.be.lbl(condL)
         this.be.brCmpW(">=", idxT, lenT, endL)
 
         var elemT = this.allocTemp()
+        var elemTy = it.elem
         if it.kind == "string" {
             this.be.placeArgs([iterT, idxT], [false, false])
             this.be.call(this.rt("yi_string_at"))
             this.be.endArgs()
             this.be.takeRet(elemT, false)
+        } else if useClass {
+            var ep = this.callMethodDirect(iterT, iterCls, "get", [idxT])
+            this.be.copyW(ep, elemT)
+            elemTy = this.wrapGen(it.elem)
         } else {
             var boxPtr = this.allocTemp()
             this.be.placeArgs([iterT, idxT], [false, false])
@@ -496,21 +578,32 @@ class Cg {
         if kSlot.ty == nil {
             kSlot.ty = it.elem
         }
-        var kv = this.convert(elemT, it.elem, kSlot.ty)
+        var kv = this.convert(elemT, elemTy, kSlot.ty)
         this.be.copyW(kv, this.localOff(kSlot.slot))
 
         if vSlot != nil {
             var boxA = this.allocTemp()
             this.boxInto(kv, kSlot.ty, this.box0)
             this.be.addrOf(boxA, this.box0)
-            this.be.placeArgs([collT, boxA], [false, false])
-            this.be.call(this.rt("yi_map_get_box"))
-            this.be.endArgs()
             var ptr = this.allocTemp()
-            this.be.takeRet(ptr, false)
+            if useClass {
+                var vp = this.callMethodDirect(collT, it.cls.name, "get", [boxA])
+                this.be.copyW(vp, ptr)
+            } else {
+                this.be.placeArgs([collT, boxA], [false, false])
+                this.be.call(this.rt("yi_map_get_box"))
+                this.be.endArgs()
+                this.be.takeRet(ptr, false)
+            }
             var vt = this.allocTemp()
-            this.be.loadFld(ptr, 8, vt)
-            var vv = this.convert(vt, it.elem2, vSlot.ty)
+            var vtTy = it.elem2
+            if useClass {
+                this.be.copyW(ptr, vt)
+                vtTy = this.wrapGen(it.elem2)
+            } else {
+                this.be.loadFld(ptr, 8, vt)
+            }
+            var vv = this.convert(vt, vtTy, vSlot.ty)
             this.be.copyW(vv, this.localOff(vSlot.slot))
         }
 
@@ -544,13 +637,16 @@ class Cg {
     genAssign(n: Node): void {
         var target = n.a
         var v = this.genExpr(n.b)
-        if n.op != "=" {
+        var compound = n.op != "="
+        if compound {
             var old = this.genExpr(target)
             var op = n.op.substring(0, 1)
             v = this.genArith(op, old, target.ty, v, n.b.ty)
         }
         var tt = target.ty
-        v = this.convert(v, n.b.ty, tt)
+        if !compound {
+            v = this.convert(v, n.b.ty, tt)
+        }
         if target.kind == "ident" {
             if target.sym != nil {
                 if target.sym.kind == "global" {
@@ -573,13 +669,21 @@ class Cg {
             var ct = target.a.ty
             var coll = this.genExpr(target.a)
             var idx = this.genExpr(target.b)
+            if target.b.ty != nil && target.b.ty.kind == "gen" && ct.kind != "map" {
+                idx = this.unboxed(idx, target.b.ty)
+            }
             var boxK = this.allocTemp()
             var boxV = this.allocTemp()
+            var useClass = ct != nil && ct.cls != nil
             if ct.kind == "map" {
                 this.boxInto(idx, target.b.ty, this.box0)
                 this.boxInto(v, tt, this.box1)
                 this.be.addrOf(boxK, this.box0)
                 this.be.addrOf(boxV, this.box1)
+                if useClass {
+                    this.callMethodDirect(coll, ct.cls.name, "set", [boxK, boxV])
+                    return
+                }
                 this.be.placeArgs([coll, boxK, boxV], [false, false, false])
                 this.be.call(this.rt("yi_map_set"))
                 this.be.endArgs()
@@ -587,6 +691,10 @@ class Cg {
             }
             this.boxInto(v, tt, this.box1)
             this.be.addrOf(boxV, this.box1)
+            if useClass {
+                this.callMethodDirect(coll, ct.cls.name, "set", [idx, boxV])
+                return
+            }
             this.be.placeArgs([coll, idx, boxV], [false, false, false])
             this.be.call(this.rt("yi_array_set"))
             this.be.endArgs()
@@ -713,20 +821,34 @@ class Cg {
 
     genMember(n: Node): int {
         var s = n.sym
-        if s != nil && s.kind == "field" {
-            var base = this.genExpr(n.a)
+        if s == nil {
+            return this.zero
+        }
+        var base = this.genExpr(n.a)
+        if n.a.ty != nil && n.a.ty.kind == "gen" && n.a.ty.elem != nil {
+            base = this.convert(base, n.a.ty, n.a.ty.elem)
+        }
+        if s.kind == "field" {
             var off = this.allocTemp()
             this.be.loadFld(base, s.off, off)
             return off
         }
-        if s != nil && s.kind == "builtin" {
-            var recv = this.genExpr(n.a)
-            var dst = this.allocTemp()
-            this.be.placeArgs([recv], [false])
-            this.be.call(this.rt(s.cname))
+        if s.kind == "method" && s.owner != nil {
+            /* 无参方法按属性读取：a.length / m.size */
+            this.be.placeArgs([base], [false])
+            this.be.call(this.sym(this.methodSymbol(s.owner, s.name)))
             this.be.endArgs()
+            var dst = this.allocTemp()
             this.be.takeRet(dst, s.ret != nil && s.ret.kind == "float")
             return dst
+        }
+        if s.kind == "builtin" {
+            var dst2 = this.allocTemp()
+            this.be.placeArgs([base], [false])
+            this.be.call(this.rt(s.cname))
+            this.be.endArgs()
+            this.be.takeRet(dst2, s.ret != nil && s.ret.kind == "float")
+            return dst2
         }
         return this.zero
     }
@@ -734,12 +856,21 @@ class Cg {
     genIndex(n: Node): int {
         var ct = n.a.ty
         var coll = this.genExpr(n.a)
-        var idx = this.genExpr(n.b)
+        var idx = this.unboxed(this.genExpr(n.b), n.b.ty)
+        if ct != nil && ct.kind == "gen" && ct.elem != nil {
+            coll = this.convert(coll, ct, ct.elem)
+            ct = ct.elem
+        }
         var dst = this.allocTemp()
+        /* 运行时容器（类实现）元素以装箱指针返回，由使用处的静态类型拆箱 */
+        var useClass = ct != nil && ct.cls != nil && ct.kind != "string"
         if ct != nil && ct.kind == "map" {
             var boxA = this.allocTemp()
             this.boxInto(idx, n.b.ty, this.box0)
             this.be.addrOf(boxA, this.box0)
+            if useClass {
+                return this.callMethodDirect(coll, ct.cls.name, "get", [boxA])
+            }
             this.be.placeArgs([coll, boxA], [false, false])
             this.be.call(this.rt("yi_map_get_box"))
             this.be.endArgs()
@@ -755,6 +886,9 @@ class Cg {
             this.be.takeRet(dst, false)
             return dst
         }
+        if useClass {
+            return this.callMethodDirect(coll, ct.cls.name, "get", [idx])
+        }
         this.be.placeArgs([coll, idx], [false, false])
         this.be.call(this.rt("yi_array_get_box"))
         this.be.endArgs()
@@ -764,11 +898,88 @@ class Cg {
         return dst
     }
 
+    /* 泛型实参替换（仅用于 new/迭代等没有 sema 结果的点） */
+    substAt(t: T, recv: T): T {
+        if t == nil || recv == nil || recv.cls == nil {
+            return t
+        }
+        if t.kind != "tparam" {
+            return t
+        }
+        var idx = -1
+        var i = 0
+        for tp in recv.cls.tparams {
+            if tp == t.name {
+                idx = i
+            }
+            i += 1
+        }
+        if idx < 0 || idx >= recv.args.length {
+            return t
+        }
+        var a = recv.args[idx]
+        if a == nil || a.kind == "tparam" || a.kind == "gen" {
+            return a
+        }
+        return this.wrapGen(a)
+    }
+
+    /* 具体类型 → 装箱元素类型 T<X> */
+    wrapGen(t: T): T {
+        if t == nil {
+            return nil
+        }
+        if t.kind == "gen" || t.kind == "tparam" {
+            return t
+        }
+        var g = new T("gen", "T")
+        g.elem = t
+        return g
+    }
+
+    /* 运行时容器由 modules/runtime/rt_coll.y 的泛型类实现：
+     * 代码生成不再调用 rt_array_* / rt_map_* / rt_set_* 之类的原语，
+     * 而是构造类实例并直接调用其方法。 */
+    containerObj(clsName: string): int {
+        var kc = this.sema.class_map[clsName]
+        var obj = this.allocTemp()
+        var desc = this.allocTemp()
+        this.be.addrSym(desc, this.sym("_YI_T_" + clsName))
+        this.be.placeArgs([desc], [false])
+        this.be.call(this.rt("yi_new_object"))
+        this.be.endArgs()
+        this.be.takeRet(obj, false)
+        this.emitDefaults(kc, obj)
+        return obj
+    }
+
+    /* 直接调用容器类方法（不做虚派发），返回 takeRet 槽（void 方法返回 0） */
+    callMethodDirect(recv: int, clsName: string, meth: string, args: Array<int>): int {
+        var kc = this.sema.class_map[clsName]
+        var m = kc.findMethod(meth)
+        var offs: Array<int> = []
+        var fl: Array<bool> = []
+        offs.add(recv)
+        fl.add(false)
+        for a in args {
+            offs.add(a)
+            fl.add(false)
+        }
+        this.be.placeArgs(offs, fl)
+        this.be.call(this.sym(this.methodSymbol(kc, meth)))
+        this.be.endArgs()
+        if m != nil && (m.ret == nil || m.ret.kind == "void") {
+            return 0
+        }
+        var d = this.allocTemp()
+        this.be.takeRet(d, false)
+        return d
+    }
+
     genNew(n: Node): int {
         var cls_name = n.tref.name
         var obj = this.allocTemp()
-        if cls_name == "Map" || cls_name == "Set" || cls_name == "Array" || cls_name == "List" ||
-           cls_name == "Buffer" {
+        if !this.sema.class_map.has(cls_name) {
             this.be.call(this.rt(this.newBuiltin(cls_name)))
             this.be.endArgs()
             this.be.takeRet(obj, false)
@@ -788,10 +999,15 @@ class Cg {
             var floats: Array<bool> = []
             offs.add(obj)
             floats.add(false)
+            var ai = 0
             for a in n.params {
                 var v = this.genExpr(a)
+                if ai < initSym.ptypes.length {
+                    v = this.convert(v, a.ty, this.substAt(initSym.ptypes[ai], n.ty))
+                }
                 offs.add(v)
                 floats.add(a.ty != nil && a.ty.kind == "float")
+                ai += 1
             }
             this.be.placeArgs(offs, floats)
             this.be.call(this.sym(this.methodSymbol(kc, "init")))
@@ -831,7 +1047,7 @@ class Cg {
     }
 
     genUnary(n: Node): int {
-        var v = this.genExpr(n.a)
+        var v = this.unboxed(this.genExpr(n.a), n.a.ty)
         if n.op == "-" {
             var d = this.allocTemp()
             this.be.copyW(v, d)
@@ -863,7 +1079,7 @@ class Cg {
         var elseL = this.newLabel()
         var endL = this.newLabel()
         var res = this.allocTemp()
-        var c = this.genExpr(n.a)
+        var c = this.unboxed(this.genExpr(n.a), n.a.ty)
         this.be.brZero(c, elseL)
         var m1 = this.ntemp
         var v1 = this.genExpr(n.b)
@@ -880,6 +1096,15 @@ class Cg {
     }
 
     genArith(op: string, aOff: int, aT: T, bOff: int, bT: T): int {
+        /* 泛型容器元素（装箱指针）先拆箱再参与运算 */
+        if aT != nil && aT.kind == "gen" && aT.elem != nil {
+            aOff = this.convert(aOff, aT, aT.elem)
+            aT = aT.elem
+        }
+        if bT != nil && bT.kind == "gen" && bT.elem != nil {
+            bOff = this.convert(bOff, bT, bT.elem)
+            bT = bT.elem
+        }
         var off = this.allocTemp()
         var aIsF = aT != nil && aT.kind == "float"
         var bIsF = bT != nil && bT.kind == "float"
@@ -904,11 +1129,18 @@ class Cg {
         }
         var lt = n.a.ty
         var rt = n.b.ty
+        /* 泛型容器取出的元素是装箱指针：先按静态类型拆箱 */
+        if lt != nil && lt.kind == "gen" && lt.elem != nil {
+            lt = lt.elem
+        }
+        if rt != nil && rt.kind == "gen" && rt.elem != nil {
+            rt = rt.elem
+        }
         if op == "+" && ((lt != nil && lt.kind == "string") || (rt != nil && rt.kind == "string")) {
             var a1 = this.genExpr(n.a)
-            var la = this.convert(a1, lt, this.sema.t_string)
+            var la = this.convert(a1, n.a.ty, this.sema.t_string)
             var b1 = this.genExpr(n.b)
-            var lb = this.convert(b1, rt, this.sema.t_string)
+            var lb = this.convert(b1, n.b.ty, this.sema.t_string)
             var dst = this.allocTemp()
             this.be.placeArgs([la, lb], [false, false])
             this.be.call(this.rt("yi_string_concat"))
@@ -917,7 +1149,13 @@ class Cg {
             return dst
         }
         var a = this.genExpr(n.a)
+        if n.a.ty != nil && n.a.ty.kind == "gen" && lt != nil {
+            a = this.convert(a, n.a.ty, lt)
+        }
         var b = this.genExpr(n.b)
+        if n.b.ty != nil && n.b.ty.kind == "gen" && rt != nil {
+            b = this.convert(b, n.b.ty, rt)
+        }
         if op == "+" || op == "-" || op == "*" || op == "/" || op == "%" || op == "&" ||
            op == "|" || op == "^" || op == "<<" || op == ">>" {
             return this.genArith(op, a, lt, b, rt)
@@ -963,14 +1201,14 @@ class Cg {
         var endL = this.newLabel()
         var shortL = this.newLabel()
         var off = this.allocTemp()
-        var a = this.genExpr(n.a)
+        var a = this.unboxed(this.genExpr(n.a), n.a.ty)
         if n.op == "&&" {
             this.be.brZero(a, shortL)
         } else {
             this.be.brNonZero(a, shortL)
         }
         var m = this.ntemp
-        var b = this.genExpr(n.b)
+        var b = this.unboxed(this.genExpr(n.b), n.b.ty)
         var z = this.allocTemp()
         this.be.immW(z, 0)
         this.be.setCmpW("!=", b, z, off)
@@ -1007,14 +1245,22 @@ class Cg {
     }
 
     genArrayLit(n: Node): int {
-        var arr = this.allocTemp()
-        this.be.call(this.rt("yi_array_new"))
-        this.be.endArgs()
-        this.be.takeRet(arr, false)
+        var useClass = this.sema.class_map.has("Array")
+        var arr: int = 0
+        if useClass {
+            arr = this.containerObj("Array")
+        } else {
+            arr = this.allocTemp()
+            this.be.call(this.rt("yi_array_new"))
+            this.be.endArgs()
+            this.be.takeRet(arr, false)
+        }
         var elemT: T = nil
         if n.ty != nil {
             elemT = n.ty.elem
         }
+        var ba = this.allocTemp()
+        var baSet = false
         for e in n.kids {
             var v = this.genExpr(e)
             var vt = e.ty
@@ -1023,32 +1269,52 @@ class Cg {
                 vt = elemT
             }
             this.boxInto(v, vt, this.box1)
-            var ba = this.allocTemp()
-            this.be.addrOf(ba, this.box1)
-            this.be.placeArgs([arr, ba], [false, false])
-            this.be.call(this.rt("yi_array_add"))
-            this.be.endArgs()
+            if !baSet {
+                this.be.addrOf(ba, this.box1)
+                baSet = true
+            }
+            if useClass {
+                this.callMethodDirect(arr, "Array", "add", [ba])
+            } else {
+                this.be.placeArgs([arr, ba], [false, false])
+                this.be.call(this.rt("yi_array_add"))
+                this.be.endArgs()
+            }
         }
         return arr
     }
 
     genMapLit(n: Node): int {
-        var m = this.allocTemp()
-        this.be.call(this.rt("yi_map_new"))
-        this.be.endArgs()
-        this.be.takeRet(m, false)
+        var useClass = this.sema.class_map.has("Map")
+        var m: int = 0
+        if useClass {
+            m = this.containerObj("Map")
+        } else {
+            m = this.allocTemp()
+            this.be.call(this.rt("yi_map_new"))
+            this.be.endArgs()
+            this.be.takeRet(m, false)
+        }
+        var ka = this.allocTemp()
+        var va = this.allocTemp()
+        var kaSet = false
         for kv in n.kids {
             var k = this.genExpr(kv.a)
             var v = this.genExpr(kv.b)
             this.boxInto(k, kv.a.ty, this.box0)
             this.boxInto(v, kv.b.ty, this.box1)
-            var ka = this.allocTemp()
-            var va = this.allocTemp()
-            this.be.addrOf(ka, this.box0)
-            this.be.addrOf(va, this.box1)
-            this.be.placeArgs([m, ka, va], [false, false, false])
-            this.be.call(this.rt("yi_map_set"))
-            this.be.endArgs()
+            if !kaSet {
+                this.be.addrOf(ka, this.box0)
+                this.be.addrOf(va, this.box1)
+                kaSet = true
+            }
+            if useClass {
+                this.callMethodDirect(m, "Map", "set", [ka, va])
+            } else {
+                this.be.placeArgs([m, ka, va], [false, false, false])
+                this.be.call(this.rt("yi_map_set"))
+                this.be.endArgs()
+            }
         }
         return m
     }
@@ -1075,7 +1341,7 @@ class Cg {
             var offs: Array<int> = []
             var floats: Array<bool> = []
             for a in n.params {
-                var v = this.genExpr(a)
+                var v = this.unboxed(this.genExpr(a), a.ty)
                 offs.add(v)
                 floats.add(a.ty != nil && a.ty.kind == "float")
             }
@@ -1107,14 +1373,23 @@ class Cg {
         }
         var recv = this.genExpr(callee.a)
         var recvT = callee.a.ty
+        if recvT != nil && recvT.kind == "gen" && recvT.elem != nil {
+            recv = this.convert(recv, recvT, recvT.elem)
+            recvT = recvT.elem
+        }
         var offs2: Array<int> = []
         var floats2: Array<bool> = []
         offs2.add(recv)
         floats2.add(false)
+        var ai = 0
         for a in n.params {
             var v = this.genExpr(a)
+            if ai < n.ptys.length && n.ptys[ai] != nil {
+                v = this.convert(v, a.ty, n.ptys[ai])
+            }
             offs2.add(v)
             floats2.add(a.ty != nil && a.ty.kind == "float")
+            ai += 1
         }
         if sym.kind == "init" || sym.is_static {
             var owner = sym.owner
@@ -1247,13 +1522,14 @@ class Cg {
         var offs: Array<int> = []
         var floats: Array<bool> = []
         var tys: Array<T> = []
+        /* 静态构造 Array.from / Set.from 没有接收者实参 */
         if callee.kind == "member" && callee.a.ty != nil && callee.a.ty.kind != "module" {
-            offs.add(this.genExpr(callee.a))
+            offs.add(this.unboxed(this.genExpr(callee.a), callee.a.ty))
             floats.add(false)
             tys.add(callee.a.ty)
         }
         for a in n.params {
-            var v = this.genExpr(a)
+            var v = this.unboxed(this.genExpr(a), a.ty)
             offs.add(v)
             floats.add(a.ty != nil && a.ty.kind == "float")
             tys.add(a.ty)

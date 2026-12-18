@@ -4,6 +4,7 @@
 # YI 构建产物
 build/
 bootstrap/build/
+benchmarks/out/
 .xmake/
 *.s
 *.yo
@@ -64,3 +65,4 @@ dkms.conf
 .xmake
 /.screenshots
 /build
+/benchmarks/out

@@ -99,14 +99,15 @@ function rt_write_err(s: int): void {
 
 /* ---------------------------------------------------------------- 字符串 */
 
-/* 新建指定长度的字符串对象（内容未初始化，末尾补 0） */
-function rt_str_alloc(n: int): int {
+/* 新建指定长度的字符串对象（内容未初始化，末尾补 0）
+ * 返回类型写作 string，避免调用点做 int→string 的数值转换；实际是对象指针。 */
+function rt_str_alloc(n: int): string {
     var o = new RtObj()
     o.kind = 1
     o.len = n
     o.data = rt_alloc(n + 1)
     Memory.store8(o.data, n, 0)
-    return (int)o
+    return o
 }
 
 function rt_str_from_cstr(p: int, n: int): int {
@@ -408,7 +409,8 @@ function rt_string_char_code_at(s: int, i: int): int {
     return Memory.load8(Memory.load(s, 48), i)
 }
 
-function rt_string_substring(s: int, start: int, len: int): int {
+/* 截取子串：返回类型写作 string（实际是字符串对象指针） */
+function rt_string_substring(s: int, start: int, len: int): string {
     var n = rt_string_len(s)
     var st = start
     if st < 0 {
@@ -556,30 +558,26 @@ function rt_string_replace(s: int, from: int, to: int): int {
     return acc
 }
 
-function rt_string_split(s: int, sep: int): int {
-    var arr = rt_array_new()
-    var box = rt_alloc(16)
+function rt_string_split(s: string, sep: string): int {
+    var arr = new Array<string>()
     var n = rt_string_len(s)
     var m = rt_string_len(sep)
     if m == 0 {
-        rt_box_set(box, 5, s)
-        rt_array_add(arr, box)
+        arr.add(s)
         return arr
     }
     var i = 0
     var last = 0
     while i + m <= n {
         if rt_memcmp(Memory.load(s, 48) + i, Memory.load(sep, 48), m) == 0 {
-            rt_box_set(box, 5, rt_string_substring(s, last, i - last))
-            rt_array_add(arr, box)
+            arr.add(rt_string_substring(s, last, i - last))
             i += m
             last = i
         } else {
             i += 1
         }
     }
-    rt_box_set(box, 5, rt_string_substring(s, last, n - last))
-    rt_array_add(arr, box)
+    arr.add(rt_string_substring(s, last, n - last))
     return arr
 }
 

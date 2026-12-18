@@ -47,6 +47,9 @@ class Node {
     var sym: Sym
     var slot: int = 0
     var extra: int = 0
+    /* 泛型：类型参数名（class 声明）与调用点实参类型（方法调用） */
+    var tparams: Array<string>
+    var ptys: Array<T>
 
     init(kind: string, line: int, col: int) {
         this.kind = kind
@@ -61,6 +64,8 @@ class Node {
         this.tref = nil
         this.ty = nil
         this.sym = nil
+        this.tparams = []
+        this.ptys = []
     }
 }
 
@@ -381,6 +386,16 @@ class Parser {
         var kw = this.advance()
         var c = new Node(kind, kw.line, kw.col)
         c.name = this.expectName(kind + " 名")
+        /* 类型参数：class Array<T> / class Map<K, V> */
+        if this.acceptOp("<") {
+            while !this.atEnd() && !this.isOp(">") {
+                c.tparams.add(this.expectName("类型参数名"))
+                if !this.acceptOp(",") {
+                    break
+                }
+            }
+            this.expectOp(">", "类型参数列表结束")
+        }
         if this.acceptWord("extends") {
             var base = new Node("base", this.cur().line, this.cur().col)
             base.name = this.expectName("父类型名")
