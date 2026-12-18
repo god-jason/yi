@@ -48,8 +48,8 @@ void *arena_alloc(Arena *a, size_t size) {
     size = align_up(size, ARENA_ALIGN);
     ArenaBlock *b = a->head;
     if (!b || b->used + size > b->cap) {
-        if (!b || size > b->cap / 2) {
-            /* 大块单独分配，挂在链表头部 */
+        /* 大于半个最小块：单独开一块（cap = max(size, MIN)，必然放得下） */
+        if (size > ARENA_BLOCK_MIN / 2) {
             ArenaBlock *nb = arena_new_block(size);
             nb->used = size;
             nb->next = a->head;

@@ -16,7 +16,14 @@
 
 | # | 决策 | 内容 | 理由 |
 | --- | --- | --- | --- |
-| D1 | 后端分期（**已确认**） | M3 起输出 **x64 汇编文本**，调用 `gcc -c` 汇编为 `.o`（即 `.yo`）；M7 自研 ELF/COFF 写入器直出 `.yo`，gcc 仅用于链接 | 快速验证语义；`gcc -c` 产物天然是标准目标文件，满足"只产原生文件"约束；重定位与段编码放到语义稳定之后 |
+| D1 | 后端分期（**已完成**） | M3 起输出 **x64 汇编文本**，调用 `gcc -c` 汇编为 `.o`（即 `.yo`）；M7 自研 ELF/COFF 写入器直出 `.yo`，gcc 仅用于链接 | 快速验证语义；`gcc -c` 产物天然是标准目标文件，满足"只产原生文件"约束；重定位与段编码放到语义稳定之后 |
+
+> **进展（M7 已落地，x86-64 Windows）**：正式编译器 `yi` 不再调用任何外部工具链 ——
+> `compiler/x64asm.y` 把汇编编码成机器码，`compiler/coff.y` 写出 COFF 目标文件，
+> `compiler/pe.y` 应用重定位、生成导入表并输出 PE32+ 可执行文件。
+> 内置类型运行时改由 `modules/runtime/*.y`（YI 实现）与用户程序一起编译，
+> **不再链接 `bootstrap/libyirt.a`**；产物导入表只有 msvcrt/kernel32。
+> 全部示例、`--test` 与自举不动点均在该路径上验证。ELF / Mach-O 写入器仍待实现。
 | D2 | 首个目标（**已确认**） | `x86_64-windows-gnu`（本机原生，可跑测试），随后 `x86_64-linux-gnu`（M9 前），再 arm64/arm/x86/riscv | 本机可执行 = 可用真实程序做回归，闭环最快 |
 | D3 | 调用约定 | 第一版 YI 内部调用**直接复用平台 C ABI**，与 `callc` 一致；M10 前再引入自有 Fastcall 约定（仅作优化，语义不变） | 省掉一套 ABI 实现，且 `export`/`extern` 天然互通 |
 | D4 | 异常 | 第一版：每函数 landing-pad 表 + `setjmp/longjmp` + 运行时 cleanup 链；M9 换为 `.eh_frame` / DWARF CFI，Windows 侧 `UNWIND_INFO` | 先把 `try/catch/finally/defer/using` 语义与执行顺序做对；对外 ABI 不变，内部实现可换 |
@@ -40,7 +47,7 @@
 | `yi_sema` / `yi_hir` | static | 类型系统、符号表、单态化、ARC 插入 |
 | `yi_yir` / `yi_lir` / `yi_codegen_x64` | static | IR 构建、校验、优化、降级、指令选择 |
 | `yi_driver` | static | 选项解析、管线编排、链接调用 |
-| `yirt` | static | C 运行时库（对象模型/ARC/异常/字符串/集合/启动桩） |
+| `yirt` | static | C 运行时库（仅 stage-0 `bs-yi` 使用；正式编译器改用 `modules/runtime` 的 YI 实现） |
 | `ac` | binary | 编译器主程序（`tools/ac`） |
 | `alink` / `adump` | binary | 链接驱动、IR/目标文件查看器 |
 | `tests` | binary | 单元测试 + 黄金测试驱动 |
@@ -170,9 +177,17 @@ yi/
 
 显式量化：`int` 宽度、`Ptr` 宽度、`Struct` 对齐、装箱值 16 字节、对象头 3 字段，全部集中在 `TargetInfo` / `RuntimeAbi` 两个结构里，后端不得各写一份。
 
-### 5.4 运行时库（C，`yirt`）
+### 5.4 运行时库
 
 顺序即依赖顺序：`allocator` → `object/type` → `arc`（含弱引用表）→ `string` → `collection`（Array/Map/List/Set/Buffer）→ `exception`（Error 体系 + 展开）→ `startup`（`main` 前后 + 模块 init/dispose 注册表）→ `native`（extern 绑定）→ `debug`（ARC 计数、环检测、`print` 实现）。
+
+落地形态分两层：
+
+- **stage-0（`bootstrap/runtime/yi_rt.c`，C + `libyirt.a`）**：只用于构建初代编译器 `bs-yi`。
+- **正式（`modules/runtime/*.y`，YI）**：`rt_core.y`（分配/输出/字符串/装箱/对象模型/打印/测试运行器/启动）、
+  `rt_coll.y`（Array/Map/Set/Buffer/Bytes/Error/Event）、`rt_sys.y`（File/os/time/math/number）。
+  `yi` 编译任何程序时自动并入这三个文件，符号前缀 `_YI_F_rt_`，不链接任何运行时静态库；
+  统一对象头 `kind/len/cap/data/aux/aux2` + 16 字节装箱值 `{tag,payload}`。
 
 对外只暴露：`retain` / `release` / `runtime_init` / `runtime_shutdown` + `print`/`assert`/`panic` 实现（§23.6）。
 

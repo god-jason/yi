@@ -415,6 +415,11 @@ static void def_builtin_fn(Sema *S, const char *name, const char *cname, Type *r
             case 'a': ft->params[i] = S->t_any; break;
             case 'p': ft->params[i] = ty_ptr(S, S->t_void); break;
             case 'o': ft->params[i] = S->t_any; break;
+            case 'R': {
+                Sym *bs = sema_lookup(S, S->global, "Buffer");
+                ft->params[i] = bs && bs->type ? bs->type : S->t_any;
+                break;
+            }
             default: ft->params[i] = S->t_i64; break;
         }
     }
@@ -453,6 +458,11 @@ static Type *type_from_code(Sema *S, const char *c) {
         case 'p': return ty_ptr(S, S->t_void);
         case 'A': return S->t_any;   /* 数组实参（any 视图） */
         case 'B': return S->t_any;
+        /* 'R' = Buffer 内建类：不装箱，按原始对象指针传递 */
+        case 'R': {
+            Sym *bs = sema_lookup(S, S->global, "Buffer");
+            return bs && bs->type ? bs->type : S->t_any;
+        }
         default: return S->t_i64;
     }
 }
@@ -503,15 +513,21 @@ static const BMethod kBMethods[] = {
     {BI_BUFFER, "readUint16", "yi_buffer_read_u16", "i", NULL, NULL, NULL, 0},
     {BI_BUFFER, "readUint32", "yi_buffer_read_u32", "i", NULL, NULL, NULL, 0},
     {BI_BUFFER, "getUint8", "yi_buffer_get_u8", "i", "i", NULL, NULL, 1},
-    {BI_BUFFER, "setUint8", "yi_buffer_set_u8", "v", "i_i", NULL, NULL, 2},
+    {BI_BUFFER, "setUint8", "yi_buffer_set_u8", "v", "i", "i", NULL, 2},
     {BI_BUFFER, "getUint16", "yi_buffer_get_u16", "i", "i", NULL, NULL, 1},
-    {BI_BUFFER, "setUint16", "yi_buffer_set_u16", "v", "i_i", NULL, NULL, 2},
+    {BI_BUFFER, "setUint16", "yi_buffer_set_u16", "v", "i", "i", NULL, 2},
     {BI_BUFFER, "getUint32", "yi_buffer_get_u32", "i", "i", NULL, NULL, 1},
-    {BI_BUFFER, "setUint32", "yi_buffer_set_u32", "v", "i_i", NULL, NULL, 2},
+    {BI_BUFFER, "setUint32", "yi_buffer_set_u32", "v", "i", "i", NULL, 2},
     {BI_BUFFER, "clear", "yi_buffer_clear", "v", NULL, NULL, NULL, 0},
     {BI_BUFFER, "resize", "yi_buffer_resize", "v", "i", NULL, NULL, 1},
     {BI_BUFFER, "length", "yi_buffer_len", "i", NULL, NULL, NULL, 0},
     {BI_BUFFER, "capacity", "yi_buffer_len", "i", NULL, NULL, NULL, 0},
+    /* 64 位与块操作：自研汇编器 / 链接器写 COFF、PE 用 */
+    {BI_BUFFER, "writeUint64", "yi_buffer_write_u64", "v", "i", NULL, NULL, 1},
+    {BI_BUFFER, "getUint64", "yi_buffer_get_u64", "i", "i", NULL, NULL, 1},
+    {BI_BUFFER, "setUint64", "yi_buffer_set_u64", "v", "i", "i", NULL, 2},
+    {BI_BUFFER, "appendBytes", "yi_buffer_append_bytes", "v", "R", "i", "i", 3},
+    {BI_BUFFER, "textAt", "yi_buffer_text_at", "s", "i", "i", NULL, 2},
     /* File */
     {BI_FILE, "readAll", "yi_file_read_all", "s", NULL, NULL, NULL, 0},
     {BI_FILE, "writeAll", "yi_file_write_all", "v", "s", NULL, NULL, 1},
@@ -817,6 +833,7 @@ Sema *sema_new(Arena *a, SourceFile *sf, bool color) {
         def_builtin_fn(S, "Math.log10", "yi_math_log10", S->t_f64, pa, 1);
         def_builtin_fn(S, "Math.exp", "yi_math_exp", S->t_f64, pa, 1);
         def_builtin_fn(S, "Math.random", "yi_math_random", S->t_f64, NULL, 0);
+        def_builtin_fn(S, "Math.f64Bits", "yi_f64_bits", S->t_i64, pa, 1);
         def_builtin_fn(S, "Math.clamp", "yi_math_clamp", S->t_f64, pf3, 3);
 
         const char *ps[] = {"s"};
@@ -846,6 +863,13 @@ Sema *sema_new(Arena *a, SourceFile *sf, bool color) {
         def_builtin_fn(S, "File.appendText", "yi_file_append_text", S->t_void, pss, 2);
         def_builtin_fn(S, "File.remove", "yi_file_remove", S->t_bool, ps, 1);
         def_builtin_fn(S, "File.size", "yi_file_size", S->t_i64, ps, 1);
+        /* 二进制文件接口（自研汇编器 / 链接器） */
+        def_builtin_fn(S, "File.readBytes", "yi_file_read_bytes", type_from_code(S, "R"), ps, 1);
+        {
+            const char *psr[] = {"s", "R"};
+            def_builtin_fn(S, "File.writeBytes", "yi_file_write_bytes", S->t_void, psr, 2);
+            def_builtin_fn(S, "File.appendBytes", "yi_file_append_bytes", S->t_void, psr, 2);
+        }
 
         /* 进程参数与外部命令（供自举桥接与标准库使用） */
         def_builtin_fn(S, "os.argc", "yi_os_argc", S->t_i64, NULL, 0);

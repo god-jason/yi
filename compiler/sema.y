@@ -35,7 +35,7 @@ class T {
     isRef(): bool {
         return this.kind == "string" || this.kind == "class" || this.kind == "iface" ||
                this.kind == "array" || this.kind == "map" || this.kind == "set" ||
-               this.kind == "any"
+               this.kind == "buffer" || this.kind == "any"
     }
 
     isVoid(): bool {
@@ -338,6 +338,10 @@ class Sema {
             }
             return m
         }
+        if n == "Buffer" {
+            /* 二进制字节缓冲（编译器自带汇编器/链接器写 COFF、PE 用） */
+            return new T("buffer", "Buffer")
+        }
         if this.class_map.has(n) {
             return this.classType(this.class_map[n])
         }
@@ -442,6 +446,97 @@ class Sema {
             if name == "toFloat" {
                 s.cname = "yi_string_to_float"
                 s.ret = this.t_float
+                return s
+            }
+            return nil
+        }
+        if recv.kind == "buffer" {
+            /* 字节缓冲：与运行时 yi_buffer_* 一一对应（不自装箱） */
+            if name == "writeUint8" {
+                s.cname = "yi_buffer_write_u8"
+                s.ret = this.t_int
+                return s
+            }
+            if name == "writeUint16" {
+                s.cname = "yi_buffer_write_u16"
+                s.ret = this.t_int
+                return s
+            }
+            if name == "writeUint32" {
+                s.cname = "yi_buffer_write_u32"
+                s.ret = this.t_int
+                return s
+            }
+            if name == "writeUint64" {
+                s.cname = "yi_buffer_write_u64"
+                s.ret = this.t_int
+                return s
+            }
+            if name == "getUint8" {
+                s.cname = "yi_buffer_get_u8"
+                s.ret = this.t_int
+                return s
+            }
+            if name == "getUint16" {
+                s.cname = "yi_buffer_get_u16"
+                s.ret = this.t_int
+                return s
+            }
+            if name == "getUint32" {
+                s.cname = "yi_buffer_get_u32"
+                s.ret = this.t_int
+                return s
+            }
+            if name == "getUint64" {
+                s.cname = "yi_buffer_get_u64"
+                s.ret = this.t_int
+                return s
+            }
+            if name == "setUint8" {
+                s.cname = "yi_buffer_set_u8"
+                s.ret = this.t_int
+                return s
+            }
+            if name == "setUint16" {
+                s.cname = "yi_buffer_set_u16"
+                s.ret = this.t_int
+                return s
+            }
+            if name == "setUint32" {
+                s.cname = "yi_buffer_set_u32"
+                s.ret = this.t_int
+                return s
+            }
+            if name == "setUint64" {
+                s.cname = "yi_buffer_set_u64"
+                s.ret = this.t_int
+                return s
+            }
+            if name == "appendBytes" {
+                s.cname = "yi_buffer_append_bytes"
+                s.ret = this.t_int
+                return s
+            }
+            if name == "clear" {
+                s.cname = "yi_buffer_clear"
+                s.ret = this.t_int
+                return s
+            }
+            if name == "resize" {
+                s.cname = "yi_buffer_resize"
+                s.ret = this.t_int
+                return s
+            }
+            if name == "length" {
+                s.cname = "yi_buffer_len"
+                s.ret = this.t_int
+                s.is_static = true
+                return s
+            }
+            if name == "textAt" {
+                /* 取一段字节为字符串（解析 COFF 名字用） */
+                s.cname = "yi_buffer_text_at"
+                s.ret = this.t_string
                 return s
             }
             return nil
@@ -647,6 +742,12 @@ class Sema {
                 s.ret = this.t_float
                 return s
             }
+            if name == "f64Bits" {
+                /* 浮点数的 IEEE-754 位模式（汇编器写 .double 数据） */
+                s.cname = "yi_f64_bits"
+                s.ret = this.t_int
+                return s
+            }
             return nil
         }
         if module == "Number" {
@@ -767,6 +868,52 @@ class Sema {
                 s.ret = this.t_int
                 return s
             }
+            if name == "readBytes" {
+                s.cname = "yi_file_read_bytes"
+                s.ret = new T("buffer", "Buffer")
+                return s
+            }
+            if name == "writeBytes" {
+                s.cname = "yi_file_write_bytes"
+                s.ret = this.t_void
+                return s
+            }
+            return nil
+        }
+        if module == "Memory" {
+            /* 裸内存原语：实现 modules/runtime 的内置类型用 */
+            if name == "load" {
+                s.cname = "yi_mem_load"
+                s.ret = this.t_int
+                return s
+            }
+            if name == "load8" {
+                s.cname = "yi_mem_load8"
+                s.ret = this.t_int
+                return s
+            }
+            if name == "store" {
+                s.cname = "yi_mem_store"
+                s.ret = this.t_void
+                return s
+            }
+            if name == "store8" {
+                s.cname = "yi_mem_store8"
+                s.ret = this.t_void
+                return s
+            }
+            if name == "f64Bits" {
+                /* 浮点位模式 → 整数（位直通，不做数值转换） */
+                s.cname = "yi_mem_f64bits"
+                s.ret = this.t_int
+                return s
+            }
+            if name == "bitsF64" {
+                /* 整数位模式 → 浮点 */
+                s.cname = "yi_mem_bitsf64"
+                s.ret = this.t_float
+                return s
+            }
             return nil
         }
         if module == "Array" {
@@ -790,7 +937,7 @@ class Sema {
 
     isModuleName(n: string): bool {
         return n == "Math" || n == "Number" || n == "Date" || n == "Timer" || n == "os" ||
-               n == "File" || n == "Array" || n == "Set"
+               n == "File" || n == "Array" || n == "Set" || n == "Memory"
     }
 
     /* ------------------------------------------------------------ 登记 */
@@ -829,6 +976,14 @@ class Sema {
                 fs.ret = this.resolveType(d.tref)
                 this.funcs.add(fs)
                 this.globals[d.name] = fs
+            } else if d.kind == "extern" {
+                /* 外部（C ABI）函数：直接按名字调用，不生成函数体 */
+                var es = new Sym(d.name, "extern")
+                es.decl = d
+                es.cname = d.name
+                es.ptypes = this.paramTypes(d)
+                es.ret = this.resolveType(d.tref)
+                this.globals[d.name] = es
             } else if d.kind == "global" {
                 var gs = new Sym(d.name, "global")
                 gs.ty = this.resolveType(d.tref)
@@ -1020,7 +1175,8 @@ class Sema {
             return a
         }
         if name == "Buffer" {
-            return this.t_any
+            /* 二进制字节缓冲：编译器自带汇编器/链接器用它写 COFF、PE */
+            return new T("buffer", "Buffer")
         }
         return nil
     }
@@ -1356,7 +1512,7 @@ class Sema {
             }
             callee.sym = s
             callee.ty = nil
-            if s.kind == "func" {
+            if s.kind == "func" || s.kind == "extern" {
                 for a in n.params {
                     this.semaExpr(a)
                 }

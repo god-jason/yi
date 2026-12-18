@@ -308,6 +308,10 @@ class Parser {
             return g
         }
         if this.isWord("extern") {
+            this.i += 1
+            if this.isWord("function") {
+                return this.parseExternFunction()
+            }
             this.unsupported("extern 声明")
             this.skipToLineEnd()
             return nil
@@ -357,6 +361,19 @@ class Parser {
             fn.tref = this.parseType()
         }
         fn.a = this.parseBlock()
+        return fn
+    }
+
+    /* 外部函数声明：extern function puts(s: int): int；无函数体，直接引用 C 符号 */
+    parseExternFunction(): Node {
+        var kw = this.advance()   /* function */
+        var fn = new Node("extern", kw.line, kw.col)
+        fn.name = this.expectName("函数名")
+        fn.params = this.parseParams()
+        if this.acceptOp(":") {
+            fn.tref = this.parseType()
+        }
+        this.acceptOp(";")
         return fn
     }
 
@@ -873,14 +890,39 @@ class Parser {
         return this.precOf(this.cur().text) > 0
     }
 
+    /* 当前二元运算符；">" ">" 或 "<" "<" 相邻时按移位运算处理
+     *（词法层不合并，避免破坏 Array<Map<string,Sym>> 这种类型写法） */
+    binOpAt(): string {
+        if this.cur().kind != TokenKind.OP {
+            return ""
+        }
+        var op = this.cur().text
+        if op == ">" || op == "<" {
+            if this.i + 1 < this.toks.length {
+                var nt = this.toks[this.i + 1]
+                if nt.kind == TokenKind.OP && nt.text == op {
+                    return op + op
+                }
+            }
+        }
+        return op
+    }
+
     parseBinary(minPrec: int): Node {
         var left = this.parseUnary()
-        while this.isBinaryOp() && this.precOf(this.cur().text) >= minPrec {
+        while true {
+            var op = this.binOpAt()
+            var prec = this.precOf(op)
+            if prec == 0 || prec < minPrec {
+                break
+            }
             var t = this.advance()
-            var prec = this.precOf(t.text)
+            if op.length == 2 && (op == ">>" || op == "<<") {
+                this.advance()
+            }
             var right = this.parseBinary(prec + 1)
             var n = new Node("binary", t.line, t.col)
-            n.op = t.text
+            n.op = op
             n.a = left
             n.b = right
             left = n

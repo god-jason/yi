@@ -52,6 +52,7 @@ typedef struct yi_type {
 
 /* ---------------------------------------------------------------- 内存/ARC */
 void *yi_alloc(int64_t size);
+void yi_box_auto(yi_value *box, int64_t payload);
 void *yi_new_object(void *type_desc);
 void yi_retain(void *obj);
 void yi_release(void *obj);
@@ -229,6 +230,7 @@ int64_t yi_os_mkdir(void *path);
 
 /* 进程参数：由 main 包装器在启动时注入 */
 void yi_rt_set_args(int64_t argc, char **argv);
+void *yi_rt_args(void);
 int64_t yi_os_argc(void);
 void *yi_os_argv(int64_t i);
 
@@ -237,6 +239,20 @@ void yi_file_write_text(void *path, void *text);
 void yi_file_append_text(void *path, void *text);
 int64_t yi_file_remove(void *path);
 int64_t yi_file_size(void *path);
+
+/* 二进制文件接口（编译器自研汇编器/链接器使用） */
+void *yi_file_read_bytes(void *path);
+void yi_file_write_bytes(void *path, void *buf);
+void yi_file_append_bytes(void *path, void *buf);
+
+/* Buffer 的 64 位与块操作 */
+void yi_buffer_write_u64(void *b, int64_t v);
+int64_t yi_buffer_get_u64(void *b, int64_t off);
+void yi_buffer_set_u64(void *b, int64_t off, int64_t v);
+void yi_buffer_append_bytes(void *dst, void *src, int64_t srcOff, int64_t len);
+void yi_buffer_set_bytes(void *dst, int64_t dstOff, void *src, int64_t srcOff, int64_t len);
+void *yi_buffer_text_at(void *b, int64_t off, int64_t len);
+int64_t yi_f64_bits(double v);
 
 /* 供生成代码调用的辅助 */
 void *yi_jump_ctx(void *ctx);   /* 汇编实现，不返回 */

@@ -1,0 +1,1032 @@
+// ============================================================================
+// YI 运行时（YI 语言实现）—— 核心：内存、对象模型、字符串、打印、启动
+//
+// 设计说明：
+//   正式编译器不再使用 bootstrap/ 里的 C 运行时。codegen 把内置类型/内置函数
+//   的调用点映射为 _YI_F_rt_xxx 符号，由本目录的 YI 代码提供实现：
+//     * 对象模型：24 字节对象头（type/rc/flags）+ 字段；接口表查找；
+//     * 值装箱：yi_value = { tag, payload } 共 16 字节；
+//     * 字符串 / 数组 / 映射 / 集合 / 缓冲 / 字节 / 事件 / 错误 全部在这里实现；
+//     * 与系统交互只通过 extern 声明的 msvcrt / kernel32 导出（由自研链接器导入）。
+//
+//   统一对象布局（RtObj，用固定偏移访问，避免每类一套结构）：
+//     24 kind  1=字符串 2=Array 3=Map 4=Set 5=Buffer 6=Bytes 7=File 8=Error 9=Event
+//     32 len   40 cap   48 data（数据指针） 56 aux（句柄/描述符/标志） 64 aux2
+// ============================================================================
+
+/* ---------------------------------------------------------------- 系统接口 */
+extern function malloc(n: int): int
+extern function free(p: int): void
+extern function memcpy(dst: int, src: int, n: int): int
+extern function memset(dst: int, v: int, n: int): int
+extern function memcmp(a: int, b: int, n: int): int
+extern function strlen(s: int): int
+extern function atof(s: int): float
+extern function GetStdHandle(kind: int): int
+extern function WriteFile(h: int, buf: int, n: int, written: int, ov: int): int
+extern function GetCommandLineA(): int
+extern function GetCurrentProcessId(): int
+extern function ExitProcess(code: int): void
+extern function Sleep(ms: int): void
+
+/* 统一运行时对象：所有内置类型共用一个布局 */
+class RtObj {
+    var kind: int = 0
+    var len: int = 0
+    var cap: int = 0
+    var data: int = 0
+    var aux: int = 0
+    var aux2: int = 0
+}
+
+/* 模块级状态（顶层全局变量：编译器为每个 var 生成 8 字节 .data 槽） */
+var g_heap_lo: int = 0
+var g_heap_hi: int = 0
+var g_argc: int = 0
+var g_argv: int = 0
+var g_nilbox: int = 0
+var g_test_total: int = 0
+var g_test_done: int = 0
+var g_err_runtime: int = 0
+var g_err_range: int = 0
+var g_err_type: int = 0
+var g_err_assert: int = 0
+var g_err_io: int = 0
+var g_err_overflow: int = 0
+var g_rand_seeded: int = 0
+
+/* ---------------------------------------------------------------- 内存分配 */
+
+/* 统一分配入口：记录堆区间，供装箱时判断"值是否为对象指针" */
+function rt_alloc(n: int): int {
+    var sz = n
+    if sz < 8 {
+        sz = 8
+    }
+    var p = malloc(sz)
+    if p == 0 {
+        rt_write_out("yi: out of memory\n")
+        ExitProcess(2)
+    }
+    if g_heap_lo == 0 || p < g_heap_lo {
+        g_heap_lo = p
+    }
+    if p + sz > g_heap_hi {
+        g_heap_hi = p + sz
+    }
+    return p
+}
+
+/* ---------------------------------------------------------------- 输出 */
+
+function rt_write(fd: int, buf: int, n: int): void {
+    if n <= 0 {
+        return
+    }
+    var h = GetStdHandle(fd)
+    var done = rt_alloc(8)
+    WriteFile(h, buf, n, done, 0)
+}
+
+/* 写 YI 字符串（对象）到指定流：-11=stdout，-12=stderr */
+function rt_write_str(fd: int, s: int): void {
+    if s == 0 {
+        return
+    }
+    rt_write(fd, Memory.load(s, 48), Memory.load(s, 32))
+}
+
+function rt_write_out(s: int): void {
+    rt_write_str(-11, s)
+}
+
+function rt_write_err(s: int): void {
+    rt_write_str(-12, s)
+}
+
+/* ---------------------------------------------------------------- 字符串 */
+
+/* 新建指定长度的字符串对象（内容未初始化，末尾补 0） */
+function rt_str_alloc(n: int): int {
+    var o = new RtObj()
+    o.kind = 1
+    o.len = n
+    o.data = rt_alloc(n + 1)
+    Memory.store8(o.data, n, 0)
+    return (int)o
+}
+
+function rt_str_from_cstr(p: int, n: int): int {
+    var o = rt_str_alloc(n)
+    if n > 0 {
+        memcpy(Memory.load(o, 48), p, n)
+    }
+    return o
+}
+
+function rt_string_new_static(cstr: int): int {
+    return rt_str_from_cstr(cstr, strlen(cstr))
+}
+
+function rt_string_new(cstr: int): int {
+    return rt_str_from_cstr(cstr, strlen(cstr))
+}
+
+function rt_string_from_bool(v: int): int {
+    if v != 0 {
+        return "true"
+    }
+    return "false"
+}
+
+/* 十进制整数格式化（不依赖 printf 的 %lld） */
+function rt_string_from_i64(v: int): int {
+    var buf = rt_alloc(32)
+    var tmp = rt_alloc(32)
+    var neg = 0
+    var x = v
+    if x < 0 {
+        neg = 1
+        x = 0 - x
+    }
+    var i = 0
+    if x == 0 {
+        Memory.store8(buf, 0, 48)
+        i = 1
+    } else {
+        var k = 0
+        while x > 0 {
+            var d = x - (x / 10) * 10
+            Memory.store8(tmp, k, 48 + d)
+            k += 1
+            x = x / 10
+        }
+        if neg == 1 {
+            Memory.store8(buf, i, 45)
+            i += 1
+        }
+        while k > 0 {
+            k -= 1
+            Memory.store8(buf, i, Memory.load8(tmp, k))
+            i += 1
+        }
+    }
+    return rt_str_from_cstr(buf, i)
+}
+
+/* 浮点格式化：自实现 %g 风格（6 位有效数字，去掉尾随 0） */
+function rt_string_from_f64(v: float): int {
+    var buf = rt_alloc(64)
+    var o = 0
+    var x = v
+    var neg = 0
+    if x != x {
+        return "nan"
+    }
+    if x < 0.0 {
+        neg = 1
+        x = 0.0 - x
+    }
+    if x > 1.0e308 {
+        if neg == 1 {
+            return "-inf"
+        }
+        return "inf"
+    }
+    if neg == 1 {
+        Memory.store8(buf, o, 45)
+        o += 1
+    }
+    if x == 0.0 {
+        Memory.store8(buf, o, 48)
+        o += 1
+        return rt_str_from_cstr(buf, o)
+    }
+    /* 数量级：x = t * 10^k，t ∈ [1,10) */
+    var k = 0
+    var t = x
+    while t >= 10.0 {
+        t = t / 10.0
+        k += 1
+    }
+    while t < 1.0 {
+        t = t * 10.0
+        k -= 1
+    }
+    /* 6 位有效数字（末位四舍五入） */
+    var n = (int)(t * 100000.0 + 0.5)
+    if n >= 1000000 {
+        n = 100000
+        k += 1
+        t = t / 10.0
+    }
+    var dig = rt_alloc(8)
+    var q = n
+    var i = 5
+    while i >= 0 {
+        var d = q - (q / 10) * 10
+        Memory.store8(dig, i, 48 + d)
+        q = q / 10
+        i -= 1
+    }
+    if k >= 6 || k < -4 {
+        /* 科学计数法：d[.ffff]e±XX */
+        Memory.store8(buf, o, Memory.load8(dig, 0))
+        o += 1
+        var last = 5
+        while last > 0 {
+            if Memory.load8(dig, last) != 48 {
+                break
+            }
+            last -= 1
+        }
+        if last > 0 {
+            Memory.store8(buf, o, 46)
+            o += 1
+            i = 1
+            while i <= last {
+                Memory.store8(buf, o, Memory.load8(dig, i))
+                o += 1
+                i += 1
+            }
+        }
+        Memory.store8(buf, o, 101)
+        o += 1
+        if k < 0 {
+            Memory.store8(buf, o, 45)
+            o += 1
+            k = 0 - k
+        } else {
+            Memory.store8(buf, o, 43)
+            o += 1
+        }
+        var e2 = k
+        if e2 < 10 {
+            Memory.store8(buf, o, 48)
+            o += 1
+        }
+        o = rt_put_num(buf, o, e2, 2)
+        return rt_str_from_cstr(buf, o)
+    }
+    if k >= 0 {
+        /* 定点：整数部分 k+1 位，其余为小数 */
+        i = 0
+        while i <= k {
+            Memory.store8(buf, o, Memory.load8(dig, i))
+            o += 1
+            i += 1
+        }
+        var lastf = 5
+        while lastf > k {
+            if Memory.load8(dig, lastf) != 48 {
+                break
+            }
+            lastf -= 1
+        }
+        if lastf > k {
+            Memory.store8(buf, o, 46)
+            o += 1
+            i = k + 1
+            while i <= lastf {
+                Memory.store8(buf, o, Memory.load8(dig, i))
+                o += 1
+                i += 1
+            }
+        }
+        return rt_str_from_cstr(buf, o)
+    }
+    /* 0.00ddd */
+    Memory.store8(buf, o, 48)
+    o += 1
+    Memory.store8(buf, o, 46)
+    o += 1
+    var z = 0 - k - 1
+    while z > 0 {
+        Memory.store8(buf, o, 48)
+        o += 1
+        z -= 1
+    }
+    var lastz = 5
+    while lastz > 0 {
+        if Memory.load8(dig, lastz) != 48 {
+            break
+        }
+        lastz -= 1
+    }
+    i = 0
+    while i <= lastz {
+        Memory.store8(buf, o, Memory.load8(dig, i))
+        o += 1
+        i += 1
+    }
+    return rt_str_from_cstr(buf, o)
+}
+
+function rt_string_len(s: int): int {
+    if s == 0 {
+        return 0
+    }
+    return Memory.load(s, 32)
+}
+
+function rt_string_is_empty(s: int): int {
+    if rt_string_len(s) == 0 {
+        return 1
+    }
+    return 0
+}
+
+function rt_string_eq(a: int, b: int): int {
+    if a == b {
+        return 1
+    }
+    if a == 0 || b == 0 {
+        return 0
+    }
+    var la = Memory.load(a, 32)
+    var lb = Memory.load(b, 32)
+    if la != lb {
+        return 0
+    }
+    if la == 0 {
+        return 1
+    }
+    if memcmp(Memory.load(a, 48), Memory.load(b, 48), la) == 0 {
+        return 1
+    }
+    return 0
+}
+
+function rt_string_cmp(a: int, b: int): int {
+    var la = rt_string_len(a)
+    var lb = rt_string_len(b)
+    var n = la
+    if lb < n {
+        n = lb
+    }
+    var i = 0
+    while i < n {
+        var ca = Memory.load8(Memory.load(a, 48), i)
+        var cb = Memory.load8(Memory.load(b, 48), i)
+        if ca < cb {
+            return -1
+        }
+        if ca > cb {
+            return 1
+        }
+        i += 1
+    }
+    if la < lb {
+        return -1
+    }
+    if la > lb {
+        return 1
+    }
+    return 0
+}
+
+function rt_string_concat(a: int, b: int): int {
+    var la = rt_string_len(a)
+    var lb = rt_string_len(b)
+    var o = rt_str_alloc(la + lb)
+    var d = Memory.load(o, 48)
+    if la > 0 {
+        memcpy(d, Memory.load(a, 48), la)
+    }
+    if lb > 0 {
+        memcpy(d + la, Memory.load(b, 48), lb)
+    }
+    return o
+}
+
+function rt_string_at(s: int, i: int): int {
+    var n = rt_string_len(s)
+    if i < 0 || i >= n {
+        return ""
+    }
+    return rt_string_substring(s, i, 1)
+}
+
+function rt_string_char_code_at(s: int, i: int): int {
+    var n = rt_string_len(s)
+    if i < 0 || i >= n {
+        return -1
+    }
+    return Memory.load8(Memory.load(s, 48), i)
+}
+
+function rt_string_substring(s: int, start: int, len: int): int {
+    var n = rt_string_len(s)
+    var st = start
+    if st < 0 {
+        st = 0
+    }
+    if st > n {
+        st = n
+    }
+    var ln = len
+    if ln < 0 || st + ln > n {
+        ln = n - st
+    }
+    var o = rt_str_alloc(ln)
+    if ln > 0 {
+        memcpy(Memory.load(o, 48), Memory.load(s, 48) + st, ln)
+    }
+    return o
+}
+
+function rt_string_index_of(s: int, sub: int): int {
+    var n = rt_string_len(s)
+    var m = rt_string_len(sub)
+    if m == 0 {
+        return 0
+    }
+    if m > n {
+        return -1
+    }
+    var i = 0
+    while i + m <= n {
+        if memcmp(Memory.load(s, 48) + i, Memory.load(sub, 48), m) == 0 {
+            return i
+        }
+        i += 1
+    }
+    return -1
+}
+
+function rt_string_contains(s: int, sub: int): int {
+    if rt_string_index_of(s, sub) >= 0 {
+        return 1
+    }
+    return 0
+}
+
+function rt_string_starts_with(s: int, pre: int): int {
+    var m = rt_string_len(pre)
+    if m > rt_string_len(s) {
+        return 0
+    }
+    if memcmp(Memory.load(s, 48), Memory.load(pre, 48), m) == 0 {
+        return 1
+    }
+    return 0
+}
+
+function rt_string_ends_with(s: int, suf: int): int {
+    var n = rt_string_len(s)
+    var m = rt_string_len(suf)
+    if m > n {
+        return 0
+    }
+    if memcmp(Memory.load(s, 48) + (n - m), Memory.load(suf, 48), m) == 0 {
+        return 1
+    }
+    return 0
+}
+
+function rt_string_trim(s: int): int {
+    var n = rt_string_len(s)
+    var d = Memory.load(s, 48)
+    var a = 0
+    while a < n {
+        var c = Memory.load8(d, a)
+        if c != 32 && c != 9 && c != 13 && c != 10 {
+            break
+        }
+        a += 1
+    }
+    var b = n
+    while b > a {
+        var c2 = Memory.load8(d, b - 1)
+        if c2 != 32 && c2 != 9 && c2 != 13 && c2 != 10 {
+            break
+        }
+        b -= 1
+    }
+    return rt_string_substring(s, a, b - a)
+}
+
+function rt_string_upper(s: int): int {
+    var n = rt_string_len(s)
+    var o = rt_str_alloc(n)
+    var i = 0
+    while i < n {
+        var c = Memory.load8(Memory.load(s, 48), i)
+        if c >= 97 && c <= 122 {
+            c = c - 32
+        }
+        Memory.store8(Memory.load(o, 48), i, c)
+        i += 1
+    }
+    return o
+}
+
+function rt_string_lower(s: int): int {
+    var n = rt_string_len(s)
+    var o = rt_str_alloc(n)
+    var i = 0
+    while i < n {
+        var c = Memory.load8(Memory.load(s, 48), i)
+        if c >= 65 && c <= 90 {
+            c = c + 32
+        }
+        Memory.store8(Memory.load(o, 48), i, c)
+        i += 1
+    }
+    return o
+}
+
+function rt_string_self(s: int): int {
+    return s
+}
+
+function rt_string_replace(s: int, from: int, to: int): int {
+    var n = rt_string_len(s)
+    var m = rt_string_len(from)
+    if m == 0 {
+        return s
+    }
+    var acc = ""
+    var i = 0
+    var last = 0
+    while i + m <= n {
+        if memcmp(Memory.load(s, 48) + i, Memory.load(from, 48), m) == 0 {
+            acc = rt_string_concat(acc, rt_string_substring(s, last, i - last))
+            acc = rt_string_concat(acc, to)
+            i += m
+            last = i
+        } else {
+            i += 1
+        }
+    }
+    acc = rt_string_concat(acc, rt_string_substring(s, last, n - last))
+    return acc
+}
+
+function rt_string_split(s: int, sep: int): int {
+    var arr = rt_array_new()
+    var box = rt_alloc(16)
+    var n = rt_string_len(s)
+    var m = rt_string_len(sep)
+    if m == 0 {
+        rt_box_set(box, 5, s)
+        rt_array_add(arr, box)
+        return arr
+    }
+    var i = 0
+    var last = 0
+    while i + m <= n {
+        if memcmp(Memory.load(s, 48) + i, Memory.load(sep, 48), m) == 0 {
+            rt_box_set(box, 5, rt_string_substring(s, last, i - last))
+            rt_array_add(arr, box)
+            i += m
+            last = i
+        } else {
+            i += 1
+        }
+    }
+    rt_box_set(box, 5, rt_string_substring(s, last, n - last))
+    rt_array_add(arr, box)
+    return arr
+}
+
+/* 十进制解析（替代 strtoll） */
+function rt_parse_i64(p: int): int {
+    var i = 0
+    while 1 == 1 {
+        var c = Memory.load8(p, i)
+        if c == 32 || c == 9 || c == 10 || c == 13 {
+            i += 1
+        } else {
+            break
+        }
+    }
+    var neg = 0
+    var c0 = Memory.load8(p, i)
+    if c0 == 45 {
+        neg = 1
+        i += 1
+    } else if c0 == 43 {
+        i += 1
+    }
+    var r = 0
+    while 1 == 1 {
+        var c2 = Memory.load8(p, i)
+        if c2 < 48 || c2 > 57 {
+            break
+        }
+        r = r * 10 + (c2 - 48)
+        i += 1
+    }
+    if neg == 1 {
+        return 0 - r
+    }
+    return r
+}
+
+function rt_string_to_int(s: int): int {
+    if s == 0 {
+        return 0
+    }
+    return rt_parse_i64(Memory.load(s, 48))
+}
+
+function rt_string_to_float(s: int): float {
+    if s == 0 {
+        return 0.0
+    }
+    return atof(Memory.load(s, 48))
+}
+
+/* ---------------------------------------------------------------- 装箱 */
+
+function rt_box_tag(b: int): int {
+    return Memory.load(b, 0)
+}
+
+function rt_box_val(b: int): int {
+    return Memory.load(b, 8)
+}
+
+function rt_box_set(b: int, tag: int, v: int): void {
+    Memory.store(b, 0, tag)
+    Memory.store(b, 8, v)
+}
+
+function rt_box_copy(dst: int, src: int): void {
+    Memory.store(dst, 0, Memory.load(src, 0))
+    Memory.store(dst, 8, Memory.load(src, 8))
+}
+
+function rt_nil_box(): int {
+    if g_nilbox == 0 {
+        g_nilbox = rt_alloc(16)
+        rt_box_set(g_nilbox, 0, 0)
+    }
+    return g_nilbox
+}
+
+/* 静态类型未知（any）时的装箱：按堆区间判断是否为对象指针 */
+function rt_box_auto(box: int, payload: int): void {
+    if payload == 0 {
+        rt_box_set(box, 0, 0)
+        return
+    }
+    if payload >= g_heap_lo && payload < g_heap_hi && (payload - (payload / 8) * 8) == 0 {
+        rt_box_set(box, 5, payload)
+        return
+    }
+    rt_box_set(box, 2, payload)
+}
+
+/* ---------------------------------------------------------------- 对象模型 */
+
+function rt_new_object(desc: int): int {
+    var sz = 32
+    if desc != 0 {
+        sz = Memory.load(desc, 24)
+    }
+    if sz < 24 {
+        sz = 32
+    }
+    var p = rt_alloc(sz)
+    Memory.store(p, 0, desc)
+    Memory.store(p, 8, 1)
+    Memory.store(p, 16, 0)
+    return p
+}
+
+function rt_retain(o: int): void {
+}
+
+function rt_release(o: int): void {
+}
+
+/* 接口表查找：沿类型描述符的 parent 链找匹配的 iface id */
+function rt_itab(obj: int, ifaceId: int): int {
+    if obj == 0 {
+        return 0
+    }
+    var t = Memory.load(obj, 0)
+    while t != 0 {
+        var cnt = Memory.load(t, 40)
+        var arr = Memory.load(t, 48)
+        var i = 0
+        while i < cnt {
+            if Memory.load(arr, i * 16) == ifaceId {
+                return Memory.load(arr, i * 16 + 8)
+            }
+            i += 1
+        }
+        t = Memory.load(t, 16)
+    }
+    return 0
+}
+
+function rt_set_error_descs(a: int, b: int, c: int, d: int, e: int, f: int): void {
+    g_err_runtime = a
+    g_err_range = b
+    g_err_type = c
+    g_err_assert = d
+    g_err_io = e
+    g_err_overflow = f
+}
+
+/* 对象头里的类型描述符名字（用户类打印用） */
+function rt_type_name(o: int): int {
+    var t = Memory.load(o, 0)
+    if t == 0 {
+        return 0
+    }
+    return Memory.load(t, 32)
+}
+
+/* ---------------------------------------------------------------- 打印 */
+
+function rt_print_str(s: int): void {
+    rt_write_out(s)
+}
+
+/* 打印 C 字符串（运行时内部用） */
+function rt_print_cstr(p: int): void {
+    rt_write(-11, p, strlen(p))
+}
+
+function rt_print_nl(): void {
+    var nl = rt_alloc(1)
+    Memory.store8(nl, 0, 10)
+    rt_write(-11, nl, 1)
+}
+
+function rt_print_value(box: int): void {
+    rt_print_value_d(box, 0)
+}
+
+function rt_print_value_d(box: int, depth: int): void {
+    if box == 0 {
+        rt_write_out("nil")
+        return
+    }
+    var tag = Memory.load(box, 0)
+    var v = Memory.load(box, 8)
+    if tag == 0 {
+        rt_write_out("nil")
+        return
+    }
+    if tag == 1 {
+        if v != 0 {
+            rt_write_out("true")
+        } else {
+            rt_write_out("false")
+        }
+        return
+    }
+    if tag == 2 || tag == 3 {
+        rt_print_str(rt_string_from_i64(v))
+        return
+    }
+    if tag == 4 {
+        var d = Memory.bitsF64(v)
+        rt_print_str(rt_string_from_f64(d))
+        return
+    }
+    if v == 0 {
+        rt_write_out("nil")
+        return
+    }
+    var kind = Memory.load(v, 24)
+    if kind == 1 {
+        rt_print_str(v)
+        return
+    }
+    if kind == 2 {
+        rt_write_out("[")
+        var n = Memory.load(v, 32)
+        var d2 = Memory.load(v, 48)
+        var i = 0
+        while i < n {
+            if i > 0 {
+                rt_write_out(", ")
+            }
+            rt_print_value_d(d2 + i * 16, depth + 1)
+            i += 1
+        }
+        rt_write_out("]")
+        return
+    }
+    if kind == 3 {
+        rt_write_out("{")
+        var c3 = Memory.load(v, 40)
+        var d3 = Memory.load(v, 48)
+        var first = 1
+        var i3 = 0
+        while i3 < c3 {
+            if Memory.load(d3, i3 * 32) != -1 {
+                if first == 0 {
+                    rt_write_out(", ")
+                }
+                first = 0
+                rt_print_value_d(d3 + i3 * 32, depth + 1)
+                rt_write_out(": ")
+                rt_print_value_d(d3 + i3 * 32 + 16, depth + 1)
+            }
+            i3 += 1
+        }
+        rt_write_out("}")
+        return
+    }
+    if kind == 4 {
+        rt_write_out("Set{")
+        var c4 = Memory.load(v, 40)
+        var d4 = Memory.load(v, 48)
+        var first4 = 1
+        var i4 = 0
+        while i4 < c4 {
+            if Memory.load(d4, i4 * 32) != -1 {
+                if first4 == 0 {
+                    rt_write_out(", ")
+                }
+                first4 = 0
+                rt_print_value_d(d4 + i4 * 32, depth + 1)
+            }
+            i4 += 1
+        }
+        rt_write_out("}")
+        return
+    }
+    if kind == 5 || kind == 6 {
+        rt_write_out("<")
+        if kind == 5 {
+            rt_write_out("Buffer")
+        } else {
+            rt_write_out("Bytes")
+        }
+        rt_write_out(" len=")
+        rt_print_str(rt_string_from_i64(Memory.load(v, 32)))
+        rt_write_out(">")
+        return
+    }
+    if kind == 7 {
+        rt_write_out("<File>")
+        return
+    }
+    if kind == 8 {
+        var nm = Memory.load(v, 56)
+        if nm != 0 {
+            rt_print_cstr(nm)
+        } else {
+            rt_write_out("Error")
+        }
+        var msg = Memory.load(v, 32)
+        if msg != 0 {
+            rt_write_out("(")
+            rt_print_str(msg)
+            rt_write_out(")")
+        }
+        return
+    }
+    if kind == 9 {
+        rt_write_out("<Event>")
+        return
+    }
+    var tn = rt_type_name(v)
+    rt_write_out("<")
+    if tn != 0 {
+        rt_print_cstr(tn)
+    } else {
+        rt_write_out("object")
+    }
+    rt_write_out(">")
+}
+
+/* ---------------------------------------------------------------- 断言 */
+
+function rt_panic(msg: int): void {
+    rt_write_err("panic: ")
+    if msg != 0 {
+        rt_write_err(msg)
+    }
+    rt_write_err("\n")
+    ExitProcess(2)
+}
+
+function rt_assert(cond: int, msg: int): void {
+    if cond != 0 {
+        return
+    }
+    rt_write_err("assertion failed: ")
+    if msg != 0 {
+        rt_write_err(msg)
+    }
+    rt_write_err("\n")
+    ExitProcess(1)
+}
+
+/* ---------------------------------------------------------------- 测试运行器 */
+
+function rt_test_begin(total: int): void {
+    g_test_total = total
+    g_test_done = 0
+    rt_write_out("运行测试 ")
+    rt_write_out(rt_string_from_i64(total))
+    rt_write_out(" 个")
+    rt_print_nl()
+}
+
+function rt_test_step(): void {
+    g_test_done += 1
+    rt_write_out(".")
+}
+
+function rt_test_end(): void {
+    rt_print_nl()
+    rt_write_out("通过 ")
+    rt_write_out(rt_string_from_i64(g_test_done))
+    rt_write_out(" 个测试")
+    rt_print_nl()
+}
+
+/* ---------------------------------------------------------------- 启动 */
+
+function rt_set_args(argc: int, argv: int): void {
+    g_argc = argc
+    g_argv = argv
+}
+
+/* 入口桩调用：解析命令行并返回 {argc, argv} 指针 */
+function rt_args(): int {
+    var buf = rt_alloc(4096)
+    var argv = rt_alloc(512)
+    var cmd = GetCommandLineA()
+    var i = 0
+    var k = 0
+    while k < 4095 {
+        var c = Memory.load8(cmd, i)
+        if c == 0 {
+            break
+        }
+        Memory.store8(buf, k, c)
+        i += 1
+        k += 1
+    }
+    Memory.store8(buf, k, 0)
+    var n = 0
+    i = 0
+    while n < 62 {
+        while 1 == 1 {
+            var cc = Memory.load8(buf, i)
+            if cc == 32 || cc == 9 {
+                i += 1
+            } else {
+                break
+            }
+        }
+        if Memory.load8(buf, i) == 0 {
+            break
+        }
+        var start = i
+        if Memory.load8(buf, i) == 34 {
+            i += 1
+            start = i
+            while 1 == 1 {
+                var cq = Memory.load8(buf, i)
+                if cq == 0 || cq == 34 {
+                    break
+                }
+                i += 1
+            }
+        } else {
+            while 1 == 1 {
+                var cs = Memory.load8(buf, i)
+                if cs == 0 || cs == 32 || cs == 9 {
+                    break
+                }
+                i += 1
+            }
+        }
+        Memory.store(argv, n * 8, buf + start)
+        n += 1
+        if Memory.load8(buf, i) != 0 {
+            Memory.store8(buf, i, 0)
+            i += 1
+        }
+    }
+    Memory.store(argv, n * 8, 0)
+    g_argc = n
+    g_argv = argv
+    var pair = rt_alloc(16)
+    Memory.store(pair, 0, n)
+    Memory.store(pair, 8, argv)
+    return pair
+}
+
+function rt_os_argc(): int {
+    return g_argc
+}
+
+function rt_os_argv(i: int): int {
+    if i < 0 || i >= g_argc {
+        return ""
+    }
+    return rt_string_new_static(Memory.load(g_argv, i * 8))
+}

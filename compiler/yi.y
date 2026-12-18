@@ -1,8 +1,9 @@
 // ============================================================================
 // YI 正式编译器 yi —— 命令行入口（自包含实现，不依赖初代编译器）
 //
-// 管线：源文件收集（平台后缀）→ 词法 → 语法 → 语义 → x86-64 汇编
-//       → gcc 汇编为目标文件 → 与 libyirt.a 链接为可执行文件
+// 管线：源文件收集（平台后缀）→ 词法 → 语法 → 语义 → 指令编码（COFF 目标文件）
+//       → 自研链接器（PE 映像）。Windows x86-64 目标全程不调用外部工具链；
+//       其它目标输出汇编文本，交由目标平台的交叉工具链处理。
 //
 // 用法：yi [选项] <入口.y> [更多.y ...]
 //   -o <文件>          输出可执行文件
@@ -10,7 +11,8 @@
 //   --list-targets     打印目标矩阵
 //   --emit=tokens      输出词法单元
 //   --emit=ast         输出语法树（声明结构）
-//   --emit=asm         只生成汇编并输出路径
+//   --emit=asm         只生成汇编文本
+//   --emit=obj         只生成 COFF 目标文件
 //   --emit=check       仅做前端 + 语义检查
 //   --lib              库方式编译（不要求 main，产出 .yo 目标文件）
 //   --test             启用 <base>_test.y 与 test 块
@@ -45,7 +47,8 @@ function usage(): void {
     print("  --list-targets     打印目标矩阵")
     print("  --emit=tokens      输出词法单元")
     print("  --emit=ast         输出语法树")
-    print("  --emit=asm         只生成汇编")
+    print("  --emit=asm         只生成汇编文本")
+    print("  --emit=obj         只生成 COFF 目标文件")
     print("  --emit=check       仅做词法/语法/语义检查")
     print("  --lib              库方式编译（不要求 main，产出 .yo）")
     print("  --test             启用 <base>_test.y 与 test 块")
@@ -415,6 +418,27 @@ function main(): void {
         finish(bag)
         return
     }
+    /* 自研运行时：x86-64 Windows 目标把 modules/runtime 的 YI 实现并入编译单元，
+     * 因此链接阶段不再需要 bootstrap/libyirt.a。 */
+    var selfHosted = target.arch == "x64" && target.os == "windows"
+    if selfHosted {
+        var hasRt = false
+        for f0 in files {
+            if f0.indexOf("modules/runtime/") >= 0 || f0.indexOf("modules\\runtime\\") >= 0 {
+                hasRt = true
+            }
+        }
+        if !hasRt {
+            var rtFiles: Array<string> = ["modules/runtime/rt_core.y",
+                                          "modules/runtime/rt_coll.y",
+                                          "modules/runtime/rt_sys.y"]
+            for rf in rtFiles {
+                if File.exists(rf) && !containsStr(files, rf) {
+                    files.add(rf)
+                }
+            }
+        }
+    }
     if o.verbose {
         print("yi: 目标 " + target.describe())
         print("yi: 编译单元 " + (string)files.length + " 个文件")
@@ -520,6 +544,7 @@ function main(): void {
     var out: Array<string> = []
     var be = new BackendTable().create(target.arch, target.os, out)
     var cg = new Cg(sema, wantMain, be, pf, out)
+    cg.selfHosted = selfHosted
     cg.generate()
     if cg.errors > 0 {
         print("yi: 代码生成失败（" + (string)cg.errors + " 处）")
@@ -538,6 +563,56 @@ function main(): void {
     }
     if o.emit == "asm" {
         print(asmPath)
+        return
+    }
+
+    /* 自研工具链：x86-64 Windows 由 YI 自己汇编成 COFF 并链接成 PE */
+    if target.arch == "x64" && target.os == "windows" {
+        var asm = new X64Asm(files[0], out, bag)
+        if !asm.assemble() {
+            finish(bag)
+            return
+        }
+        var objPath = replaceExt(outBase, ".o")
+        if o.lib {
+            objPath = o.output
+            if objPath.length == 0 {
+                objPath = replaceExt(files[0], ".yo")
+            }
+        }
+        File.writeBytes(objPath, asm.objBytes())
+        if o.verbose {
+            print("[汇编] COFF 目标文件 " + objPath)
+        }
+        if o.emit == "obj" {
+            print(objPath)
+            if !o.keep {
+                File.remove(asmPath)
+            }
+            return
+        }
+        if o.lib {
+            print(objPath)
+            if !o.keep {
+                File.remove(asmPath)
+            }
+            return
+        }
+        var exePath = o.output
+        if exePath.length == 0 {
+            exePath = replaceExt(files[0], target.exeSuffix())
+        }
+        var ld = new PeLinker(objPath)
+        ld.verbose = o.verbose
+        if !ld.link(exePath) {
+            print("yi: 链接失败")
+            os.exit(1)
+        }
+        if !o.keep {
+            File.remove(asmPath)
+            File.remove(objPath)
+        }
+        print("yi: 生成 " + exePath)
         return
     }
 
