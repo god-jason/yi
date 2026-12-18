@@ -418,9 +418,10 @@ function main(): void {
         finish(bag)
         return
     }
-    /* 自研运行时：x86-64 Windows 目标把 modules/runtime 的 YI 实现并入编译单元，
-     * 因此链接阶段不再需要 bootstrap/libyirt.a。 */
-    var selfHosted = target.arch == "x64" && target.os == "windows"
+    /* 自研运行时：x86-64 目标把 modules/runtime 的 YI 实现并入编译单元，
+     * 因此链接阶段不再需要 bootstrap/libyirt.a。
+     * 平台相关部分按目标系统选择：rt_plat_<os>.y 与 rt_sys_<os>.y。 */
+    var selfHosted = target.arch == "x64" && (target.os == "windows" || target.os == "linux")
     if selfHosted {
         var hasRt = false
         for f0 in files {
@@ -431,7 +432,9 @@ function main(): void {
         if !hasRt {
             var rtFiles: Array<string> = ["modules/runtime/rt_core.y",
                                           "modules/runtime/rt_coll.y",
-                                          "modules/runtime/rt_sys.y"]
+                                          "modules/runtime/rt_sys.y",
+                                          "modules/runtime/rt_plat_" + target.os + ".y",
+                                          "modules/runtime/rt_sys_" + target.os + ".y"]
             for rf in rtFiles {
                 if File.exists(rf) && !containsStr(files, rf) {
                     files.add(rf)
@@ -566,8 +569,11 @@ function main(): void {
         return
     }
 
-    /* 自研工具链：x86-64 Windows 由 YI 自己汇编成 COFF 并链接成 PE */
-    if target.arch == "x64" && target.os == "windows" {
+    /* 自研工具链：x86-64 由 YI 自己汇编成 COFF 并链接
+     *   Windows → PE32+（pe.y）
+     *   Linux   → ELF64 静态可执行（elf.y） */
+    var nativeX64 = target.arch == "x64" && (target.os == "windows" || target.os == "linux")
+    if nativeX64 {
         var asm = new X64Asm(files[0], out, bag)
         if !asm.assemble() {
             finish(bag)
@@ -602,9 +608,17 @@ function main(): void {
         if exePath.length == 0 {
             exePath = replaceExt(files[0], target.exeSuffix())
         }
-        var ld = new PeLinker(objPath)
-        ld.verbose = o.verbose
-        if !ld.link(exePath) {
+        var okLink = false
+        if target.os == "windows" {
+            var ld = new PeLinker(objPath)
+            ld.verbose = o.verbose
+            okLink = ld.link(exePath)
+        } else {
+            var eld = new ElfLinker(objPath)
+            eld.verbose = o.verbose
+            okLink = eld.link(exePath)
+        }
+        if !okLink {
             print("yi: 链接失败")
             os.exit(1)
         }
@@ -613,6 +627,134 @@ function main(): void {
             File.remove(objPath)
         }
         print("yi: 生成 " + exePath)
+        return
+    }
+
+    /* x86-32：自带汇编器产出 COFF i386 目标文件（链接需 32 位运行时） */
+    if target.arch == "x86" && target.os != "darwin" {
+        var a32 = new X86Asm(files[0], out, bag)
+        if !a32.assemble() {
+            finish(bag)
+            return
+        }
+        var o32 = replaceExt(outBase, ".o")
+        if o.lib {
+            o32 = o.output
+            if o32.length == 0 {
+                o32 = replaceExt(files[0], ".yo")
+            }
+        }
+        File.writeBytes(o32, a32.objBytes())
+        if o.verbose {
+            print("[汇编] COFF i386 目标文件 " + o32)
+        }
+        if o.emit == "obj" || o.lib {
+            print(o32)
+            if !o.keep {
+                File.remove(asmPath)
+            }
+            return
+        }
+        print("yi: 已生成 " + o32 + "（x86-32 目标文件；本机没有 32 位运行时，未链接）")
+        if !o.keep {
+            File.remove(asmPath)
+        }
+        return
+    }
+
+    /* arm64：自带汇编器产出 COFF ARM64 目标文件 */
+    if target.arch == "arm64" && target.os != "darwin" {
+        var a64 = new Arm64Asm(files[0], out, bag)
+        if !a64.assemble() {
+            finish(bag)
+            return
+        }
+        var o64 = replaceExt(outBase, ".o")
+        if o.lib {
+            o64 = o.output
+            if o64.length == 0 {
+                o64 = replaceExt(files[0], ".yo")
+            }
+        }
+        File.writeBytes(o64, a64.objBytes())
+        if o.verbose {
+            print("[汇编] COFF ARM64 目标文件 " + o64)
+        }
+        if o.emit == "obj" || o.lib {
+            print(o64)
+            if !o.keep {
+                File.remove(asmPath)
+            }
+            return
+        }
+        print("yi: 已生成 " + o64 + "（arm64 目标文件；该架构的链接器尚未实现）")
+        if !o.keep {
+            File.remove(asmPath)
+        }
+        return
+    }
+
+    /* armv7：自带汇编器产出 COFF ARM 目标文件 */
+    if target.arch == "arm" && target.os != "darwin" {
+        var aarm = new ArmAsm(files[0], out, bag)
+        if !aarm.assemble() {
+            finish(bag)
+            return
+        }
+        var oarm = replaceExt(outBase, ".o")
+        if o.lib {
+            oarm = o.output
+            if oarm.length == 0 {
+                oarm = replaceExt(files[0], ".yo")
+            }
+        }
+        File.writeBytes(oarm, aarm.objBytes())
+        if o.verbose {
+            print("[汇编] COFF ARM 目标文件 " + oarm)
+        }
+        if o.emit == "obj" || o.lib {
+            print(oarm)
+            if !o.keep {
+                File.remove(asmPath)
+            }
+            return
+        }
+        print("yi: 已生成 " + oarm + "（armv7 目标文件；该架构的链接器尚未实现）")
+        if !o.keep {
+            File.remove(asmPath)
+        }
+        return
+    }
+
+    /* riscv64：自带汇编器产出 COFF RV64 目标文件 */
+    if target.arch == "riscv" && target.os != "darwin" {
+        var arv = new RiscvAsm(files[0], out, bag)
+        if !arv.assemble() {
+            finish(bag)
+            return
+        }
+        var orv = replaceExt(outBase, ".o")
+        if o.lib {
+            orv = o.output
+            if orv.length == 0 {
+                orv = replaceExt(files[0], ".yo")
+            }
+        }
+        File.writeBytes(orv, arv.objBytes())
+        if o.verbose {
+            print("[汇编] COFF RV64 目标文件 " + orv)
+        }
+        if o.emit == "obj" || o.lib {
+            print(orv)
+            if !o.keep {
+                File.remove(asmPath)
+            }
+            return
+        }
+        print("yi: 已生成 " + orv + "（riscv64 目标文件；该架构的链接器尚未实现）")
+        if !o.keep {
+            File.remove(asmPath)
+        }
         return
     }
 

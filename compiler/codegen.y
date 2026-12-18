@@ -1202,6 +1202,19 @@ class Cg {
             this.be.copyW(bv, bd)
             return bd
         }
+        if cname == "yi_sys_call" {
+            /* 系统调用原语：Sys.call(号, a1..a6) → 直接编码 syscall/int 0x80/svc/ecall */
+            var so: Array<int> = []
+            var si = 0
+            while si < n.params.length {
+                so.add(this.genExpr(n.params[si]))
+                si += 1
+            }
+            this.be.syscall(so)
+            var sd = this.allocTemp()
+            this.be.takeRet(sd, false)
+            return sd
+        }
         if cname == "yi_print" {
             var i = 0
             while i < n.params.length {

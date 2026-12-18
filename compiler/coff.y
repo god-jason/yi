@@ -2,7 +2,7 @@
 // YI 正式编译器 —— COFF 目标文件读写（Windows x86-64）
 //
 // 设计说明：
-//   汇编器（x64asm.y）把指令流编码成字节，交给本文件写成 COFF 目标文件；
+//   汇编器（asm_x64.y）把指令流编码成字节，交给本文件写成 COFF 目标文件；
 //   链接器（pe.y）把读回来的目标文件与静态库合并成 PE 映像。
 //   两个方向共用同一套结构，保证写出去的格式与读回来的语义一致：
 //
@@ -87,6 +87,7 @@ class CoffWriter {
     var secs: Array<CoffSec>
     var strtab: Buffer
     var strmap: Map<string, int>
+    var machine: int = 0x8664
 
     init() {
         this.syms = []
@@ -95,6 +96,12 @@ class CoffWriter {
         /* 字符串表前 4 字节是总长度，先占位 */
         this.strtab.writeUint32(0)
         this.strmap = new Map<string, int>()
+        this.machine = 0x8664
+    }
+
+    /* 目标机器类型：0x8664=x64 0x14C=x86 0xAA64=ARM64 0x1C4=ARM 0x5032=RV64 */
+    setMachine(m: int): void {
+        this.machine = m
     }
 
     addSec(name: string, chars: int): CoffSec {
@@ -151,7 +158,7 @@ class CoffWriter {
         var nsym = this.syms.length
 
         /* ---- 文件头 ---- */
-        out.writeUint16(0x8664)
+        out.writeUint16(this.machine)
         out.writeUint16(nsec)
         out.writeUint32(0)
         var symTabPtrOff = out.length()
@@ -282,15 +289,16 @@ class CoffImage {
         this.ok = false
     }
 
-    /* 解析目标文件内容；返回是否成功 */
+    /* 解析目标文件内容；返回是否成功（Machine 支持 x64/x86/ARM64/ARM/RV64） */
     parse(buf: Buffer): bool {
         if buf.length() < 20 {
             return false
         }
-        if buf.getUint16(0) == 0 {
+        var mach = buf.getUint16(0)
+        if mach == 0 {
             return false
         }
-        if buf.getUint16(0) != 0x8664 {
+        if mach != 0x8664 && mach != 0x14C && mach != 0xAA64 && mach != 0x1C4 && mach != 0x5032 {
             return false
         }
         var nsec = buf.getUint16(2)

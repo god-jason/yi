@@ -7,27 +7,22 @@
 //     * 对象模型：24 字节对象头（type/rc/flags）+ 字段；接口表查找；
 //     * 值装箱：yi_value = { tag, payload } 共 16 字节；
 //     * 字符串 / 数组 / 映射 / 集合 / 缓冲 / 字节 / 事件 / 错误 全部在这里实现；
-//     * 与系统交互只通过 extern 声明的 msvcrt / kernel32 导出（由自研链接器导入）。
+//     * 与系统交互只通过平台层（rt_plat_*，见 rt_plat_windows.y / rt_plat_linux.y）：
+//       Windows 走 msvcrt/kernel32 导入，Linux 走 Sys.call 系统调用。
 //
 //   统一对象布局（RtObj，用固定偏移访问，避免每类一套结构）：
 //     24 kind  1=字符串 2=Array 3=Map 4=Set 5=Buffer 6=Bytes 7=File 8=Error 9=Event
 //     32 len   40 cap   48 data（数据指针） 56 aux（句柄/描述符/标志） 64 aux2
+//
+//   平台层契约（由 rt_plat_<os>.y 提供）：
+//     rt_plat_alloc/rt_plat_free        堆分配
+//     rt_plat_write(fd, buf, n)         写标准输出（fd -11 标准输出 / -12 标准错误）
+//     rt_plat_exit(code)                进程退出
+//     rt_plat_sleep(ms)                 睡眠
+//     rt_plat_getpid()                  进程号
+//     rt_plat_args()                    启动参数（入口桩调用）
+//     rt_memcpy/rt_memset/rt_memcmp/rt_strlen  内存与 C 字符串原语
 // ============================================================================
-
-/* ---------------------------------------------------------------- 系统接口 */
-extern function malloc(n: int): int
-extern function free(p: int): void
-extern function memcpy(dst: int, src: int, n: int): int
-extern function memset(dst: int, v: int, n: int): int
-extern function memcmp(a: int, b: int, n: int): int
-extern function strlen(s: int): int
-extern function atof(s: int): float
-extern function GetStdHandle(kind: int): int
-extern function WriteFile(h: int, buf: int, n: int, written: int, ov: int): int
-extern function GetCommandLineA(): int
-extern function GetCurrentProcessId(): int
-extern function ExitProcess(code: int): void
-extern function Sleep(ms: int): void
 
 /* 统一运行时对象：所有内置类型共用一个布局 */
 class RtObj {
@@ -63,10 +58,10 @@ function rt_alloc(n: int): int {
     if sz < 8 {
         sz = 8
     }
-    var p = malloc(sz)
+    var p = rt_plat_alloc(sz)
     if p == 0 {
         rt_write_out("yi: out of memory\n")
-        ExitProcess(2)
+        rt_plat_exit(2)
     }
     if g_heap_lo == 0 || p < g_heap_lo {
         g_heap_lo = p
@@ -83,9 +78,7 @@ function rt_write(fd: int, buf: int, n: int): void {
     if n <= 0 {
         return
     }
-    var h = GetStdHandle(fd)
-    var done = rt_alloc(8)
-    WriteFile(h, buf, n, done, 0)
+    rt_plat_write(fd, buf, n)
 }
 
 /* 写 YI 字符串（对象）到指定流：-11=stdout，-12=stderr */
@@ -119,17 +112,17 @@ function rt_str_alloc(n: int): int {
 function rt_str_from_cstr(p: int, n: int): int {
     var o = rt_str_alloc(n)
     if n > 0 {
-        memcpy(Memory.load(o, 48), p, n)
+        rt_memcpy(Memory.load(o, 48), p, n)
     }
     return o
 }
 
 function rt_string_new_static(cstr: int): int {
-    return rt_str_from_cstr(cstr, strlen(cstr))
+    return rt_str_from_cstr(cstr, rt_strlen(cstr))
 }
 
 function rt_string_new(cstr: int): int {
-    return rt_str_from_cstr(cstr, strlen(cstr))
+    return rt_str_from_cstr(cstr, rt_strlen(cstr))
 }
 
 function rt_string_from_bool(v: int): int {
@@ -351,7 +344,7 @@ function rt_string_eq(a: int, b: int): int {
     if la == 0 {
         return 1
     }
-    if memcmp(Memory.load(a, 48), Memory.load(b, 48), la) == 0 {
+    if rt_memcmp(Memory.load(a, 48), Memory.load(b, 48), la) == 0 {
         return 1
     }
     return 0
@@ -391,10 +384,10 @@ function rt_string_concat(a: int, b: int): int {
     var o = rt_str_alloc(la + lb)
     var d = Memory.load(o, 48)
     if la > 0 {
-        memcpy(d, Memory.load(a, 48), la)
+        rt_memcpy(d, Memory.load(a, 48), la)
     }
     if lb > 0 {
-        memcpy(d + la, Memory.load(b, 48), lb)
+        rt_memcpy(d + la, Memory.load(b, 48), lb)
     }
     return o
 }
@@ -430,7 +423,7 @@ function rt_string_substring(s: int, start: int, len: int): int {
     }
     var o = rt_str_alloc(ln)
     if ln > 0 {
-        memcpy(Memory.load(o, 48), Memory.load(s, 48) + st, ln)
+        rt_memcpy(Memory.load(o, 48), Memory.load(s, 48) + st, ln)
     }
     return o
 }
@@ -446,7 +439,7 @@ function rt_string_index_of(s: int, sub: int): int {
     }
     var i = 0
     while i + m <= n {
-        if memcmp(Memory.load(s, 48) + i, Memory.load(sub, 48), m) == 0 {
+        if rt_memcmp(Memory.load(s, 48) + i, Memory.load(sub, 48), m) == 0 {
             return i
         }
         i += 1
@@ -466,7 +459,7 @@ function rt_string_starts_with(s: int, pre: int): int {
     if m > rt_string_len(s) {
         return 0
     }
-    if memcmp(Memory.load(s, 48), Memory.load(pre, 48), m) == 0 {
+    if rt_memcmp(Memory.load(s, 48), Memory.load(pre, 48), m) == 0 {
         return 1
     }
     return 0
@@ -478,7 +471,7 @@ function rt_string_ends_with(s: int, suf: int): int {
     if m > n {
         return 0
     }
-    if memcmp(Memory.load(s, 48) + (n - m), Memory.load(suf, 48), m) == 0 {
+    if rt_memcmp(Memory.load(s, 48) + (n - m), Memory.load(suf, 48), m) == 0 {
         return 1
     }
     return 0
@@ -550,7 +543,7 @@ function rt_string_replace(s: int, from: int, to: int): int {
     var i = 0
     var last = 0
     while i + m <= n {
-        if memcmp(Memory.load(s, 48) + i, Memory.load(from, 48), m) == 0 {
+        if rt_memcmp(Memory.load(s, 48) + i, Memory.load(from, 48), m) == 0 {
             acc = rt_string_concat(acc, rt_string_substring(s, last, i - last))
             acc = rt_string_concat(acc, to)
             i += m
@@ -576,7 +569,7 @@ function rt_string_split(s: int, sep: int): int {
     var i = 0
     var last = 0
     while i + m <= n {
-        if memcmp(Memory.load(s, 48) + i, Memory.load(sep, 48), m) == 0 {
+        if rt_memcmp(Memory.load(s, 48) + i, Memory.load(sep, 48), m) == 0 {
             rt_box_set(box, 5, rt_string_substring(s, last, i - last))
             rt_array_add(arr, box)
             i += m
@@ -631,11 +624,94 @@ function rt_string_to_int(s: int): int {
     return rt_parse_i64(Memory.load(s, 48))
 }
 
+/* 十进制浮点解析（替代 atof）：[+-]ddd[.ddd][eE[+-]ddd] */
+function rt_parse_f64(p: int): float {
+    var i = 0
+    while 1 == 1 {
+        var c = Memory.load8(p, i)
+        if c == 32 || c == 9 || c == 10 || c == 13 {
+            i += 1
+        } else {
+            break
+        }
+    }
+    var neg = 0
+    if Memory.load8(p, i) == 45 {
+        neg = 1
+        i += 1
+    } else if Memory.load8(p, i) == 43 {
+        i += 1
+    }
+    var v = 0.0
+    var digits = 0
+    while 1 == 1 {
+        var c2 = Memory.load8(p, i)
+        if c2 < 48 || c2 > 57 {
+            break
+        }
+        v = v * 10.0 + (float)(c2 - 48)
+        digits += 1
+        i += 1
+    }
+    if Memory.load8(p, i) == 46 {
+        i += 1
+        var scale = 0.1
+        while 1 == 1 {
+            var c3 = Memory.load8(p, i)
+            if c3 < 48 || c3 > 57 {
+                break
+            }
+            v = v + (float)(c3 - 48) * scale
+            scale = scale * 0.1
+            digits += 1
+            i += 1
+        }
+    }
+    var e = Memory.load8(p, i)
+    if digits > 0 && (e == 101 || e == 69) {
+        i += 1
+        var eneg = 0
+        if Memory.load8(p, i) == 45 {
+            eneg = 1
+            i += 1
+        } else if Memory.load8(p, i) == 43 {
+            i += 1
+        }
+        var ev = 0
+        while 1 == 1 {
+            var c4 = Memory.load8(p, i)
+            if c4 < 48 || c4 > 57 {
+                break
+            }
+            if ev < 1000 {
+                ev = ev * 10 + (c4 - 48)
+            }
+            i += 1
+        }
+        while ev > 0 {
+            if eneg == 1 {
+                v = v / 10.0
+            } else {
+                v = v * 10.0
+            }
+            ev -= 1
+        }
+    }
+    if neg == 1 {
+        if v == 0.0 {
+            /* 负零：0.0 - 0.0 仍是 +0.0，用除以 -1 取得 -0.0（.double -0.0 依赖它） */
+            return 0.0 / (0.0 - 1.0)
+        }
+        return 0.0 - v
+    }
+    return v
+}
+
 function rt_string_to_float(s: int): float {
     if s == 0 {
         return 0.0
     }
-    return atof(Memory.load(s, 48))
+    return rt_parse_f64(Memory.load(s, 48))
 }
 
 /* ---------------------------------------------------------------- 装箱 */
@@ -749,7 +825,7 @@ function rt_print_str(s: int): void {
 
 /* 打印 C 字符串（运行时内部用） */
 function rt_print_cstr(p: int): void {
-    rt_write(-11, p, strlen(p))
+    rt_write(-11, p, rt_strlen(p))
 }
 
 function rt_print_nl(): void {
@@ -907,7 +983,7 @@ function rt_panic(msg: int): void {
         rt_write_err(msg)
     }
     rt_write_err("\n")
-    ExitProcess(2)
+    rt_plat_exit(2)
 }
 
 function rt_assert(cond: int, msg: int): void {
@@ -919,7 +995,7 @@ function rt_assert(cond: int, msg: int): void {
         rt_write_err(msg)
     }
     rt_write_err("\n")
-    ExitProcess(1)
+    rt_plat_exit(1)
 }
 
 /* ---------------------------------------------------------------- 测试运行器 */
@@ -953,72 +1029,9 @@ function rt_set_args(argc: int, argv: int): void {
     g_argv = argv
 }
 
-/* 入口桩调用：解析命令行并返回 {argc, argv} 指针 */
-function rt_args(): int {
-    var buf = rt_alloc(4096)
-    var argv = rt_alloc(512)
-    var cmd = GetCommandLineA()
-    var i = 0
-    var k = 0
-    while k < 4095 {
-        var c = Memory.load8(cmd, i)
-        if c == 0 {
-            break
-        }
-        Memory.store8(buf, k, c)
-        i += 1
-        k += 1
-    }
-    Memory.store8(buf, k, 0)
-    var n = 0
-    i = 0
-    while n < 62 {
-        while 1 == 1 {
-            var cc = Memory.load8(buf, i)
-            if cc == 32 || cc == 9 {
-                i += 1
-            } else {
-                break
-            }
-        }
-        if Memory.load8(buf, i) == 0 {
-            break
-        }
-        var start = i
-        if Memory.load8(buf, i) == 34 {
-            i += 1
-            start = i
-            while 1 == 1 {
-                var cq = Memory.load8(buf, i)
-                if cq == 0 || cq == 34 {
-                    break
-                }
-                i += 1
-            }
-        } else {
-            while 1 == 1 {
-                var cs = Memory.load8(buf, i)
-                if cs == 0 || cs == 32 || cs == 9 {
-                    break
-                }
-                i += 1
-            }
-        }
-        Memory.store(argv, n * 8, buf + start)
-        n += 1
-        if Memory.load8(buf, i) != 0 {
-            Memory.store8(buf, i, 0)
-            i += 1
-        }
-    }
-    Memory.store(argv, n * 8, 0)
-    g_argc = n
-    g_argv = argv
-    var pair = rt_alloc(16)
-    Memory.store(pair, 0, n)
-    Memory.store(pair, 8, argv)
-    return pair
-}
+/* 入口桩调用：解析命令行并返回 {argc, argv} 指针
+ * 平台差异：Windows 解析 GetCommandLineA（rt_plat_windows.y），
+ *           Linux 直接使用入口桩通过 rt_set_args 传入的 argc/argv。 */
 
 function rt_os_argc(): int {
     return g_argc

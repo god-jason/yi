@@ -916,6 +916,15 @@ class Sema {
             }
             return nil
         }
+        if module == "Sys" {
+            /* 系统调用：Sys.call(号, a1..a6)，仅 Linux 目标有意义 */
+            if name == "call" {
+                s.cname = "yi_sys_call"
+                s.ret = this.t_int
+                return s
+            }
+            return nil
+        }
         if module == "Array" {
             if name == "from" {
                 s.cname = "yi_array_from"
@@ -937,7 +946,7 @@ class Sema {
 
     isModuleName(n: string): bool {
         return n == "Math" || n == "Number" || n == "Date" || n == "Timer" || n == "os" ||
-               n == "File" || n == "Array" || n == "Set" || n == "Memory"
+               n == "File" || n == "Array" || n == "Set" || n == "Memory" || n == "Sys"
     }
 
     /* ------------------------------------------------------------ 登记 */

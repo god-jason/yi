@@ -91,10 +91,10 @@ function rt_arr_reserve(a: int, need: int): void {
     var old = Memory.load(a, 48)
     var n = Memory.load(a, 32)
     if n > 0 && old != 0 {
-        memcpy(nd, old, n * 16)
+        rt_memcpy(nd, old, n * 16)
     }
     if old != 0 {
-        free(old)
+        rt_plat_free(old)
     }
     Memory.store(a, 40, nc)
     Memory.store(a, 48, nd)
@@ -331,7 +331,7 @@ function rt_map_grow(m: int): void {
         i += 1
     }
     if old != 0 {
-        free(old)
+        rt_plat_free(old)
     }
 }
 
@@ -517,10 +517,10 @@ function rt_buf_reserve(b: int, need: int): void {
     var n = Memory.load(b, 32)
     var old = Memory.load(b, 48)
     if n > 0 && old != 0 {
-        memcpy(nd, old, n)
+        rt_memcpy(nd, old, n)
     }
     if old != 0 {
-        free(old)
+        rt_plat_free(old)
     }
     Memory.store(b, 40, nc)
     Memory.store(b, 48, nd)
@@ -644,7 +644,7 @@ function rt_buffer_append_bytes(dst: int, src: int, srcOff: int, len: int): void
     }
     var n = Memory.load(dst, 32)
     rt_buf_reserve(dst, n + sl)
-    memcpy(Memory.load(dst, 48) + n, Memory.load(src, 48) + so, sl)
+    rt_memcpy(Memory.load(dst, 48) + n, Memory.load(src, 48) + so, sl)
     Memory.store(dst, 32, n + sl)
 }
 
@@ -662,7 +662,7 @@ function rt_buffer_text_at(b: int, off: int, len: int): int {
         ln = n - st
     }
     var o = rt_str_alloc(ln)
-    memcpy(Memory.load(o, 48), Memory.load(b, 48) + st, ln)
+    rt_memcpy(Memory.load(o, 48), Memory.load(b, 48) + st, ln)
     return o
 }
 
@@ -716,7 +716,7 @@ function rt_bytes_from(s: int): int {
     var n = rt_string_len(s)
     var o = rt_bytes_new(n)
     if n > 0 {
-        memcpy(Memory.load(o, 48), Memory.load(s, 48), n)
+        rt_memcpy(Memory.load(o, 48), Memory.load(s, 48), n)
     }
     return o
 }
@@ -765,6 +765,6 @@ function rt_event_is_set(e: int): int {
 /* 等待信号：轮询 + Sleep（单线程运行时的简单实现） */
 function rt_event_wait(e: int): void {
     while Memory.load(e, 56) == 0 {
-        Sleep(1)
+        rt_plat_sleep(1)
     }
 }

@@ -19,11 +19,20 @@
 | D1 | 后端分期（**已完成**） | M3 起输出 **x64 汇编文本**，调用 `gcc -c` 汇编为 `.o`（即 `.yo`）；M7 自研 ELF/COFF 写入器直出 `.yo`，gcc 仅用于链接 | 快速验证语义；`gcc -c` 产物天然是标准目标文件，满足"只产原生文件"约束；重定位与段编码放到语义稳定之后 |
 
 > **进展（M7 已落地，x86-64 Windows）**：正式编译器 `yi` 不再调用任何外部工具链 ——
-> `compiler/x64asm.y` 把汇编编码成机器码，`compiler/coff.y` 写出 COFF 目标文件，
+> `compiler/asm_x64.y` 把汇编编码成机器码，`compiler/coff.y` 写出 COFF 目标文件，
 > `compiler/pe.y` 应用重定位、生成导入表并输出 PE32+ 可执行文件。
 > 内置类型运行时改由 `modules/runtime/*.y`（YI 实现）与用户程序一起编译，
 > **不再链接 `bootstrap/libyirt.a`**；产物导入表只有 msvcrt/kernel32。
 > 全部示例、`--test` 与自举不动点均在该路径上验证。ELF / Mach-O 写入器仍待实现。
+
+> **进展（汇编器全覆盖 + ELF64）**：五种架构各有独立后端文件与独立汇编器
+> （`backend_x64/x86/arm64/arm/riscv.y` 与 `x64asm/x86asm/arm64asm/armasm/asm_riscv.y`），
+> 汇编器都直出机器码；`compiler/elf.y` 把 COFF 目标文件链接成 **静态 ELF64**
+> （2 个 PT_LOAD、`_start` 桩、无解释器/无动态依赖），因此 `--target=x64-linux`
+> 能直接产出可执行文件。Linux 侧运行时（`rt_plat_linux.y` / `rt_sys_linux.y`）
+> 不依赖 libc：全部经 `Sys.call` 系统调用原语，自带 mmap 分配器与数学实现。
+> 其余架构（x86-32 / arm64 / arm / riscv）的链接器（PE/ELF 入口桩与架构重定位）
+> 尚未实现，目前产出 `.o`。Mach-O 写入器仍待实现。
 | D2 | 首个目标（**已确认**） | `x86_64-windows-gnu`（本机原生，可跑测试），随后 `x86_64-linux-gnu`（M9 前），再 arm64/arm/x86/riscv | 本机可执行 = 可用真实程序做回归，闭环最快 |
 | D3 | 调用约定 | 第一版 YI 内部调用**直接复用平台 C ABI**，与 `callc` 一致；M10 前再引入自有 Fastcall 约定（仅作优化，语义不变） | 省掉一套 ABI 实现，且 `export`/`extern` 天然互通 |
 | D4 | 异常 | 第一版：每函数 landing-pad 表 + `setjmp/longjmp` + 运行时 cleanup 链；M9 换为 `.eh_frame` / DWARF CFI，Windows 侧 `UNWIND_INFO` | 先把 `try/catch/finally/defer/using` 语义与执行顺序做对；对外 ABI 不变，内部实现可换 |

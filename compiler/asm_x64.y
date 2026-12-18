@@ -870,6 +870,13 @@ class X64Asm {
             this.flush()
             return
         }
+        if mn == "syscall" {
+            /* Linux 系统调用：0F 05 */
+            this.b8(0x0F)
+            this.b8(0x05)
+            this.flush()
+            return
+        }
         if mn == "cqto" || mn == "cltd" {
             this.b8(0x48)
             this.b8(0x99)

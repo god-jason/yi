@@ -1,0 +1,136 @@
+// ============================================================================
+// YI 运行时 —— 平台层（Windows / msvcrt + kernel32）
+//
+// 核心只通过本节定义的 rt_plat_* / rt_mem* 与系统交互：
+//   rt_plat_alloc/free     msvcrt malloc/free
+//   rt_plat_write          标准输出（GetStdHandle + WriteFile，不经 FILE*）
+//   rt_plat_exit           ExitProcess
+//   rt_plat_sleep          Sleep
+//   rt_plat_getpid         GetCurrentProcessId
+//   rt_plat_args           解析 GetCommandLineA 得到 {argc, argv}
+//   rt_memcpy/rt_memset/rt_memcmp/rt_strlen  msvcrt 同名导出
+// 这些符号由自研链接器按 DLL 导入解析（msvcrt.dll / kernel32.dll）。
+// ============================================================================
+
+extern function malloc(n: int): int
+extern function free(p: int): void
+extern function memcpy(dst: int, src: int, n: int): int
+extern function memset(dst: int, v: int, n: int): int
+extern function memcmp(a: int, b: int, n: int): int
+extern function strlen(s: int): int
+extern function GetStdHandle(kind: int): int
+extern function WriteFile(h: int, buf: int, n: int, written: int, ov: int): int
+extern function GetCommandLineA(): int
+extern function GetCurrentProcessId(): int
+extern function ExitProcess(code: int): void
+extern function Sleep(ms: int): void
+
+function rt_plat_alloc(n: int): int {
+    return malloc(n)
+}
+
+function rt_plat_free(p: int): void {
+    free(p)
+}
+
+function rt_plat_write(fd: int, buf: int, n: int): void {
+    var h = GetStdHandle(fd)
+    var done = rt_alloc(8)
+    WriteFile(h, buf, n, done, 0)
+}
+
+function rt_plat_exit(code: int): void {
+    ExitProcess(code)
+}
+
+function rt_plat_sleep(ms: int): void {
+    Sleep(ms)
+}
+
+function rt_plat_getpid(): int {
+    return GetCurrentProcessId()
+}
+
+/* 内存原语：直接转发 msvcrt，保持编译器自身的拷贝性能 */
+function rt_memcpy(dst: int, src: int, n: int): int {
+    return memcpy(dst, src, n)
+}
+
+function rt_memset(dst: int, v: int, n: int): int {
+    return memset(dst, v, n)
+}
+
+function rt_memcmp(a: int, b: int, n: int): int {
+    return memcmp(a, b, n)
+}
+
+function rt_strlen(s: int): int {
+    return strlen(s)
+}
+
+/* 入口桩调用：解析命令行并返回 {argc, argv} 指针 */
+function rt_args(): int {
+    var buf = rt_alloc(4096)
+    var argv = rt_alloc(512)
+    var cmd = GetCommandLineA()
+    var i = 0
+    var k = 0
+    while k < 4095 {
+        var c = Memory.load8(cmd, i)
+        if c == 0 {
+            break
+        }
+        Memory.store8(buf, k, c)
+        i += 1
+        k += 1
+    }
+    Memory.store8(buf, k, 0)
+    var n = 0
+    i = 0
+    while n < 62 {
+        while 1 == 1 {
+            var cc = Memory.load8(buf, i)
+            if cc == 32 || cc == 9 {
+                i += 1
+            } else {
+                break
+            }
+        }
+        if Memory.load8(buf, i) == 0 {
+            break
+        }
+        var start = i
+        if Memory.load8(buf, i) == 34 {
+            i += 1
+            start = i
+            while 1 == 1 {
+                var cq = Memory.load8(buf, i)
+                if cq == 0 || cq == 34 {
+                    break
+                }
+                i += 1
+            }
+        } else {
+            while 1 == 1 {
+                var cs = Memory.load8(buf, i)
+                if cs == 0 || cs == 32 || cs == 9 {
+                    break
+                }
+                i += 1
+            }
+        }
+        Memory.store(argv, n * 8, buf + start)
+        n += 1
+        if Memory.load8(buf, i) != 0 {
+            Memory.store8(buf, i, 0)
+            i += 1
+        }
+    }
+    Memory.store(argv, n * 8, 0)
+    g_argc = n
+    g_argv = argv
+    var pair = rt_alloc(16)
+    Memory.store(pair, 0, n)
+    Memory.store(pair, 8, argv)
+    return pair
+}
