@@ -16,6 +16,45 @@
 //   栈实参区         96 字节（影子空间 + 最多 8 个栈上实参）
 // ============================================================================
 
+/* 二分拼接：把多行合并成一个字符串，复制量 O(n log n) 而不是 O(n^2) */
+function joinLines(lines: Array<string>): string {
+    var cur = lines
+    while cur.length > 1 {
+        var nxt: Array<string> = []
+        var i = 0
+        while i + 1 < cur.length {
+            nxt.add(cur[i] + cur[i + 1])
+            i += 2
+        }
+        if i < cur.length {
+            nxt.add(cur[i])
+        }
+        cur = nxt
+    }
+    if cur.length == 0 {
+        return ""
+    }
+    return cur[0]
+}
+
+/* 分块写文本文件（每块 256 行先二分拼接再追加） */
+function writeLinesBatched(path: string, lines: Array<string>): void {
+    File.remove(path)
+    var batch: Array<string> = []
+    var i = 0
+    while i < lines.length {
+        batch.add(lines[i] + "\n")
+        if batch.length >= 256 {
+            File.appendText(path, joinLines(batch))
+            batch = []
+        }
+        i += 1
+    }
+    if batch.length > 0 {
+        File.appendText(path, joinLines(batch))
+    }
+}
+
 class Cg {
     var sema: Sema
     var be: AsmBackend
@@ -47,6 +86,13 @@ class Cg {
     var cur_rt: bool = false
     /* 生成单元：见 inUnit（"*" 单单元；"" 用户；其它为包名） */
     var unitPkg: string = "*"
+    /* --leak-check：main 返回前打印内存统计 */
+    var leakCheck: bool = false
+    /* 窥孔优化：禁止递归处理 + 删除行数统计 */
+    var ph_off: bool = false
+    var ph_removed: int = 0
+    /* 当前源文件（.file 指令去重） */
+    var cur_src: string = ""
 
     init(s: Sema, emit_main: bool, be: AsmBackend, pf: Platform, out: Array<string>) {
         this.sema = s
@@ -119,7 +165,7 @@ class Cg {
     allocTemp(): int {
         var off = this.temp_base - 8 * this.ntemp
         this.ntemp += 1
-        if this.ntemp > 126 {
+        if this.ntemp > 254 {
             this.errors += 1
             return this.temp_base
         }
@@ -276,10 +322,10 @@ class Cg {
             locals = fnNode.extra
         }
         this.temp_base = -(8 * locals + 8)
-        this.box0 = -(8 * locals + 8 * 128 + 16)
+        this.box0 = -(8 * locals + 8 * 256 + 16)
         this.box1 = this.box0 - 16
         this.zero = this.box1 - 8
-        this.frame = 8 * locals + 8 * 128 + 48 + 8 + 96
+        this.frame = 8 * locals + 8 * 256 + 48 + 8 + 96
         this.frame = (this.frame + 15) / 16 * 16
         this.end_label = ".Lret" + (string)this.fn_id
         this.cur_ret = sym.ret
@@ -293,6 +339,13 @@ class Cg {
         }
 
         this.emit("")
+        /* 调试信息：函数所属源文件（汇编器收集为文件表） */
+        if fnNode != nil && fnNode.src != nil && fnNode.src.length > 0 {
+            if fnNode.src != this.cur_src {
+                this.cur_src = fnNode.src
+                this.emit(".file \"" + fnNode.src + "\"")
+            }
+        }
         this.emit("  .globl " + symName)
         this.emit(symName + ":")
         this.be.prologue(this.frame)
@@ -316,6 +369,12 @@ class Cg {
             }
         }
 
+        /* 全局变量初始化器：main 开头统一执行（此前只做了 .data 零初始化，
+         * 导致 var g: Array<int> = [] 这类全局容器在运行期仍是 0 → 崩溃） */
+        if this.emit_main && sym != nil && sym.name == "main" {
+            this.genGlobalsInit()
+        }
+
         if fnNode != nil && fnNode.a != nil {
             this.genBlock(fnNode.a)
         }
@@ -336,6 +395,12 @@ class Cg {
         }
 
         this.be.lbl(this.end_label)
+        /* --leak-check：main 出口打印目标程序的内存分配统计 */
+        if this.leakCheck && this.emit_main && sym != nil && sym.name == "main" {
+            this.be.placeArgs([], [])
+            this.be.call(this.rt("yi_mem_report"))
+            this.be.endArgs()
+        }
         /* 仅 void 函数在出口清零返回值，避免覆盖已写入的返回值 */
         if sym.ret == nil || sym.ret.kind == "void" {
             this.be.retVal(this.zero, false)
@@ -357,6 +422,10 @@ class Cg {
         }
         var mark = this.ntemp
         var k = n.kind
+        /* 调试信息：#loc 行号标记（汇编器收集为行号表） */
+        if n.line > 0 {
+            this.emit("#loc " + (string)n.line)
+        }
         if k == "var" {
             this.genVar(n)
         } else if k == "block" {
@@ -582,7 +651,7 @@ class Cg {
         var z = this.allocTemp()
         this.be.immW(z, 0)
         this.be.brCmpW("==", f, z, panicL)
-        /* 弹出当前 handler：g_exc_top = frame.prev */
+        /* 弹出当前 handler：g_exc_top = frame.prev（帧的 +0） */
         var prev = this.allocTemp()
         this.be.loadFld(f, 0, prev)
         this.be.storeFld(gtop, 0, prev)
@@ -605,25 +674,28 @@ class Cg {
     /* try/catch/finally：handler 帧 [prev, rbp, 目标地址] 挂在 g_exc_top 链上，
      * throw 时恢复 rbp 并跳回 catch 标签（同线程栈内展开，不需要 DWARF） */
     genTry(n: Node): void {
-        var frame = this.allocTemp()
         var endL = this.newLabel()
         var catchL = this.newLabel()
+        /* handler 帧：连续三个栈槽 [+0]=目标地址 [+8]=保存的 rbp [+16]=上一个 handler */
+        var fT = this.allocTemp()
+        var fB = this.allocTemp()
+        var fP = this.allocTemp()
         var gtop = this.allocTemp()
         this.be.addrSym(gtop, this.excTopSym())
         var prev = this.allocTemp()
         this.be.loadFld(gtop, 0, prev)
-        this.be.storeFld(frame, 0, prev)
+        this.be.copyW(prev, fP)
         var rbpv = this.allocTemp()
         this.be.addrOf(rbpv, 0)
-        this.be.storeFld(frame, 8, rbpv)
+        this.be.copyW(rbpv, fB)
         var tgt = this.allocTemp()
         this.be.addrSym(tgt, catchL)
-        this.be.storeFld(frame, 16, tgt)
-        /* 链入：g_exc_top = &frame */
-        this.be.storeFld(gtop, 0, frame)
-        var mark = this.ntemp
+        this.be.copyW(tgt, fT)
+        /* 链入：g_exc_top = &fP（最小地址） */
+        var fa = this.allocTemp()
+        this.be.addrOf(fa, fP)
+        this.be.storeFld(gtop, 0, fa)
         this.genBlock(n.a)
-        this.ntemp = mark
         /* 正常出口：弹出 handler */
         this.be.storeFld(gtop, 0, prev)
         this.be.jmp(endL)
@@ -633,7 +705,6 @@ class Cg {
         var gval = this.allocTemp()
         this.be.addrSym(gval, this.excValSym())
         this.be.loadFld(gval, 0, thrown)
-        var ci = 0
         for ce in n.kids {
             var nextL = this.newLabel()
             /* 声明了类型的 catch：按运行期类型判定，不匹配则试下一个 */
@@ -656,13 +727,11 @@ class Cg {
                 var conv = this.convert(cv, fromT, want)
                 this.be.copyW(conv, this.localOff(ce.sym.slot))
             }
-            this.ntemp = mark
             if ce.a != nil {
                 this.genBlock(ce.a)
             }
             this.be.jmp(endL)
             this.be.lbl(nextL)
-            ci += 1
         }
         /* 没有匹配的 catch：有外层 handler 就继续展开，否则 panic */
         var gtop2 = this.allocTemp()
@@ -681,8 +750,33 @@ class Cg {
         this.be.unwindJump(f2)
         this.be.lbl(endL)
         if n.b != nil {
-            this.ntemp = mark
             this.genBlock(n.b)
+        }
+    }
+
+    /* 在 main 开头执行所有全局变量的初始化表达式（按声明顺序）。 */
+    genGlobalsInit(): void {
+        for gd in this.sema.prog.kids {
+            if gd.kind != "global" || gd.a == nil {
+                continue
+            }
+            /* runtime 的全局由入口桩/rt_init 维护（如 g_argc/g_argv），不能在这里重置 */
+            if gd.pkg == "runtime" {
+                continue
+            }
+            var gs = this.sema.globals[gd.name]
+            if gs == nil || gs.kind != "global" {
+                continue
+            }
+            var asg = new Node("assign", gd.line, gd.col)
+            asg.op = "="
+            var idn = new Node("ident", gd.line, gd.col)
+            idn.name = gd.name
+            idn.sym = gs
+            idn.ty = gs.ty
+            asg.a = idn
+            asg.b = gd.a
+            this.genAssign(asg)
         }
     }
 
@@ -966,7 +1060,19 @@ class Cg {
         if compound {
             var old = this.genExpr(target)
             var op = n.op.substring(0, 1)
-            v = this.genArith(op, old, target.ty, v, n.b.ty)
+            /* 字符串 += 走拼接，不能按整数加法编码 */
+            if op == "+" && target.ty != nil && target.ty.kind == "string" {
+                var la2 = this.convert(old, target.ty, this.sema.t_string)
+                var lb2 = this.convert(v, n.b.ty, this.sema.t_string)
+                var cd2 = this.allocTemp()
+                this.be.placeArgs([la2, lb2], [false, false])
+                this.be.call(this.rt("yi_string_concat"))
+                this.be.endArgs()
+                this.be.takeRet(cd2, false)
+                v = cd2
+            } else {
+                v = this.genArith(op, old, target.ty, v, n.b.ty)
+            }
         }
         var tt = target.ty
         if !compound {
@@ -1379,7 +1485,12 @@ class Cg {
     genIndex(n: Node): int {
         var ct = n.a.ty
         var coll = this.genExpr(n.a)
-        var idx = this.unboxed(this.genExpr(n.b), n.b.ty)
+        var idxRaw = this.genExpr(n.b)
+        var idx = idxRaw
+        var idxBoxed = n.b.ty != nil && n.b.ty.isBoxed()
+        if !idxBoxed {
+            idx = this.unboxed(idxRaw, n.b.ty)
+        }
         if ct != nil && ct.kind == "gen" && ct.elem != nil {
             coll = this.convert(coll, ct, ct.elem)
             ct = ct.elem
@@ -1389,8 +1500,13 @@ class Cg {
         var useClass = ct != nil && ct.cls != nil && ct.kind != "string"
         if ct != nil && ct.kind == "map" {
             var boxA = this.allocTemp()
-            this.boxInto(idx, n.b.ty, this.box0)
-            this.be.addrOf(boxA, this.box0)
+            if idxBoxed {
+                /* 键本身就是 16 字节装箱指针（如 map[array[i]]）：直接传地址 */
+                boxA = idxRaw
+            } else {
+                this.boxInto(idx, n.b.ty, this.box0)
+                this.be.addrOf(boxA, this.box0)
+            }
             if useClass {
                 return this.callMethodDirect(coll, ct.cls.name, "get", [boxA])
             }
@@ -1632,7 +1748,7 @@ class Cg {
         this.be.immW(sz, 8 + 8 * ncap)
         var env = this.allocTemp()
         this.be.placeArgs([sz], [false])
-        this.be.call(this.rt("rt_alloc"))
+        this.be.call(this.rt("yi_alloc"))
         this.be.endArgs()
         this.be.takeRet(env, false)
         var code = this.allocTemp()
@@ -2174,7 +2290,9 @@ class Cg {
             this.be.takeRet(edst, sym.ret != nil && sym.ret.kind == "float")
             return edst
         }
-        if callee.kind != "member" && (sym.kind == "var" || sym.kind == "capture") {
+        if callee.kind != "member" && (sym.kind == "var" || sym.kind == "capture" ||
+                                       sym.kind == "param" || sym.kind == "local") &&
+           sym.ty != nil && sym.ty.kind == "fn" {
             /* 调用闭包值：env[0] 是代码地址，env 本身作为第 0 个实参传入 */
             var env = this.genExpr(callee)
             var cptr = this.allocTemp()
@@ -2799,6 +2917,96 @@ class Cg {
         } else if this.emit_main {
             this.genEntry()
         }
+        /* 汇编级窥孔：删除紧邻的冗余存取/重复加载/跳到下一条 */
+        this.peephole()
+    }
+
+    /* 拆 "movq X, Y" 的操作数：返回 [X, Y]，不是 movq 返回 nil */
+    phOperands(ln: string): Array<string> {
+        if !ln.startsWith("movq ") {
+            return nil
+        }
+        var idx = ln.indexOf(", ")
+        if idx < 0 {
+            return nil
+        }
+        var a = ln.substring(5, idx - 5)
+        var b = ln.substring(idx + 2, ln.length - idx - 2)
+        var r: Array<string> = []
+        r.add(a)
+        r.add(b)
+        return r
+    }
+
+    /* 窥孔优化：只删除相邻两行且前一行不是标签的情形（跳转目标必为标签，故安全） */
+    peephole(): void {
+        if this.ph_off {
+            return
+        }
+        var src = this.out
+        var keep: Array<bool> = []
+        var i = 0
+        while i < src.length {
+            keep.add(true)
+            i += 1
+        }
+        var removed = 0
+        var k = 1
+        while k < src.length {
+            var pa = ""
+            if keep[k - 1] {
+                pa = src[k - 1].trim()
+            }
+            var pb = src[k].trim()
+            var drop = false
+            if pa.length > 0 && pb.length > 0 && pa.charCodeAt(pa.length - 1) != 58 {
+                /* jmp L 后紧跟 L: → 删除 jmp */
+                if pb.startsWith("jmp ") && k + 1 < src.length {
+                    if src[k + 1].trim() == pb.substring(4, pb.length - 4) + ":" {
+                        drop = true
+                    }
+                }
+                if !drop {
+                    var oa = this.phOperands(pa)
+                    var ob = this.phOperands(pb)
+                    if oa != nil && ob != nil {
+                        var aReg = oa[0].startsWith("%")
+                        var bReg = ob[0].startsWith("%")
+                        var aReg2 = oa[1].startsWith("%")
+                        var bReg2 = ob[1].startsWith("%")
+                        /* movq %r, MEM 后 movq MEM, %r：第二次加载冗余 */
+                        if aReg && !aReg2 && !bReg && bReg2 && oa[0] == ob[1] && oa[1] == ob[0] {
+                            drop = true
+                        }
+                        /* movq MEM, %r 后 movq %r, MEM：回写相同值冗余 */
+                        if !drop && !aReg && aReg2 && bReg && !bReg2 && oa[1] == ob[0] && oa[0] == ob[1] {
+                            drop = true
+                        }
+                        /* 连续两条完全相同的加载 */
+                        if !drop && pa == pb && !bReg && bReg2 {
+                            drop = true
+                        }
+                    }
+                }
+            }
+            if drop {
+                keep[k] = false
+                removed += 1
+            }
+            k += 1
+        }
+        if removed > 0 {
+            var out2: Array<string> = []
+            var j = 0
+            while j < src.length {
+                if keep[j] {
+                    out2.add(src[j])
+                }
+                j += 1
+            }
+            this.out = out2
+        }
+        this.ph_removed = removed
     }
 
     /* 当前编译单元是否包含该包：
@@ -2816,21 +3024,9 @@ class Cg {
     }
 
     writeTo(path: string): void {
-        File.remove(path)
-        var chunk = ""
-        var count = 0
-        for line in this.out {
-            chunk = chunk + line + "\n"
-            count += 1
-            if count >= 512 {
-                File.appendText(path, chunk)
-                chunk = ""
-                count = 0
-            }
-        }
-        if chunk.length > 0 {
-            File.appendText(path, chunk)
-        }
+        /* 批量落盘：字符串二分拼接 + 分块写，避免逐行累加造成的 O(n^2) 分配
+         * （自举规模 29 万行时曾把峰值内存顶到数 GB）。 */
+        writeLinesBatched(path, this.out)
     }
 }
 

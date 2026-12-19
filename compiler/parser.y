@@ -64,6 +64,8 @@ class Node {
     var count: int = 0
     /* 成员是否带 override 修饰符 */
     var ovr: bool = false
+    /* 声明所在的源文件（调试信息用） */
+    var src: string = ""
 
     init(kind: string, line: int, col: int) {
         this.kind = kind
@@ -236,6 +238,26 @@ class Parser {
 
     parseType(): TypeRef {
         var text = ""
+        /* 函数类型 function(A, B): R */
+        if this.isWord("function") {
+            this.i += 1
+            var ftr = new TypeRef("function")
+            if this.acceptOp("(") {
+                while !this.atEnd() && !this.isOp(")") {
+                    ftr.args.add(this.parseType())
+                    if !this.acceptOp(",") {
+                        break
+                    }
+                }
+                this.acceptOp(")")
+            }
+            if this.acceptOp(":") {
+                ftr.args.add(this.parseType())
+            } else {
+                ftr.args.add(new TypeRef("void"))
+            }
+            return ftr
+        }
         /* 引用/指针类型 &T 等价于 Ptr<T> */
         if this.isOp("&") {
             this.i += 1
@@ -288,6 +310,7 @@ class Parser {
             }
             var d = this.parseTopDecl()
             if d != nil {
+                d.src = this.path
                 prog.kids.add(d)
             } else {
                 this.skipToLineEnd()

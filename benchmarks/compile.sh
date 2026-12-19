@@ -14,7 +14,8 @@
 set -u
 cd "$(dirname "$0")" || exit 1
 ROOT=$(cd .. && pwd)
-YI="$ROOT/build/yi.exe"
+YI="$ROOT/build/y.exe"
+[ -x "$YI" ] || YI="$ROOT/build/yi.exe"
 OUT=out/compile
 REPS=${REPS:-3}
 

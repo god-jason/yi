@@ -290,3 +290,92 @@ function arr_rotateInts(xs: Array<int>, k: int): Array<int> {
     return out
 }
 
+/* 高阶函数：map / filter / reduce（int 与 string 两个常用实例） */
+function arr_mapInt(xs: Array<int>, f: function(int): int): Array<int> {
+    var out: Array<int> = []
+    var i = 0
+    while i < xs.length {
+        out.add(f(xs[i]))
+        i += 1
+    }
+    return out
+}
+
+function arr_filterInt(xs: Array<int>, f: function(int): bool): Array<int> {
+    var out: Array<int> = []
+    var i = 0
+    while i < xs.length {
+        if f(xs[i]) {
+            out.add(xs[i])
+        }
+        i += 1
+    }
+    return out
+}
+
+function arr_reduceInt(xs: Array<int>, init: int, f: function(int, int): int): int {
+    var acc = init
+    var i = 0
+    while i < xs.length {
+        acc = f(acc, xs[i])
+        i += 1
+    }
+    return acc
+}
+
+function arr_eachInt(xs: Array<int>, f: function(int): void): void {
+    var i = 0
+    while i < xs.length {
+        f(xs[i])
+        i += 1
+    }
+}
+
+function arr_mapStr(xs: Array<string>, f: function(string): string): Array<string> {
+    var out: Array<string> = []
+    var i = 0
+    while i < xs.length {
+        out.add(f(xs[i]))
+        i += 1
+    }
+    return out
+}
+
+function arr_filterStr(xs: Array<string>, f: function(string): bool): Array<string> {
+    var out: Array<string> = []
+    var i = 0
+    while i < xs.length {
+        if f(xs[i]) {
+            out.add(xs[i])
+        }
+        i += 1
+    }
+    return out
+}
+
+function arr_reduceStr(xs: Array<string>, init: string, f: function(string, string): string): string {
+    var acc = init
+    var i = 0
+    while i < xs.length {
+        acc = f(acc, xs[i])
+        i += 1
+    }
+    return acc
+}
+
+/* 原地排序（比较函数返回 true 表示 a 应排在 b 前），插入排序，稳定 */
+function arr_sortIntsBy(xs: Array<int>, less: function(int, int): bool): void {
+    var i = 1
+    while i < xs.length {
+        var v = xs[i]
+        var j = i - 1
+        while j >= 0 && less(v, xs[j]) {
+            xs[j + 1] = xs[j]
+            j -= 1
+        }
+        xs[j + 1] = v
+        i += 1
+    }
+}
+
+

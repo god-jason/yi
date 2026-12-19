@@ -2,8 +2,7 @@
 *.d
 
 # YI 构建产物
-build/
-bootstrap/build/
+build
 benchmarks/out/
 .xmake/
 *.s
@@ -61,8 +60,6 @@ dkms.conf
 
 # debug information files
 *.dwo
-/bootstrap/build
-.xmake
 /.screenshots
-/build
-/benchmarks/out
+/.tmp
+/logs

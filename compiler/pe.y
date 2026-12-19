@@ -230,7 +230,15 @@ class PeLinker {
                name == "DeleteCriticalSection" || name == "CreateSemaphoreA" ||
                name == "ReleaseSemaphore" || name == "CreateEventA" ||
                name == "SetEvent" || name == "ResetEvent" ||
-               name == "TryEnterCriticalSection"
+               name == "TryEnterCriticalSection" ||
+               /* 调试器（debugger/yidbg.y）所需的调试与进程 API */
+               name == "CreateProcessA" || name == "WaitForDebugEvent" ||
+               name == "ContinueDebugEvent" || name == "GetThreadContext" ||
+               name == "SetThreadContext" || name == "ReadProcessMemory" ||
+               name == "WriteProcessMemory" || name == "OpenThread" ||
+               name == "TerminateProcess" || name == "GetExitCodeProcess" ||
+               name == "DebugActiveProcessStop" || name == "ReadFile" ||
+               name == "SuspendThread" || name == "ResumeThread"
     }
 
     /* winsock2（modules/net）：需要 ws2_32.dll */
@@ -408,6 +416,22 @@ class PeLinker {
             }
         }
         this.padTo(this.idata, 4)
+    }
+
+    /* 第 idx 个输入目标文件的 .text 起始 RVA（调试信息用；无 .text 返回 -1） */
+    textRvaAt(idx: int): int {
+        if idx < 0 || idx >= this.images.length {
+            return -1
+        }
+        var img = this.images[idx]
+        var s = 0
+        while s < img.secs.length {
+            if img.secs[s].name.startsWith(".text") && !this.isSkipped(img, s) {
+                return this.secRva(idx, s + 1)
+            }
+            s += 1
+        }
+        return -1
     }
 
     placeOf(img: int, sec: int): PePlace {
@@ -828,8 +852,10 @@ class PeLinker {
         out.writeUint32(0)
         out.writeUint16(3)
         out.writeUint16(0x0100)
-        out.writeUint64(0x4000000)
+        /* 每线程栈：1MiB 保留 / 64KiB 提交。栈帧都带逐页探测（等价 __chkstk），
+         * 不需要 64MiB 的大保留量；大保留量在多线程时会造成巨大的虚拟内存压力。 */
         out.writeUint64(0x100000)
+        out.writeUint64(0x10000)
         out.writeUint64(0x100000)
         out.writeUint64(0x1000)
         out.writeUint32(0)

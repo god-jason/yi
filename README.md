@@ -5,7 +5,7 @@
 | 目录 | 内容 | 产物 |
 | --- | --- | --- |
 | `bootstrap/` | 初代编译器（C 实现，stage-0） | `bootstrap/bs-yi.exe`（自带 C 运行时 `libyirt.a`） |
-| `compiler/` | **正式编译器（YI 语言实现，自带 x86-64 后端）** | `build/yi.exe`，可自举 |
+| `compiler/` | **正式编译器（YI 语言实现，自带 x86-64 后端）** | `build/y.exe`，可自举 |
 | `runtime/` | **内置类型运行时（YI 实现，位于仓库根目录）**：Array/Map/List/Set/Buffer/Bytes/Event/Error 等 | 随用户程序一起编译，不单独链接 |
 | `modules/` | YI 标准库（YI 实现，Windows 优先） | `.yo` 目标文件 |
 | `examples/` | 示例与测试程序（YI 实现） | 可执行文件 |
@@ -38,16 +38,16 @@ xmake -P bootstrap
     -o build/yi0.exe
 
 # stage-2：正式编译器编译自身（自举验证）
-./build/yi0.exe <同样的源文件列表> -o build/yi.exe
+./build/y0.exe <同样的源文件列表> -o build/y.exe
 
 # stage-3：自举产物再次编译自身，产物与 stage-2 字节一致（不动点）
-./build/yi.exe <同样的源文件列表> -o build/yi-self.exe
+./build/y.exe <同样的源文件列表> -o build/y-self.exe
 ./build/yi-self.exe <同样的源文件列表> -o build/yi-self2.exe
-cmp build/yi.exe build/yi-self2.exe
+cmp build/y.exe build/y-self2.exe
 ```
 
-也可以直接依赖 `yi.mod`（见第三节的 `yi.mod` 小节）：在仓库根目录执行 `./build/yi.exe`
-（不带参数即用 `yi.mod` 的 entry + sources），或在 `compiler/` 下执行 `../build/yi.exe`。
+工程说明改为分目录的 `y.mod`：`compiler/y.mod`（输出 `build/y.exe`）与
+`debugger/y.mod`（输出 `build/ydb.exe`）。在对应目录执行 `../build/y.exe` 即可按 mod 构建；
 
 实测：stage-2 与 stage-3 产物字节一致，自举已收敛；全过程只调用 `yi` 自己。
 （`yi` 编译任何程序时都会自动并入根目录 `runtime/` 下的运行时源码，见第二节。）
@@ -101,7 +101,7 @@ x86-64 的 Windows 与 Linux 目标**不再调用 `gcc`**：汇编与链接都�
 | [runtime/plat_none.y](runtime/plat_none.y) | 平台层（无操作系统）：静态区间 bump 堆、内存输出缓冲、停机循环、纯 YI 内存原语 |
 | [runtime/sys_none.y](runtime/sys_none.y) | 系统实现（无操作系统）：文件/目录/环境/时间返回不支持或 0，随机数与数学函数为纯 YI 实现 |
 | [compiler/target.y](compiler/target.y) | 目标矩阵与 ABI 描述（架构 × 系统），`--arch` / `--platform` 的名字规范化 |
-| [compiler/mod.y](compiler/mod.y) | `yi.mod`（YAML 子集）解析：工程名/版本/默认目标/入口/源文件/模块 |
+| [compiler/mod.y](compiler/mod.y) | `y.mod`（YAML 子集，兼容旧名 `yi.mod`）解析：工程名/版本/默认目标/入口/源文件/模块 |
 | [compiler/cache.y](compiler/cache.y) | 库编译缓存 `.yar`：源文件指纹、COFF 对象读写（runtime 与 modules 免重编译） |
 | [compiler/opt.y](compiler/opt.y) | AST 级优化器：常量折叠、代数化简、常量分支消除、字面量拼接（`--no-opt` 关闭） |
 | [compiler/diag.y](compiler/diag.y) | 诊断收集与打印（错误码、行列、摘要） |
@@ -170,28 +170,28 @@ interface Platform {              // 目标文件格式与工具链
 ## 三、用法
 
 ```bash
-./build/yi.exe examples/hello.y -o build/hello.exe      # 自带汇编 + 自带链接
-./build/yi.exe examples/hello.y --arch x64 --platform linux -o build/hello   # 静态 ELF64
-./build/yi.exe examples/hello.y --platform windows -o build/hello.exe        # PE32+
-./build/yi.exe examples/hello.y --arch x86 --platform windows --emit=obj -o build/hello.o
-./build/yi.exe examples/hello.y --arch arm64 --platform linux --emit=obj -o build/hello.o
-./build/yi.exe examples/hello.y --target=x64-linux -o build/hello            # 兼容写法
-./build/yi.exe --list-targets
-./build/yi.exe --info                                  # 打印 yi.mod 工程信息
-./build/yi.exe                                         # 用 yi.mod 的入口与源码构建
-./build/yi.exe --emit=tokens examples/hello.y
-./build/yi.exe --emit=ast    examples/collections.y
-./build/yi.exe --emit=asm    examples/hello.y -o build/hello   # 输出 .s
-./build/yi.exe --emit=obj    examples/hello.y -o build/hello   # 输出 COFF .o
-./build/yi.exe --emit=check  --platform linux examples/unixdemo.y
-./build/yi.exe --lib modules/log/log.y -o build/log.yo
-./build/yi.exe --test examples/platform.y -o build/platform_test.exe
-./build/yi.exe -v --keep examples/calc.y -o build/calc.exe
-./build/yi.exe --no-cache examples/calc.y -o build/calc.exe          # 关闭库缓存
-./build/yi.exe --no-opt  examples/calc.y -o build/calc.exe          # 关闭优化器
-./build/yi.exe -O2 examples/calc.y -o build/calc.exe                # -O0/-O1/-O2/-O3/-Os
-./build/yi.exe --noabi examples/hello.y -o build/hello.elf          # 裸机 ELF（无 CRT/系统调用）
-./build/yi.exe --cache-dir=build/mycache examples/calc.y -o build/calc.exe
+./build/y.exe examples/hello.y -o build/hello.exe      # 自带汇编 + 自带链接
+./build/y.exe examples/hello.y --arch x64 --platform linux -o build/hello   # 静态 ELF64
+./build/y.exe examples/hello.y --platform windows -o build/hello.exe        # PE32+
+./build/y.exe examples/hello.y --arch x86 --platform windows --emit=obj -o build/hello.o
+./build/y.exe examples/hello.y --arch arm64 --platform linux --emit=obj -o build/hello.o
+./build/y.exe examples/hello.y --target=x64-linux -o build/hello            # 兼容写法
+./build/y.exe --list-targets
+./build/y.exe --info                                   # 打印 y.mod 工程信息
+./build/y.exe                                         # 用 y.mod 的入口与源码构建
+./build/y.exe --emit=tokens examples/hello.y
+./build/y.exe --emit=ast    examples/collections.y
+./build/y.exe --emit=asm    examples/hello.y -o build/hello   # 输出 .s
+./build/y.exe --emit=obj    examples/hello.y -o build/hello   # 输出 COFF .o
+./build/y.exe --emit=check  --platform linux examples/unixdemo.y
+./build/y.exe --lib modules/log/log.y -o build/log.yo
+./build/y.exe --test examples/platform.y -o build/platform_test.exe
+./build/y.exe -v --keep examples/calc.y -o build/calc.exe
+./build/y.exe --no-cache examples/calc.y -o build/calc.exe          # 关闭库缓存
+./build/y.exe --no-opt  examples/calc.y -o build/calc.exe          # 关闭优化器
+./build/y.exe -O2 examples/calc.y -o build/calc.exe                # -O0/-O1/-O2/-O3/-Os
+./build/y.exe --noabi examples/hello.y -o build/hello.elf          # 裸机 ELF（无 CRT/系统调用）
+./build/y.exe --cache-dir=build/mycache examples/calc.y -o build/calc.exe
 
 # 示例全量测试（编译 + 运行 + 与期望输出比对）
 bash examples/run_all.sh            # 校验
@@ -275,9 +275,9 @@ bash examples/run_all.sh --update   # 重新生成 examples/expect/*.expect
 | 嵌套深度 ≤ 6（`-O3` 12，`-Os` 1） | 递归/互相调用的 `inline` 不会无限展开 |
 
 ```bash
-./build/yi.exe -v examples/hello.y -o build/hello.exe   # 打印各 pass 的命中次数
-./build/yi.exe -O0 examples/hello.y -o build/hello.exe  # 关闭优化（等价 --no-opt）
-./build/yi.exe -O1/-O2/-O3/-Os examples/hello.y -o build/hello.exe
+./build/y.exe -v examples/hello.y -o build/hello.exe   # 打印各 pass 的命中次数
+./build/y.exe -O0 examples/hello.y -o build/hello.exe  # 关闭优化（等价 --no-opt）
+./build/y.exe -O1/-O2/-O3/-Os examples/hello.y -o build/hello.exe
 ```
 
 `-v` 输出示例：`[优化] -O2：折叠 91 处，化简 0 处，常量分支 1 处，字面量拼接 0 处，常量传播 19 处，死代码 8 处，强度削弱 94 处，内联 0 处`。
@@ -353,8 +353,8 @@ sources:
 | 退出 | `os.exit` / 运行时错误 → 记录 `rt_none_exit_code()` 后进入停机循环 |
 
 ```bash
-./build/yi.exe --noabi examples/hello.y -o build/hello.elf      # 裸机 ELF64（入口 0x4000b0）
-./build/yi.exe --platform none --arch x86 --emit=obj examples/hello.y -o build/hello32.o
+./build/y.exe --noabi examples/hello.y -o build/hello.elf      # 裸机 ELF64（入口 0x4000b0）
+./build/y.exe --platform none --arch x86 --emit=obj examples/hello.y -o build/hello32.o
 readelf -h -l build/hello.elf   # 2 个 PT_LOAD、无 INTERP、Entry = 0x4000b0
 ```
 
@@ -488,7 +488,7 @@ Net.close(srv)
 
 ```bash
 # 综合测试（4 线程 × 20000 次加锁累加 + 信号量 + 事件 + TCP 回环）
-./build/yi.exe modules/thread/thread.y modules/sync/sync.y modules/net/net.y \
+./build/y.exe modules/thread/thread.y modules/sync/sync.y modules/net/net.y \
                examples/apps/51_thread_net.y -o build/t51.exe && ./build/t51.exe
 # counter 80000 / event 0 1 0 / echo echo:hello / done
 ```
@@ -623,21 +623,21 @@ Linux x64 产物是静态 ELF64（两个 PT_LOAD、无 `.interp`、无动态依�
 
 ```bash
 # Linux x64（静态 ELF，本机只做结构校验）
-./build/yi.exe examples/hello.y --target=x64-linux -o build/hello && readelf -h -l build/hello
+./build/y.exe examples/hello.y --target=x64-linux -o build/hello && readelf -h -l build/hello
 
 # 其它架构（只出目标文件，链接器尚未实现）
-./build/yi.exe examples/hello.y --target=x86-windows   --emit=obj -o build/hello32.o
-./build/yi.exe examples/hello.y --target=arm64-linux   --emit=obj -o build/hello64.o
-./build/yi.exe examples/hello.y --target=armv7-linux-gnueabihf --emit=obj -o build/helloarm.o
-./build/yi.exe examples/hello.y --target=riscv-linux   --emit=obj -o build/hellorv.o
+./build/y.exe examples/hello.y --target=x86-windows   --emit=obj -o build/hello32.o
+./build/y.exe examples/hello.y --target=arm64-linux   --emit=obj -o build/hello64.o
+./build/y.exe examples/hello.y --target=armv7-linux-gnueabihf --emit=obj -o build/helloarm.o
+./build/y.exe examples/hello.y --target=riscv-linux   --emit=obj -o build/hellorv.o
 ```
 
 ```bash
 # 正式编译器验证（无需初代编译器参与，除 stage-1 构建外）
-./build/yi.exe examples/hello.y -o build/hello.exe && ./build/hello.exe
-./build/yi.exe examples/calc.y -o build/calc.exe && ./build/calc.exe
-./build/yi.exe examples/collections.y -o build/coll.exe && ./build/coll.exe
-./build/yi.exe examples/stdlib_demo.y modules/log/log.y modules/testing/testing.y \
+./build/y.exe examples/hello.y -o build/hello.exe && ./build/hello.exe
+./build/y.exe examples/calc.y -o build/calc.exe && ./build/calc.exe
+./build/y.exe examples/collections.y -o build/coll.exe && ./build/coll.exe
+./build/y.exe examples/stdlib_demo.y modules/log/log.y modules/testing/testing.y \
     modules/core/string_ext.y modules/core/array_ext.y modules/math/math_ext.y \
     modules/fs/path.y modules/fs/file_ext.y modules/os/os_info.y modules/time/time_ext.y \
     -o build/stdlib_demo.exe && ./build/stdlib_demo.exe

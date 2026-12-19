@@ -56,8 +56,6 @@ class X64Backend implements AsmBackend {
         var rem = frame - pages * 4096
         if rem > 0 {
             this.e("  subq $" + (string)rem + ", %rsp")
-        } else if frame <= 0 {
-            this.e("  subq $0, %rsp")
         }
     }
 
@@ -515,11 +513,12 @@ class X64Backend implements AsmBackend {
         this.e("  call *%rax")
     }
 
-    /* 异常展开：%rax = handler 帧，[+8] 保存的 rbp，[+16] 目标地址 */
+    /* 异常展开：%rax = handler 帧 [0]=prev [8]=保存的 rbp [16]=目标地址 */
     unwindJump(frame: int): void {
         this.e("  movq " + (string)frame + "(%rbp), %rax")
         this.e("  movq 8(%rax), %rbp")
-        this.e("  jmp *16(%rax)")
+        this.e("  movq 16(%rax), %r11")
+        this.e("  jmp *%r11")
     }
 
     vcallSlot(slot: int): void {

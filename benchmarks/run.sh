@@ -11,7 +11,8 @@
 set -u
 cd "$(dirname "$0")" || exit 1
 ROOT=$(cd .. && pwd)
-YI="$ROOT/build/yi.exe"
+YI="$ROOT/build/y.exe"
+[ -x "$YI" ] || YI="$ROOT/build/yi.exe"
 OUT=out
 REPS=${REPS:-3}
 SCALE=${SCALE:-1}
@@ -77,7 +78,7 @@ build_lang() { # $1=lang $2=bench
         go) go build -o "$exe" "src/$b.go" >"$log" 2>&1 || return 1 ;;
         yi)
             # yi 需要相对仓库根目录的运行时路径（自动并入 runtime/）
-            ( cd "$ROOT" && ./build/yi.exe "benchmarks/src/$b.y" \
+            ( cd "$ROOT" && "$YI" "benchmarks/src/$b.y" \
                 -o "benchmarks/$OUT/${b}_yi.exe" ) >"$log" 2>&1 || return 1
             ;;
         *)  return 1 ;;

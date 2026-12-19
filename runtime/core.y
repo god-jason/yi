@@ -54,6 +54,12 @@ var g_rand_seeded: int = 0
 /* 异常处理链：当前 handler 帧地址 / 最近抛出的值（try/catch/finally 用） */
 var g_exc_top: int = 0
 var g_exc_val: int = 0
+/* 内存统计（--leak-check / --memstat 用）：分配次数、累计字节、平台块 */
+var g_mem_calls: int = 0
+var g_mem_bytes: int = 0
+var g_mem_chunks: int = 0
+var g_mem_chunk_bytes: int = 0
+var g_mem_big: int = 0
 
 /* ---------------------------------------------------------------- 内存分配 */
 
@@ -79,6 +85,7 @@ function rt_alloc(n: int): int {
         var blk = 1048576
         if sz > blk {
             blk = sz
+            g_mem_big += 1
         }
         p = rt_plat_alloc(blk)
         if p == 0 {
@@ -87,6 +94,8 @@ function rt_alloc(n: int): int {
         }
         g_bump = p
         g_bump_end = p + blk
+        g_mem_chunks += 1
+        g_mem_chunk_bytes += blk
         /* 记录堆区间，供装箱时判断"值是否为对象指针" */
         if g_heap_lo == 0 || p < g_heap_lo {
             g_heap_lo = p
@@ -96,7 +105,26 @@ function rt_alloc(n: int): int {
         }
     }
     g_bump = p + sz
+    g_mem_calls += 1
+    g_mem_bytes += sz
     return p
+}
+
+/* 内存使用报告：分配次数/字节 + 平台块占用（bump 分配器不回收，驻留即峰值）。
+ * 由 --leak-check（目标程序退出前）或 --memstat（编译器自身结束前）触发。 */
+function rt_mem_report(): void {
+    var calls = g_mem_calls
+    var bytes = g_mem_bytes
+    var chunks = g_mem_chunks
+    var chunkBytes = g_mem_chunk_bytes
+    var avg = 0
+    if calls > 0 {
+        avg = bytes / calls
+    }
+    print("yi: [mem] 分配 " + (string)calls + " 次，累计 " + (string)(bytes / 1024) +
+          " KB（平均 " + (string)avg + " 字节）")
+    print("yi: [mem] 平台块 " + (string)chunks + " 个，驻留 " + (string)(chunkBytes / 1048576) +
+          " MB，超 1MiB 大块 " + (string)g_mem_big + " 次")
 }
 
 /* 释放：bump 分配器不回收内存，保持为空操作（接口保留给上层代码） */

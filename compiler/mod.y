@@ -1,7 +1,7 @@
 // ============================================================================
-// YI 正式编译器 —— 工程模块说明（yi.mod）
+// YI 正式编译器 —— 工程模块说明（y.mod，兼容旧名 yi.mod）
 //
-// yi.mod 使用 YAML 子集描述一个工程/模块：
+// y.mod 使用 YAML 子集描述一个工程/模块（放在工程目录下，如 compiler/、debugger/）：
 //
 //   name: yi                    工程名
 //   version: 1.0.0              版本
@@ -117,9 +117,10 @@ class ModFile {
         return m
     }
 
-    /* 从当前目录向上查找 yi.mod（最多三级） */
+    /* 从当前目录向上查找 y.mod（新名）或 yi.mod（兼容旧名），最多三级 */
     static find(): ModFile {
-        var cands: Array<string> = ["yi.mod", "../yi.mod", "../../yi.mod"]
+        var cands: Array<string> = ["y.mod", "yi.mod", "../y.mod", "../yi.mod",
+                                    "../../y.mod", "../../yi.mod"]
         for c in cands {
             var m = ModFile.load(c)
             if m.present {
@@ -131,7 +132,7 @@ class ModFile {
 
     describe(): void {
         if !this.present {
-            print("yi.mod：当前目录（含上级两级）未找到工程说明")
+            print("y.mod：当前目录（含上级两级）未找到工程说明")
             return
         }
         print("工程说明：" + this.path)

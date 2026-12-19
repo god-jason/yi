@@ -211,6 +211,7 @@ class Sema {
     /* 闭包：外层作用域栈、当前匿名函数、匿名函数计数器 */
     var outer_scopes: Array<Array<Map<string, Sym>>>
     var cur_lambda: Node
+    var lam_stack: Array<Node>
     var lam_count: int = 0
 
     var t_void: T
@@ -243,6 +244,7 @@ class Sema {
         this.cur_wheres = new Map<string, KClass>()
         this.outer_scopes = []
         this.cur_lambda = nil
+        this.lam_stack = []
         this.lam_count = 0
 
         this.t_void = new T("void", "void")
@@ -516,6 +518,22 @@ class Sema {
             return this.t_nil
         }
         /* 裸指针类型 Ptr<T> / &T：以 64 位整数承载地址，解引用走 unsafe 语义 */
+        if n == "function" {
+            var ft = new T("fn", "Function")
+            var fi = 0
+            while fi < tr.args.length {
+                if fi == tr.args.length - 1 {
+                    ft.elem = this.resolveType(tr.args[fi])
+                } else {
+                    ft.args.add(this.resolveType(tr.args[fi]))
+                }
+                fi += 1
+            }
+            if ft.elem == nil {
+                ft.elem = this.t_void
+            }
+            return ft
+        }
         if n == "Ptr" {
             var pt = new T("ptr", "Ptr")
             if tr.args.length > 0 {
@@ -1282,6 +1300,8 @@ class Sema {
                 gs.pkg = d.pkg
                 gs.ty = this.resolveType(d.tref)
                 this.declareGlobalName(d.pkg, d.name, gs)
+                /* 挂到声明节点上，代码生成在 main 开头执行初始化表达式 */
+                d.sym = gs
             }
         }
     }
@@ -1659,6 +1679,61 @@ class Sema {
         return nil
     }
 
+    /* 外层作用域栈里哪一层定义了 name（找不到返回 -1） */
+    outerLevelOf(name: string): int {
+        var lv = this.outer_scopes.length - 1
+        while lv >= 0 {
+            var frames = this.outer_scopes[lv]
+            var i = frames.length - 1
+            while i >= 0 {
+                if frames[i].has(name) {
+                    return lv
+                }
+                i -= 1
+            }
+            lv -= 1
+        }
+        return -1
+    }
+
+    outerScopeSym(lv: int, name: string): Sym {
+        var frames = this.outer_scopes[lv]
+        var i = frames.length - 1
+        while i >= 0 {
+            if frames[i].has(name) {
+                return frames[i][name]
+            }
+            i -= 1
+        }
+        return nil
+    }
+
+    /* 跨层捕获：逐层把外层变量捕获进中间闭包，返回最内层闭包的 capture 符号 */
+    captureChain(name: string, from: Node): Sym {
+        var lv = this.outerLevelOf(name)
+        if lv < 0 {
+            return nil
+        }
+        var sym = this.outerScopeSym(lv, name)
+        if sym == nil {
+            return nil
+        }
+        var lvl = lv
+        while lvl < this.lam_stack.length {
+            var lm = this.lam_stack[lvl]
+            if lm == nil {
+                return nil
+            }
+            var idv = new Node("ident", from.line, from.col)
+            idv.name = name
+            idv.sym = sym
+            idv.ty = sym.ty
+            sym = this.captureVar(lm, sym, from, idv)
+            lvl += 1
+        }
+        return sym
+    }
+
     /* 把外层变量按值捕获进闭包：返回闭包体内的 capture 符号 */
     captureVar(lam: Node, src: Sym, from: Node, valExpr: Node): Sym {
         for c in lam.kids {
@@ -1720,7 +1795,10 @@ class Sema {
         var savedScopes = this.scopes
         var savedClass = this.cur_class
         var savedLam = this.cur_lambda
+        /* 闭包体有独立的局部槽编号，结束后必须恢复外层计数（否则外层栈帧算小） */
+        var savedLocals = this.local_count
         this.outer_scopes.add(savedScopes)
+        this.lam_stack.add(n)
         this.scopes = []
         this.cur_lambda = n
         this.cur_class = nil
@@ -1756,10 +1834,12 @@ class Sema {
         this.cur_ret = savedRet
         this.cur_fn = savedFn
         fn.extra = this.local_count
+        this.local_count = savedLocals
         this.popScope()
         this.popScope()
         this.scopes = savedScopes
         this.outer_scopes.remove(this.outer_scopes.length - 1)
+        this.lam_stack.remove(this.lam_stack.length - 1)
         this.cur_class = savedClass
         this.cur_lambda = savedLam
         return ft
@@ -1797,7 +1877,7 @@ class Sema {
                 if ts != nil {
                     var tv = new Node("this", n.line, n.col)
                     tv.ty = ts.ty
-                    var cs2 = this.captureVar(this.cur_lambda, ts, n, tv)
+                    var cs2 = this.captureChain("this", n)
                     n.sym = cs2
                     n.ty = ts.ty
                     return n.ty
@@ -1827,11 +1907,10 @@ class Sema {
                 var os = this.lookupOuter(n.name)
                 if os != nil && (os.kind == "var" || os.kind == "param" ||
                                  os.kind == "capture") {
-                    var idv = new Node("ident", n.line, n.col)
-                    idv.name = n.name
-                    idv.sym = os
-                    idv.ty = os.ty
-                    s = this.captureVar(this.cur_lambda, os, n, idv)
+                    var cs3 = this.captureChain(n.name, n)
+                    if cs3 != nil {
+                        s = cs3
+                    }
                 }
             }
             if s == nil {
@@ -2487,6 +2566,12 @@ class Sema {
                 return n.ty
             }
             var s = this.lookup(callee.name)
+            if s == nil && this.cur_lambda != nil {
+                var cs4 = this.captureChain(callee.name, callee)
+                if cs4 != nil {
+                    s = cs4
+                }
+            }
             if s == nil {
                 this.err(callee, "S0020", "未定义的函数 '" + callee.name + "'")
                 n.ty = this.t_err
@@ -2501,8 +2586,8 @@ class Sema {
             }
             callee.sym = s
             callee.ty = nil
-            /* 调用闭包/函数值：变量类型是 Function(...) */
-            if s.kind == "var" || s.kind == "capture" {
+            /* 调用闭包/函数值：变量/形参/捕获的类型是 Function(...) */
+            if s.kind == "var" || s.kind == "capture" || s.kind == "param" || s.kind == "local" {
                 if s.ty != nil && s.ty.kind == "fn" {
                     for av in n.params {
                         this.semaExpr(av)
@@ -2618,17 +2703,10 @@ class Sema {
             if bt.kind == "tparam" && this.cur_wheres.has(bt.name) {
                 var ik = this.cur_wheres[bt.name]
                 var im: Sym = nil
-                var dbgIk = 0
                 if ik != nil {
-                    dbgIk = 1
                     this.resolveClass(ik)
                     im = ik.findMethod(callee.name)
                 }
-                var dbgIm = 0
-                if im != nil {
-                    dbgIm = 1
-                }
-                print("[dbg] tp=" + bt.name + " ik=" + (string)dbgIk + " im=" + (string)dbgIm)
                 if im != nil {
                     for a5 in n.params {
                         this.semaExpr(a5)
@@ -3129,18 +3207,7 @@ class Sema {
             var wi = 0
             while wi < d.where_tps.length {
                 if this.class_map.has(d.where_ifs[wi]) {
-                    var ikc: KClass = this.class_map[d.where_ifs[wi]]
-                    var d1 = 0
-                    if ikc != nil {
-                        d1 = 1
-                    }
-                    this.cur_wheres[d.where_tps[wi]] = ikc
-                    var d2 = 0
-                    if this.cur_wheres.has(d.where_tps[wi]) {
-                        d2 = 1
-                    }
-                    print("[dbg] store tp=" + d.where_tps[wi] + " ik=" + (string)d1 +
-                          " has=" + (string)d2)
+                    this.cur_wheres[d.where_tps[wi]] = this.class_map[d.where_ifs[wi]]
                 } else {
                     this.err(d, "S0044", "未知约束接口 '" + d.where_ifs[wi] + "'")
                 }
@@ -3219,6 +3286,29 @@ class Sema {
 
     /* ------------------------------------------------------------ 主流程 */
 
+    /* 全局变量初始化表达式：类型检查与（无显式类型时的）类型推断。
+     * 之前这里完全没分析，导致 var g: Array<int> = [] 的初始化器被丢弃。 */
+    analyzeGlobals(): void {
+        this.pushScope()
+        for d in this.prog.kids {
+            if d.kind != "global" || d.a == nil {
+                continue
+            }
+            var it = this.semaExpr(d.a)
+            var gs = d.sym
+            if gs == nil {
+                gs = this.globals[d.name]
+            }
+            if gs != nil && it != nil {
+                if d.tref == nil || gs.ty == nil || gs.ty.kind == "void" {
+                    gs.ty = it
+                }
+            }
+            d.ty = it
+        }
+        this.popScope()
+    }
+
     analyze(): bool {
         this.declareTop()
         this.setupFuncOverloads()
@@ -3255,6 +3345,7 @@ class Sema {
                 this.checkMethod(kc, m)
             }
         }
+        this.analyzeGlobals()
         return this.errors == 0 && !this.bag.hasErrors()
     }
 }

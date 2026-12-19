@@ -362,7 +362,8 @@ class X86Backend implements AsmBackend {
     unwindJump(frame: int): void {
         this.e("  movl " + (string)frame + "(%ebp), %eax")
         this.e("  movl 8(%eax), %ebp")
-        this.e("  jmp *16(%eax)")
+        this.e("  movl 16(%eax), %ecx")
+        this.e("  jmp *%ecx")
     }
 
     /* 接收者在栈顶（placeArgs 最后压入 a0） */

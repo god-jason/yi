@@ -41,6 +41,8 @@ class Options {
     /* 优化等级：0=关闭 1=基础 2=默认 3=激进 4=体积优先（-Os/-Oz） */
     var optLevel: int = 2
     var cacheDir: string = "build/cache"
+    /* 内存检查：--leak-check 在目标程序退出前打印内存分配统计 */
+    var leakCheck: bool = false
 
     init() {
         this.inputs = []
@@ -71,13 +73,11 @@ function usage(): void {
     print("  --emit=check       仅做词法/语法/语义检查")
     print("  --lib              库方式编译（不要求 main，产出 .yo）")
     print("  --test             启用 <base>_test.y 与 test 块")
+    print("  --leak-check       目标程序退出前打印内存分配统计（泄漏检查）")
     print("  --keep             保留 .s/.o 中间文件")
     print("  -v, --verbose      显示过程")
     print("  --version          显示版本")
     print("  -h, --help         显示帮助")
-    print("")
-    print("平台后缀（Go 风格）：<base>_windows.y / <base>_linux.y / <base>_darwin.y /")
-    print("                    <base>_unix.y / <base>_test.y")
 }
 
 function parseArgs(o: Options, bag: DiagBag): void {
@@ -97,6 +97,8 @@ function parseArgs(o: Options, bag: DiagBag): void {
             o.testMode = true
         } else if a == "--keep" {
             o.keep = true
+        } else if a == "--leak-check" {
+            o.leakCheck = true
         } else if a == "-v" || a == "--verbose" {
             o.verbose = true
         } else if a == "-o" {
@@ -545,12 +547,13 @@ function resolveTarget(o: Options, mod: ModFile, table: TargetTable, bag: DiagBa
 /* 编译一个单元（用户单元 unit=""，库单元 unit="runtime"/"fs"…），产出 .o */
 function buildOneUnit(sema: Sema, pf: Platform, bag: DiagBag, target: Target,
                       selfHosted: bool, unit: string, emitMain: bool,
-                      outBase: string, tag: string, verbose: bool): string {
+                      outBase: string, tag: string, verbose: bool, leakCheck: bool): string {
     var out: Array<string> = []
     var be = new BackendTable().create(target.arch, target.os, out)
     var cg = new Cg(sema, emitMain, be, pf, out)
     cg.selfHosted = selfHosted
     cg.unitPkg = unit
+    cg.leakCheck = leakCheck
     cg.generate()
     if cg.errors > 0 {
         print("yi: 代码生成失败（" + tag + " 单元，" + (string)cg.errors + " 处）")
@@ -564,10 +567,154 @@ function buildOneUnit(sema: Sema, pf: Platform, bag: DiagBag, target: Target,
     }
     var objPath = outBase + "." + tag + ".o"
     File.writeBytes(objPath, asm.objBytes())
+    /* 调试信息旁文件：符号表 + 行号表（偏移相对本单元 .text） */
+    asm.writeDbg(objPath + ".dbg")
     if verbose {
         print("[单元] " + tag + "：" + (string)out.length + " 行汇编 → " + objPath)
     }
     return objPath
+}
+
+/* ------------------------------------------------------------ 调试信息合并 */
+
+function dbgFields(ln: string): Array<string> {
+    var out: Array<string> = []
+    var cur = ""
+    var i = 0
+    while i < ln.length {
+        if ln.charCodeAt(i) == 32 {
+            out.add(cur)
+            cur = ""
+        } else {
+            cur = cur + ln.substring(i, 1)
+        }
+        i += 1
+    }
+    out.add(cur)
+    return out
+}
+
+function dbgInt(s: string): int {
+    var v = 0
+    var i = 0
+    while i < s.length {
+        var c = s.charCodeAt(i)
+        if c < 48 || c > 57 {
+            return v
+        }
+        v = v * 10 + (c - 48)
+        i += 1
+    }
+    return v
+}
+
+function dbgHex(v: int): string {
+    var digits = "0123456789abcdef"
+    var n = v
+    if n <= 0 {
+        return "0x0"
+    }
+    var out = ""
+    while n > 0 {
+        out = digits.substring(n % 16, 1) + out
+        n = n / 16
+    }
+    return "0x" + out
+}
+
+/* 把各单元的 .dbg（相对偏移）叠加 .text 最终基址，合并成最终 .dbg 与 .map */
+function writeDbgFiles(exePath: string, objs: Array<string>, ld: PeLinker): void {
+    var imageBase = 0x140000000
+    if ld != nil {
+        imageBase = ld.imageBase
+    }
+    var fileTab: Array<string> = []
+    var fmap = new Map<string, int>()
+    var symLines: Array<string> = []
+    var lineLines: Array<string> = []
+    var mapLines: Array<string> = []
+    var i = 0
+    while i < objs.length {
+        var baseRva = 0
+        if ld != nil {
+            baseRva = ld.textRvaAt(i)
+        }
+        var dp = objs[i] + ".dbg"
+        if baseRva > 0 && File.exists(dp) {
+            var textLen = 0
+            var src = File.readAll(dp).split("\n")
+            var k = 0
+            while k < src.length {
+                var ln = src[k]
+                if ln.startsWith("TEXTLEN ") {
+                    textLen = dbgInt(ln.substring(8, ln.length - 8))
+                } else if ln.startsWith("FILE ") {
+                    var f = dbgFields(ln)
+                    if f.length >= 3 {
+                        fmap[(string)i + ":" + f[1]] = fileTab.length
+                        fileTab.add(f[2])
+                    }
+                } else if ln.startsWith("SYM ") {
+                    var s1 = dbgFields(ln)
+                    if s1.length >= 3 {
+                        symLines.add(s1[1] + " " + (string)(imageBase + baseRva + dbgInt(s1[2])))
+                    }
+                } else if ln.startsWith("LINE ") {
+                    var s2 = dbgFields(ln)
+                    if s2.length >= 4 {
+                        var key = (string)i + ":" + s2[2]
+                        var ni = 0
+                        if fmap.has(key) {
+                            ni = fmap[key]
+                        }
+                        lineLines.add((string)(imageBase + baseRva + dbgInt(s2[1])) + " " +
+                                      (string)ni + " " + s2[3])
+                    }
+                }
+                k += 1
+            }
+        }
+        i += 1
+    }
+
+    /* 分批写盘：行号表在大工程下可达几十万行，逐行字符串累加是 O(n^2) */
+    var dbgPath = replaceExt(exePath, ".dbg")
+    var dbgOut: Array<string> = []
+    dbgOut.add("# YI DEBUG 1")
+    dbgOut.add("IMAGEBASE " + dbgHex(imageBase))
+    var fi = 0
+    while fi < fileTab.length {
+        dbgOut.add("FILE " + (string)fi + " " + fileTab[fi])
+        fi += 1
+    }
+    for e in symLines {
+        var p = dbgFields(e)
+        if p.length >= 2 {
+            dbgOut.add("SYM " + dbgHex(dbgInt(p[1])) + " " + p[0])
+        }
+    }
+    for e2 in lineLines {
+        var q = dbgFields(e2)
+        if q.length >= 3 {
+            dbgOut.add("LINE " + dbgHex(dbgInt(q[0])) + " " + q[1] + " " + q[2])
+        }
+    }
+    writeLinesBatched(dbgPath, dbgOut)
+
+    var mapPath = replaceExt(exePath, ".map")
+    var mapOut: Array<string> = []
+    mapOut.add("# YI 链接映射（函数符号，按单元顺序）")
+    mapOut.add("IMAGEBASE " + dbgHex(imageBase))
+    for e3 in mapLines {
+        mapOut.add(e3)
+    }
+    for e4 in symLines {
+        var r = dbgFields(e4)
+        if r.length >= 2 {
+            mapOut.add(dbgHex(dbgInt(r[1])) + "  " + r[0])
+        }
+    }
+    writeLinesBatched(mapPath, mapOut)
 }
 
 /* 按包分单元编译并链接：runtime 与每个 modules/<包> 各自一个目标文件，
@@ -608,7 +755,7 @@ function buildUnits(sema: Sema, bag: DiagBag, o: Options, target: Target, selfHo
 
     /* 用户单元（永不缓存） */
     var userObj = buildOneUnit(sema, pf, bag, target, selfHosted, "", wantMain, tagBase, "user",
-                               o.verbose)
+                               o.verbose, o.leakCheck)
     if userObj.length == 0 {
         os.exit(1)
     }
@@ -643,7 +790,7 @@ function buildUnits(sema: Sema, bag: DiagBag, o: Options, target: Target, selfHo
         }
         if !hit {
             objPath = buildOneUnit(sema, pf, bag, target, selfHosted, unit, false, tagBase, unit,
-                                   o.verbose)
+                                   o.verbose, false)
             if objPath.length == 0 {
                 os.exit(1)
             }
@@ -664,8 +811,9 @@ function buildUnits(sema: Sema, bag: DiagBag, o: Options, target: Target, selfHo
         exePath = replaceExt(files[0], target.exeSuffix())
     }
     var okLink = false
+    var ld: PeLinker = nil
     if target.os == "windows" {
-        var ld = new PeLinker("")
+        ld = new PeLinker("")
         ld.objs = objs
         ld.verbose = o.verbose
         okLink = ld.link(exePath)
@@ -680,6 +828,8 @@ function buildUnits(sema: Sema, bag: DiagBag, o: Options, target: Target, selfHo
         print("yi: 链接失败")
         os.exit(1)
     }
+    /* 生成调试信息：<exe>.dbg（符号表 + 行号表）与 <exe>.map（链接映射） */
+    writeDbgFiles(exePath, objs, ld)
     if !o.keep {
         for p in locks {
             if File.exists(p) {
@@ -694,7 +844,6 @@ function main(): void {
     var bag = new DiagBag()
     var o = new Options()
     parseArgs(o, bag)
-
     if o.wantHelp {
         usage()
         return
@@ -931,6 +1080,7 @@ function main(): void {
     var be = new BackendTable().create(target.arch, target.os, out)
     var cg = new Cg(sema, wantMain, be, pf, out)
     cg.selfHosted = selfHosted
+    cg.leakCheck = o.leakCheck
     cg.generate()
     if cg.errors > 0 {
         print("yi: 代码生成失败（" + (string)cg.errors + " 处）")
@@ -962,6 +1112,7 @@ function main(): void {
             }
         }
         File.writeBytes(objPath, asm.objBytes())
+        asm.writeDbg(objPath + ".dbg")
         if o.verbose {
             print("[汇编] COFF 目标文件 " + objPath)
         }
@@ -984,8 +1135,9 @@ function main(): void {
             exePath = replaceExt(files[0], target.exeSuffix())
         }
         var okLink = false
+        var ld: PeLinker = nil
         if target.os == "windows" {
-            var ld = new PeLinker(objPath)
+            ld = new PeLinker(objPath)
             ld.verbose = o.verbose
             okLink = ld.link(exePath)
         } else {
@@ -998,9 +1150,15 @@ function main(): void {
             print("yi: 链接失败")
             os.exit(1)
         }
+        var oneProps: Array<string> = []
+        oneProps.add(objPath)
+        writeDbgFiles(exePath, oneProps, ld)
         if !o.keep {
             File.remove(asmPath)
             File.remove(objPath)
+            if File.exists(objPath + ".dbg") {
+                File.remove(objPath + ".dbg")
+            }
         }
         print("yi: 生成 " + exePath)
         return

@@ -15,9 +15,12 @@
 set -u
 cd "$(dirname "$0")/.." || exit 1
 
-YI=./build/yi.exe
+YI=./build/y.exe
 if [ ! -x "$YI" ]; then
-    echo "缺少 $YI：请先构建编译器（见 README 的自举步骤）"
+    YI=./build/yi.exe
+fi
+if [ ! -x "$YI" ]; then
+    echo "缺少 build/y.exe：请先构建编译器（bash build/boot.sh）"
     exit 1
 fi
 

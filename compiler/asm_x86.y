@@ -360,7 +360,9 @@ class X86Asm {
                 i += 1
                 continue
             }
-            if ln.charCodeAt(ln.length - 1) == 58 {
+            if ln.charCodeAt(0) == 35 {
+                /* # 注释 / #loc 行号标记：x86 路径忽略调试信息 */
+            } else if ln.charCodeAt(ln.length - 1) == 58 {
                 this.defineLabel(ln.substring(0, ln.length - 1))
             } else if ln.charCodeAt(0) == 46 {
                 this.directive(ln)
@@ -739,6 +741,14 @@ class X86Asm {
             return
         }
         if mn == "jmp" {
+            if ops[0].length > 0 && ops[0].charCodeAt(0) == 42 {
+                /* jmp *%eax：间接跳转 */
+                var jr = this.regNum(ops[0].substring(1, ops[0].length - 1))
+                this.b8(0xFF)
+                this.modrm(3, 4, jr)
+                this.flush()
+                return
+            }
             this.b8(0xE9)
             this.rel32(ops[0])
             this.flush()

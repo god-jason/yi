@@ -45,6 +45,11 @@ class X64Asm {
     var errors: int = 0
     var lineNo: int = 0
     var code: Buffer                    /* 当前指令的字节缓冲 */
+    /* 调试信息收集：文件表 / 符号表（相对 .text 偏移）/ 行号表 */
+    var dbgFiles: Array<string>
+    var dbgSyms: Array<string>          /* "名字|偏移" */
+    var dbgLocs: Array<string>          /* "偏移|文件下标|行号" */
+    var curFileIdx: int = 0
 
     init(file: string, lines: Array<string>, bag: DiagBag) {
         this.file = file
@@ -60,6 +65,10 @@ class X64Asm {
         this.globals = new Map<string, int>()
         this.fixups = []
         this.code = new Buffer()
+        this.dbgFiles = []
+        this.dbgSyms = []
+        this.dbgLocs = []
+        this.curFileIdx = -1
         this.errors = 0
     }
 
@@ -667,7 +676,9 @@ class X64Asm {
                 i += 1
                 continue
             }
-            if ln.charCodeAt(ln.length - 1) == 58 {
+            if ln.charCodeAt(0) == 35 {
+                this.comment(ln)
+            } else if ln.charCodeAt(ln.length - 1) == 58 {
                 /* 标签行优先判断（.Lstr0: 也以 '.' 开头） */
                 this.defineLabel(ln.substring(0, ln.length - 1))
             } else if ln.charCodeAt(0) == 46 {
@@ -684,6 +695,56 @@ class X64Asm {
 
     defineLabel(name: string): void {
         this.labels[name] = this.cur.name + "|" + (string)this.curOff()
+        /* 代码符号进调试符号表 */
+        if this.cur == this.text && (name.startsWith("_YI_F_") || name.startsWith("_YI_T_")) {
+            this.dbgSyms.add(name + " " + (string)this.curOff())
+            if this.curFileIdx >= 0 {
+                this.dbgLocs.add((string)this.curOff() + " " + (string)this.curFileIdx + " 1")
+            }
+        }
+    }
+
+    /* # 注释行：#loc <行号> 记录位置映射，其余忽略 */
+    comment(ln: string): void {
+        if !ln.startsWith("#loc ") {
+            return
+        }
+        var txt = this.trim(ln.substring(5, ln.length - 5))
+        if txt.length == 0 || this.cur != this.text || this.curFileIdx < 0 {
+            return
+        }
+        var line = 0
+        var i = 0
+        while i < txt.length {
+            var ch = txt.charCodeAt(i)
+            if ch < 48 || ch > 57 {
+                return
+            }
+            line = line * 10 + (ch - 48)
+            i += 1
+        }
+        this.dbgLocs.add((string)this.curOff() + " " + (string)this.curFileIdx + " " + (string)line)
+    }
+
+    /* 写调试信息旁文件（偏移相对本单元 .text，由链接阶段叠加到最终地址）：
+     *   # YI DEBUG 1 / TEXTLEN n / FILE i path / SYM name offset / LINE offset file line */
+    writeDbg(path: string): void {
+        /* 行号表在自举规模下可达几十万条：先收集成行数组，再二分拼接分块写盘 */
+        var lines: Array<string> = []
+        lines.add("# YI DEBUG 1")
+        lines.add("TEXTLEN " + (string)this.text.data.length())
+        var i = 0
+        while i < this.dbgFiles.length {
+            lines.add("FILE " + (string)i + " " + this.dbgFiles[i])
+            i += 1
+        }
+        for e in this.dbgSyms {
+            lines.add("SYM " + e)
+        }
+        for e2 in this.dbgLocs {
+            lines.add("LINE " + e2)
+        }
+        writeLinesBatched(path, lines)
     }
 
     padTo(align: int): void {
@@ -695,6 +756,27 @@ class X64Asm {
     directive(ln: string): void {
         if ln == ".text" {
             this.cur = this.text
+            return
+        }
+        /* .file "路径"：登记调试文件表 */
+        if ln.startsWith(".file") {
+            var fp = this.trim(ln.substring(5, ln.length - 5))
+            if fp.length > 2 && fp.charCodeAt(0) == 34 {
+                fp = fp.substring(1, fp.length - 2)
+            }
+            var fi = 0
+            var seen = -1
+            while fi < this.dbgFiles.length {
+                if this.dbgFiles[fi] == fp {
+                    seen = fi
+                }
+                fi += 1
+            }
+            if seen < 0 {
+                seen = this.dbgFiles.length
+                this.dbgFiles.add(fp)
+            }
+            this.curFileIdx = seen
             return
         }
         if ln.startsWith(".section") {
@@ -1025,6 +1107,15 @@ class X64Asm {
             return
         }
         if mn == "jmp" {
+            if ops[0].length > 0 && ops[0].charCodeAt(0) == 42 {
+                /* jmp *%rax：间接跳转 */
+                var jr = this.regNum(ops[0].substring(1, ops[0].length - 1))
+                this.rex(false, 0, jr)
+                this.b8(0xFF)
+                this.modrm(3, 4, jr)
+                this.flush()
+                return
+            }
             this.b8(0xE9)
             this.rel32(ops[0])
             this.flush()
