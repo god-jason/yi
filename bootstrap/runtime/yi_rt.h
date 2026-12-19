@@ -239,6 +239,7 @@ void yi_file_write_text(void *path, void *text);
 void yi_file_append_text(void *path, void *text);
 int64_t yi_file_remove(void *path);
 int64_t yi_file_size(void *path);
+void *yi_file_list(void *path);          /* 目录项，'\n' 分隔 */
 
 /* 二进制文件接口（编译器自研汇编器/链接器使用） */
 void *yi_file_read_bytes(void *path);
@@ -255,6 +256,6 @@ void *yi_buffer_text_at(void *b, int64_t off, int64_t len);
 int64_t yi_f64_bits(double v);
 
 /* 供生成代码调用的辅助 */
-void *yi_jump_ctx(void *ctx);   /* 汇编实现，不返回 */
+void *yi_jump_ctx(void *ctx);   /* runtime/yi_jump.c 实现，不返回 */
 
 #endif /* YI_RT_H */

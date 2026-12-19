@@ -1,7 +1,7 @@
 // ============================================================================
 // dbg_sym —— 调试器公共层：文本/十六进制工具 + .dbg 符号表
 //
-// .dbg 由编译器生成（compiler/yi.y 的 writeDbgFiles），格式：
+// .dbg 由编译器生成（compiler/main.y 的 writeDbgFiles），格式：
 //   # YI DEBUG 1
 //   IMAGEBASE 0x140000000
 //   FILE <idx> <路径>

@@ -1,0 +1,14 @@
+tcp listen 1
+tcp port allocated 1
+tcp connected 1
+tcp reply tcp:ping
+tcp listener closed 1
+udp open 1
+udp port allocated 1
+udp reply udp:hello
+udp reply host 127.0.0.1
+udp seen 127.0.0.1|hello|5
+unix listen 0
+unix connected 0
+unix socket file removed 1
+done

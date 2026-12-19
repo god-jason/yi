@@ -10,7 +10,7 @@ function longestLine(lines: Array<string>): string {
 }
 
 function main(): void {
-    var dir = "build/examples/tmp"
+    var dir = "examples/build/tmp"
     file_ensureDir(dir)
     var path = path_join(dir, "notes.txt")
     var text = "YI 是一门静态类型语言。\n它支持类与接口。\n它还支持泛型容器。\n最后一行较短\n"

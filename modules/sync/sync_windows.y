@@ -19,28 +19,28 @@ extern function CloseHandle(h: int): int
 
 /* ---------------------------------------------------------------- Mutex */
 
-function sync_mutex_new(): int {
+export function sync_mutex_new(): int {
     var p = rt_alloc(64)
     Memory.store(p, 0, 0)
     InitializeCriticalSection(p)
     return p
 }
 
-function sync_mutex_lock(h: int): void {
+export function sync_mutex_lock(h: int): void {
     if h == 0 {
         return
     }
     EnterCriticalSection(h)
 }
 
-function sync_mutex_unlock(h: int): void {
+export function sync_mutex_unlock(h: int): void {
     if h == 0 {
         return
     }
     LeaveCriticalSection(h)
 }
 
-function sync_mutex_free(h: int): void {
+export function sync_mutex_free(h: int): void {
     if h == 0 {
         return
     }
@@ -49,7 +49,7 @@ function sync_mutex_free(h: int): void {
 
 /* ---------------------------------------------------------------- Semaphore */
 
-function sync_sem_new(initial: int, max: int): int {
+export function sync_sem_new(initial: int, max: int): int {
     var hi = max
     if hi <= 0 {
         hi = 1
@@ -64,21 +64,21 @@ function sync_sem_new(initial: int, max: int): int {
     return CreateSemaphoreA(0, st, hi, 0)
 }
 
-function sync_sem_wait(h: int): void {
+export function sync_sem_wait(h: int): void {
     if h == 0 {
         return
     }
     WaitForSingleObject(h, 4294967295)
 }
 
-function sync_sem_post(h: int, n: int): void {
+export function sync_sem_post(h: int, n: int): void {
     if h == 0 || n <= 0 {
         return
     }
     ReleaseSemaphore(h, n, 0)
 }
 
-function sync_sem_free(h: int): void {
+export function sync_sem_free(h: int): void {
     if h == 0 {
         return
     }
@@ -87,7 +87,7 @@ function sync_sem_free(h: int): void {
 
 /* ---------------------------------------------------------------- Event */
 
-function sync_event_new(manual: bool, initial: bool): int {
+export function sync_event_new(manual: bool, initial: bool): int {
     var mr = 0
     if manual {
         mr = 1
@@ -99,21 +99,21 @@ function sync_event_new(manual: bool, initial: bool): int {
     return CreateEventA(0, mr, iset, 0)
 }
 
-function sync_event_set(h: int): void {
+export function sync_event_set(h: int): void {
     if h == 0 {
         return
     }
     SetEvent(h)
 }
 
-function sync_event_reset(h: int): void {
+export function sync_event_reset(h: int): void {
     if h == 0 {
         return
     }
     ResetEvent(h)
 }
 
-function sync_event_wait(h: int, ms: int): int {
+export function sync_event_wait(h: int, ms: int): int {
     if h == 0 {
         return 0
     }
@@ -128,7 +128,7 @@ function sync_event_wait(h: int, ms: int): int {
     return 0
 }
 
-function sync_event_free(h: int): void {
+export function sync_event_free(h: int): void {
     if h == 0 {
         return
     }

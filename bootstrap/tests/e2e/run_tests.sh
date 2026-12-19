@@ -3,10 +3,10 @@
 set -u
 cd "$(dirname "$0")/../.." || exit 1
 
-AC=./bs-yi.exe
-[ -x "$AC" ] || { echo "bs-yi 未构建（xmake -P bootstrap）"; exit 1; }
+AC=./by.exe
+[ -x "$AC" ] || { echo "by.exe 未构建（见 README 的 stage-0 构建说明）"; exit 1; }
 
-TMP=build/e2e
+TMP=tests/e2e/build
 mkdir -p "$TMP"
 pass=0
 fail=0

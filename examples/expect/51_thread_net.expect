@@ -1,0 +1,6 @@
+counter 80000
+event before 0
+event after 1
+event reset 0
+echo echo:hello
+done

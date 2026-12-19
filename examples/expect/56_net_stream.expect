@@ -1,0 +1,10 @@
+connected 1
+request sent
+reply1 echo:hello-stream
+reply2 len:12
+reply3 big:3000
+payload 3000 0123456789
+phase1 closed
+conv1 echo:conv
+conv2 len:4
+done

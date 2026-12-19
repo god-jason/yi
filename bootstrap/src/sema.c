@@ -863,6 +863,7 @@ Sema *sema_new(Arena *a, SourceFile *sf, bool color) {
         def_builtin_fn(S, "File.appendText", "yi_file_append_text", S->t_void, pss, 2);
         def_builtin_fn(S, "File.remove", "yi_file_remove", S->t_bool, ps, 1);
         def_builtin_fn(S, "File.size", "yi_file_size", S->t_i64, ps, 1);
+        def_builtin_fn(S, "File.listDir", "yi_file_list", S->t_string, ps, 1);
         /* 二进制文件接口（自研汇编器 / 链接器） */
         def_builtin_fn(S, "File.readBytes", "yi_file_read_bytes", type_from_code(S, "R"), ps, 1);
         {

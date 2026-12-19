@@ -1328,6 +1328,57 @@ void yi_file_append_bytes(void *path, void *bufv) {
 
 int64_t yi_file_remove(void *path) { return remove(yi_str_cstr(path)) == 0; }
 
+/* 列目录（File.listDir）：名字以 '\n' 分隔，跳过 "." 与 ".."。
+   Windows 用 FindFirstFileA，其它平台暂不支持（返回空串）。 */
+void *yi_file_list(void *pathv) {
+#ifdef _WIN32
+    const char *dir = yi_str_cstr(pathv);
+    size_t dl = strlen(dir);
+    char *pat = (char *)malloc(dl + 3);
+    if (!pat) return yi_string_new_static("");
+    memcpy(pat, dir, dl);
+    pat[dl] = '\\';
+    pat[dl + 1] = '*';
+    pat[dl + 2] = '\0';
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA(pat, &fd);
+    free(pat);
+    if (h == INVALID_HANDLE_VALUE) return yi_string_new_static("");
+    size_t cap = 256, len = 0;
+    char *out = (char *)malloc(cap);
+    if (!out) {
+        FindClose(h);
+        return yi_string_new_static("");
+    }
+    int first = 1;
+    for (;;) {
+        const char *nm = fd.cFileName;
+        if (strcmp(nm, ".") != 0 && strcmp(nm, "..") != 0) {
+            size_t nl = strlen(nm);
+            if (len + nl + 2 > cap) {
+                while (len + nl + 2 > cap) cap *= 2;
+                char *np = (char *)realloc(out, cap);
+                if (!np) break;
+                out = np;
+            }
+            if (!first) out[len++] = '\n';
+            memcpy(out + len, nm, nl);
+            len += nl;
+            first = 0;
+        }
+        if (!FindNextFileA(h, &fd)) break;
+    }
+    FindClose(h);
+    out[len] = '\0';
+    void *s = yi_string_new(out);
+    free(out);
+    return s;
+#else
+    (void)pathv;
+    return yi_string_new_static("");
+#endif
+}
+
 int64_t yi_file_size(void *path) {
     FILE *fp = fopen(yi_str_cstr(path), "rb");
     if (!fp) return -1;

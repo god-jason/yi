@@ -82,8 +82,8 @@ function main(): void {
     for r in rows {
         out = out + r.text() + "\n"
     }
-    var path = "build/examples/tmp/report.csv"
-    file_ensureDir("build/examples/tmp")
+    var path = "examples/build/tmp/report.csv"
+    file_ensureDir("examples/build/tmp")
     file_writeText(path, out)
     print("写文件行数 " + (string)file_lineCount(path))
     print("文件里含研发 " + (string)(file_readOr(path, "").contains("研发")))

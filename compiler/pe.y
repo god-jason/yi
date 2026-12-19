@@ -114,10 +114,14 @@ class PeLinker {
     var xdata: PeSec
     var dataSec: PeSec
     var idata: PeSec
+    var edata: PeSec
     var outs: Array<PeSec>
     var globals: Map<string, int>
     var imports: Array<PeImp>
     var dlls: Array<PeDll>
+    /* 导出表："导出名 内部符号名"（export 函数） */
+    var exports: Array<string>
+    var dllName: string = "program.exe"
     var errors: int = 0
     var stubSize: int = 0
     var thunkSize: int = 0
@@ -140,16 +144,19 @@ class PeLinker {
         this.xdata = new PeSec(".xdata", 0x40000040, 4)
         this.dataSec = new PeSec(".data", 0xC0000040, 32)
         this.idata = new PeSec(".idata", 0xC0000040, 4)
+        this.edata = new PeSec(".edata", 0x40000040, 4)
         this.outs = []
         this.outs.add(this.text)
         this.outs.add(this.rdata)
         this.outs.add(this.pdata)
         this.outs.add(this.xdata)
+        this.outs.add(this.edata)
         this.outs.add(this.dataSec)
         this.outs.add(this.idata)
         this.globals = new Map<string, int>()
         this.imports = []
         this.dlls = []
+        this.exports = []
         this.ctors = []
         this.imageBase = 0x140000000
         this.errors = 0
@@ -231,6 +238,11 @@ class PeLinker {
                name == "ReleaseSemaphore" || name == "CreateEventA" ||
                name == "SetEvent" || name == "ResetEvent" ||
                name == "TryEnterCriticalSection" ||
+               /* 运行时堆分配锁（plat_windows.y 的 CreateMutexA/ReleaseMutex） */
+               name == "CreateMutexA" || name == "ReleaseMutex" ||
+               name == "OpenMutexA" || name == "GetLastError" ||
+               /* 目录遍历（File.listDir） */
+               name == "FindFirstFileA" || name == "FindNextFileA" || name == "FindClose" ||
                /* 调试器（debugger/yidbg.y）所需的调试与进程 API */
                name == "CreateProcessA" || name == "WaitForDebugEvent" ||
                name == "ContinueDebugEvent" || name == "GetThreadContext" ||
@@ -248,7 +260,8 @@ class PeLinker {
                name == "connect" || name == "send" || name == "recv" ||
                name == "closesocket" || name == "htons" || name == "htonl" ||
                name == "inet_addr" || name == "setsockopt" || name == "getsockopt" ||
-               name == "shutdown" || name == "sendto" || name == "recvfrom"
+               name == "shutdown" || name == "sendto" || name == "recvfrom" ||
+               name == "getsockname"
     }
 
     /* 把未解析符号登记为导入：__imp_X 走 IAT 槽，X 走代码形参 */
@@ -416,6 +429,12 @@ class PeLinker {
             }
         }
         this.padTo(this.idata, 4)
+        /* 导出目录尺寸只取决于导出名，先按最终大小预留（内容在符号解析后写） */
+        var esz = this.exportTableSize()
+        if esz > 0 {
+            this.padTo(this.edata, 4)
+            this.edata.data.resize(esz)
+        }
     }
 
     /* 第 idx 个输入目标文件的 .text 起始 RVA（调试信息用；无 .text 返回 -1） */
@@ -661,6 +680,131 @@ class PeLinker {
         }
     }
 
+    /* ------------------------------------------------------------ 导出目录 */
+
+    /* 导出条目形如 "导出名 内部符号名" */
+    expName(e: string): string {
+        var sp = e.indexOf(" ")
+        if sp < 0 {
+            return e
+        }
+        return e.substring(0, sp)
+    }
+
+    expSym(e: string): string {
+        var sp = e.indexOf(" ")
+        if sp < 0 {
+            return ""
+        }
+        return e.substring(sp + 1, e.length - sp - 1)
+    }
+
+    strLess(a: string, b: string): bool {
+        var n = a.length
+        if b.length < n {
+            n = b.length
+        }
+        var i = 0
+        while i < n {
+            var ca = a.charCodeAt(i)
+            var cb = b.charCodeAt(i)
+            if ca < cb {
+                return true
+            }
+            if ca > cb {
+                return false
+            }
+            i += 1
+        }
+        return a.length < b.length
+    }
+
+    /* 去重 + 按导出名字典序排序（PE 规范要求名字表有序） */
+    exportList(): Array<string> {
+        var out: Array<string> = []
+        for e in this.exports {
+            var nm = this.expName(e)
+            var dup = false
+            for o in out {
+                if this.expName(o) == nm {
+                    dup = true
+                }
+            }
+            if !dup {
+                out.add(e)
+            }
+        }
+        var i = 1
+        while i < out.length {
+            var v = out[i]
+            var j = i - 1
+            while j >= 0 && this.strLess(this.expName(v), this.expName(out[j])) {
+                out[j + 1] = out[j]
+                j -= 1
+            }
+            out[j + 1] = v
+            i += 1
+        }
+        return out
+    }
+
+    /* 导出表大小：目录 40 + 地址表 + 名字指针 + 序号 + DLL 名 + 各导出名 */
+    exportTableSize(): int {
+        var list = this.exportList()
+        var n = list.length
+        if n == 0 {
+            return 0
+        }
+        var sz = 40 + n * 4 + n * 4 + n * 2 + this.dllName.length + 1
+        for e in list {
+            sz += this.expName(e).length + 1
+        }
+        return sz
+    }
+
+    /* 写导出目录（IMAGE_EXPORT_DIRECTORY）+ EAT + 名字表 + 序号表 + 字符串 */
+    buildEdata(): void {
+        var list = this.exportList()
+        var n = list.length
+        if n == 0 {
+            return
+        }
+        var eatOff = 40
+        var namesOff = eatOff + n * 4
+        var ordsOff = namesOff + n * 4
+        var dllOff = ordsOff + n * 2
+        var strOff = dllOff + this.dllName.length + 1
+        this.edata.data.resize(this.exportTableSize())
+        this.write32(this.edata, 0, 0)
+        this.write32(this.edata, 4, 0)
+        this.write32(this.edata, 8, 0)
+        this.write32(this.edata, 12, this.edata.rva + dllOff)
+        this.write32(this.edata, 16, 1)
+        this.write32(this.edata, 20, n)
+        this.write32(this.edata, 24, n)
+        this.write32(this.edata, 28, this.edata.rva + eatOff)
+        this.write32(this.edata, 32, this.edata.rva + namesOff)
+        this.write32(this.edata, 36, this.edata.rva + ordsOff)
+        var k = 0
+        while k < n {
+            var sym = this.expSym(list[k])
+            var va = 0
+            /* 导出地址表存的是 RVA（不含映像基址） */
+            if this.globals.has(sym) {
+                va = this.globals[sym]
+            } else {
+                this.err("导出符号未解析 '" + sym + "'")
+            }
+            this.write32(this.edata, eatOff + k * 4, va)
+            this.write32(this.edata, namesOff + k * 4, this.edata.rva + strOff)
+            this.edata.data.setUint16(ordsOff + k * 2, k)
+            this.putText(this.edata, strOff, this.expName(list[k]))
+            strOff += this.expName(list[k]).length + 1
+            k += 1
+        }
+        this.putText(this.edata, dllOff, this.dllName)
+    }
+
     /* ------------------------------------------------------------ 入口桩 */
 
     /* 写入口桩与导入形参：调用各 .ctors 构造，再调 main，最后 ExitProcess */
@@ -852,18 +996,22 @@ class PeLinker {
         out.writeUint32(0)
         out.writeUint16(3)
         out.writeUint16(0x0100)
-        /* 每线程栈：1MiB 保留 / 64KiB 提交。栈帧都带逐页探测（等价 __chkstk），
-         * 不需要 64MiB 的大保留量；大保留量在多线程时会造成巨大的虚拟内存压力。 */
+        /* 每线程栈：16MiB 保留 / 1MiB 提交。编译器自身是深度递归的 YI 程序
+         * （语法/语义/代码生成一路递归），1MiB 在大函数上会栈溢出；栈帧带逐页
+         * 探测（等价 __chkstk），因此保留量放大不会立刻占用物理内存。 */
+        out.writeUint64(0x1000000)
         out.writeUint64(0x100000)
-        out.writeUint64(0x10000)
         out.writeUint64(0x100000)
         out.writeUint64(0x1000)
         out.writeUint32(0)
         out.writeUint32(16)
-        /* 数据目录：导入表在第 1 项，异常表（.pdata）在第 3 项 */
+        /* 数据目录：导出表第 0 项，导入表第 1 项，异常表（.pdata）第 3 项 */
         i = 0
         while i < 16 {
-            if i == 1 {
+            if i == 0 {
+                out.writeUint32(this.edata.rva)
+                out.writeUint32(this.exportTableSize())
+            } else if i == 1 {
                 out.writeUint32(this.idata.rva)
                 out.writeUint32((this.dlls.length + 1) * 20)
             } else if i == 3 {
@@ -959,6 +1107,7 @@ class PeLinker {
         this.applyRelocs()
         this.buildIdata()
         this.buildStub()
+        this.buildEdata()
 
         if this.errors > 0 {
             return false

@@ -11,7 +11,7 @@
 // ============================================================================
 
 function main(): void {
-    var log = new Logger("demo", LogLevel.DEBUG)
+    var log = new DefaultLogger("demo", LogLevel.DEBUG)
     log.info("标准库演示开始")
 
     // 字符串

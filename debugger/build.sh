@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # ============================================================================
-# 构建 YI 调试器
+# 构建 YI 调试器 —— 最终产物输出到 bin/
 #
-#   bash debugger/build.sh             # 本机平台 → build/ydb(.exe) + build/ydbd(.exe)
-#   bash debugger/build.sh linux       # 交叉编译 Linux 版 → build/ydb-linux + build/ydbd-linux
+#   bash debugger/build.sh             # 本机平台 → bin/ydb(.exe) + bin/ydbd(.exe)
+#   bash debugger/build.sh linux       # 交叉编译 Linux 版 → bin/ydb-linux + bin/ydbd-linux
 #   bash debugger/build.sh windows     # 显式构建 Windows 版
 #
 # ydb  调试器前端：ydb [--remote host:port] 目标 [参数...]
@@ -12,16 +12,21 @@
 set -u
 cd "$(dirname "$0")/.." || exit 1
 
-YI=./build/y.exe
+BIN=bin
+YI="$BIN/y.exe"
 if [ ! -x "$YI" ]; then
-    YI=./build/yi.exe
+    YI="compiler/build/y.exe"
 fi
 if [ ! -x "$YI" ]; then
-    echo "缺少 build/y.exe：请先构建编译器（bash build/boot.sh）"
+    echo "缺少 bin/y.exe：请先构建编译器（bash build.sh 或 bash compiler/build.sh）"
     exit 1
 fi
 
+mkdir -p "$BIN"
+
 COMMON="debugger/dbg_sym.y debugger/dbg_backend.y debugger/dbg_remote.y"
+# net 模块现在以流（NetStream）为数据通路，需要一并编入 stream 包
+NETSRC="modules/stream/stream.y modules/stream/buffered_stream.y modules/net/net.y modules/net/net_stream.y"
 
 build_for() {
     local os="$1" backend="$2" netf="$3" suffix="$4" target="$5"
@@ -29,11 +34,11 @@ build_for() {
     if [ -n "$target" ]; then
         tin="--target $target"
     fi
-    $YI $tin debugger/yidbg.y $COMMON "$backend" modules/net/net.y "$netf" \
-        -o "build/ydb$suffix" || return 1
-    $YI $tin debugger/yidbgd.y $COMMON "$backend" modules/net/net.y "$netf" \
-        -o "build/ydbd$suffix" || return 1
-    echo "已生成 build/ydb$suffix / build/ydbd$suffix（$os）"
+    $YI $tin debugger/yidbg.y $COMMON "$backend" $NETSRC "$netf" \
+        -o "$BIN/ydb$suffix" || return 1
+    $YI $tin debugger/yidbgd.y $COMMON "$backend" $NETSRC "$netf" \
+        -o "$BIN/ydbd$suffix" || return 1
+    echo "已生成 $BIN/ydb$suffix / $BIN/ydbd$suffix（$os）"
 }
 
 case "${1:-host}" in

@@ -35,12 +35,17 @@ class Array<T> {
         while nc < need {
             nc = nc * 2
         }
-        /* 原地倍增：旧缓冲正好位于 bump 顶部时直接向后延伸，免申请免拷贝 */
-        if this.data != 0 && this.data + this.cap * 16 == g_bump &&
-           this.data + nc * 16 <= g_bump_end {
-            g_bump = this.data + nc * 16
-            this.cap = nc
-            return
+        /* 原地倍增：旧缓冲正好位于 bump 顶部时直接向后延伸，免申请免拷贝。
+         * bump 顶部是多线程共享状态，扩展必须与 rt_alloc 用同一把锁串行化。 */
+        if this.data != 0 {
+            rt_heap_lock()
+            if this.data + this.cap * 16 == g_bump && this.data + nc * 16 <= g_bump_end {
+                g_bump = this.data + nc * 16
+                this.cap = nc
+                rt_heap_unlock()
+                return
+            }
+            rt_heap_unlock()
         }
         var nd = rt_alloc(nc * 16)
         if this.len > 0 && this.data != 0 {

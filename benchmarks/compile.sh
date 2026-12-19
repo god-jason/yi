@@ -14,18 +14,18 @@
 set -u
 cd "$(dirname "$0")" || exit 1
 ROOT=$(cd .. && pwd)
-YI="$ROOT/build/y.exe"
-[ -x "$YI" ] || YI="$ROOT/build/yi.exe"
+YI="$ROOT/bin/y.exe"
+[ -x "$YI" ] || YI="$ROOT/compiler/build/y.exe"
 OUT=out/compile
 REPS=${REPS:-3}
 
 if [ ! -x "$YI" ]; then
-    echo "缺少 $YI：请先构建编译器（bash build/boot.sh）"
+    echo "缺少 $YI：请先构建编译器（bash build.sh）"
     exit 1
 fi
 mkdir -p "$OUT"
 
-SELF_SRC="compiler/yi.y compiler/diag.y compiler/target.y compiler/mod.y \
+SELF_SRC="compiler/main.y compiler/diag.y compiler/target.y compiler/mod.y \
 compiler/cache.y compiler/opt.y compiler/lexer.y compiler/parser.y \
 compiler/sema.y compiler/codegen.y compiler/platform.y compiler/backend.y \
 compiler/backend_x64.y compiler/backend_x86.y compiler/backend_arm64.y \
@@ -33,11 +33,13 @@ compiler/backend_arm.y compiler/backend_riscv.y compiler/coff.y \
 compiler/asm_x64.y compiler/asm_x86.y compiler/asm_arm64.y compiler/asm_arm.y \
 compiler/asm_riscv.y compiler/pe.y compiler/elf.y"
 
-# 模块较多的输入（覆盖 modules/ 下 12 个库文件）
+# 模块较多的输入（覆盖 modules/ 下多个库文件）
 LIBS="modules/core/array_ext.y modules/core/string_ext.y modules/fs/file_ext.y \
+modules/stream/stream.y modules/fs/file_stream.y \
 modules/fs/path.y modules/fs/path_windows.y modules/log/log.y \
 modules/math/math_ext.y modules/os/os_info.y modules/os/os_info_windows.y \
-modules/testing/testing.y modules/time/time_ext.y modules/json/json.y \
+modules/testing/testing.y modules/time/time_ext.y \
+modules/encoding/encoding.y modules/encoding/json.y modules/encoding/yaml.y \
 modules/encoding/base64.y"
 
 now_ns() { date +%s%N; }

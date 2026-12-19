@@ -41,7 +41,7 @@ function main(): void {
     var hs: Array<int> = []
     var t = 0
     while t < 4 {
-        var h = Thread.start(workerAdd)
+        var h = Thread.start(function(): void { workerAdd() })
         if h == 0 {
             print("thread start failed")
             return
@@ -75,7 +75,7 @@ function main(): void {
     // --- 3) 线程 + TCP 回环：服务端线程 accept，主线程收发
     Net.startup()
     g_server_ready = new SyncEvent(false, false)
-    var sh = Thread.start(serverThread)
+    var sh = Thread.start(function(): void { serverThread() })
     if sh == 0 {
         print("server thread failed")
         return

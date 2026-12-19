@@ -8,14 +8,14 @@
 // 需要 Linux 多线程时请用 --platform windows 或在宿主侧改用 pthread。
 // ============================================================================
 
-function thread_start(body: int): int {
+export function thread_start(body: function(): void): int {
     return 0
 }
 
-function thread_join(h: int): void {
+export function thread_join(h: int): void {
 }
 
-function thread_sleep(ms: int): void {
+export function thread_sleep(ms: int): void {
     if ms < 0 {
         return
     }
@@ -25,10 +25,10 @@ function thread_sleep(ms: int): void {
     Sys.call(35, ts, 0, 0, 0, 0, 0)
 }
 
-function thread_current_id(): int {
+export function thread_current_id(): int {
     return Sys.call(186, 0, 0, 0, 0, 0, 0)
 }
 
-function thread_exit(code: int): void {
+export function thread_exit(code: int): void {
     Sys.call(231, code, 0, 0, 0, 0, 0)
 }

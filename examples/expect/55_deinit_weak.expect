@@ -1,0 +1,19 @@
+open main
+open a
+open b
+open c
+inner
+close c
+leave block
+close b
+close a
+7
+open early
+close early
+1
+open owner
+weak -> owner
+weak empty
+close owner
+end
+close main

@@ -1,0 +1,15 @@
+server open 1
+GET 200 OK
+GET body hello yi
+GET type text/plain; charset=utf-8
+POST 201 Created
+POST body {"k":1}
+POST method POST
+POST ok 1
+MISS 404 Not Found not found
+MISS ok 0
+server closed 1
+url 127.0.0.1:8080 /a/b?x=1
+query 1
+encode a%20b%26c decode a b&c
+done

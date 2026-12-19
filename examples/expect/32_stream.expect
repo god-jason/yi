@@ -1,0 +1,27 @@
+open 1
+size 17
+line1 alpha
+line2 beta
+line3 gamma
+eof ''
+seek 6
+exact beta
+end 11
+tail gamma
+
+remaining 0
+write 13
+memory 'memory-stream'
+memory len 13
+copy 13
+copied lines 1 first memory-stream
+discard 17
+lines 3
+alpha|beta|gamma
+writeText 5
+readText x/y/z
+copyFile 17
+lines 3
+auto size 11
+using line auto-close
+cleaned

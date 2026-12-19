@@ -1,17 +1,27 @@
 // ============================================================================
 // YI 标准库 —— log
-// 分级日志：Logger 类 + LogLevel 枚举，输出到标准输出，并保留历史记录。
-// 平台无关（Windows 优先验证）。
+//
+// Logger 是一个**接口**：任何实现了 debug/info/warn/error/setLevel 的类都可以
+// 当作日志器使用（结构匹配，无需显式 implements）。
+//
+//   interface Logger
+//   class DefaultLogger implements Logger   // 分级过滤 + 历史记录（默认实现）
+//   log_setDefault(l) / log_default()       // 替换 / 读取全局默认日志
+//   log_debug/log_info/log_warn/log_error   // 便捷入口（走全局默认日志）
+//
+// 用户可替换默认日志：
+//   log_setDefault(new FileLogger(...))     // 自定义实现
+//   log_setDefault(nil)                     // 复位为默认实现
 // ============================================================================
 
-enum LogLevel: int {
+export enum LogLevel: int {
     DEBUG = 0
     INFO = 1
     WARN = 2
     ERROR = 3
 }
 
-function log_levelName(lv: LogLevel): string {
+export function log_levelName(lv: LogLevel): string {
     var v = (int)lv
     if v == 0 {
         return "DEBUG"
@@ -25,7 +35,17 @@ function log_levelName(lv: LogLevel): string {
     return "ERROR"
 }
 
-class Logger {
+/* 日志器接口：实现这些方法即可被 log_setDefault 接受 */
+export interface Logger {
+    debug(msg: string): void
+    info(msg: string): void
+    warn(msg: string): void
+    error(msg: string): void
+    setLevel(level: LogLevel): void
+}
+
+/* 默认实现：按级别过滤，输出到标准输出并保留最近若干条历史 */
+export class DefaultLogger {
     var tag: string = ""
     var level: LogLevel = LogLevel.INFO
     var entries: Array<string>
@@ -39,6 +59,10 @@ class Logger {
 
     setLevel(level: LogLevel): void {
         this.level = level
+    }
+
+    levelOf(): LogLevel {
+        return this.level
     }
 
     enabled(level: LogLevel): bool {
@@ -83,4 +107,43 @@ class Logger {
         }
         return this.entries[this.entries.length - 1]
     }
+}
+
+/* ------------------------------------------------------------ 全局默认日志 */
+
+/* 当前默认日志器（nil 表示使用内置 DefaultLogger） */
+export var g_log_default: Logger = nil
+
+/* 惰性创建内置默认日志器 */
+export function log_default(): Logger {
+    if g_log_default == nil {
+        g_log_default = new DefaultLogger("app", LogLevel.INFO)
+    }
+    return g_log_default
+}
+
+/* 替换全局默认日志；传 nil 复位为内置 DefaultLogger */
+export function log_setDefault(l: Logger): void {
+    g_log_default = l
+}
+
+/* 便捷入口：统一走全局默认日志 */
+export function log_debug(msg: string): void {
+    log_default().debug(msg)
+}
+
+export function log_info(msg: string): void {
+    log_default().info(msg)
+}
+
+export function log_warn(msg: string): void {
+    log_default().warn(msg)
+}
+
+export function log_error(msg: string): void {
+    log_default().error(msg)
+}
+
+export function log_setLevel(level: LogLevel): void {
+    log_default().setLevel(level)
 }

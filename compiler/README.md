@@ -1,0 +1,298 @@
+# compiler —— 正式编译器 `y`（自举，YI 语言实现）
+
+`compiler/` 是 YI 语言的正式编译器：**它自己也是 YI 程序**，不依赖 C 运行时、
+不调用外部汇编器/链接器 —— 词法、语法、语义、类型布局、五个架构的机器码编码
+（每个架构自带汇编器）、COFF 目标文件读写、Windows PE32+ 与 Linux ELF64 链接
+全部由 YI 代码完成。产出 `bin/y.exe`，可自举。
+
+```
+源文件收集（平台后缀 + runtime/ 自动并入）
+  → 词法 → 语法（完整 AST）→ 语义（类型/布局/虚表/接口表）
+  → 机器码编码（各架构汇编器，直接写 COFF 目标文件）
+  → 自带链接器（合并节 + 导入表 → PE32+；或合并节 → ELF64 静态可执行文件）
+```
+
+## 一、构建
+
+```bash
+bash compiler/build.sh        # 根目录执行
+# bootstrap/by.exe（stage-0）→ compiler/build/y0 → y1 → y2 → y3（cmp 不动点）→ bin/y.exe
+```
+
+- 中间产物与库缓存在 `compiler/build/`（`y0..y3`、`cache/`、`tmp/`）。
+- 也支持在 `compiler/` 目录下按 [y.mod](y.mod) 构建：`../bin/y.exe`（输出 `../bin/y.exe`）。
+- `stage-2` 与 `stage-3` 产物字节一致（自举已收敛），构建脚本用 `cmp` 校验。
+
+## 二、文件
+
+| 文件 | 职责 |
+| --- | --- |
+| [main.y](main.y) | 命令行（`build`/`clean` 子命令）、源文件收集、管线编排、按包分单元编排、汇编/链接驱动、`.dbg` 输出 |
+| [lexer.y](lexer.y) | 源文件读取（`SourceText`）+ 词法单元模型（`TokenKind`/`Token`）+ 词法器 |
+| [parser.y](parser.y) | AST + 递归下降解析（表达式优先级、语句、类/接口/枚举成员） |
+| [sema.y](sema.y) | 类型系统、符号表、类布局（字段偏移/虚表槽/接口表）、接口 id（名字哈希）、内置函数 |
+| [codegen.y](codegen.y) | 指令无关的代码生成（ABI 抽象、装箱、虚调用、接口派发、数据段） |
+| [backend.y](backend.y) | `AsmBackend` 接口 + 后端工厂 |
+| [backend_x64.y](backend_x64.y) | x86-64（Win64 / SysV）：整数 `rcx..` 或 `rdi..`，浮点 `xmm0-7` |
+| [backend_x86.y](backend_x86.y) | x86-32（i386 cdecl） |
+| [backend_arm64.y](backend_arm64.y) | arm64（AArch64 / AAPCS64） |
+| [backend_arm.y](backend_arm.y) | armv7（AAPCS + VFP） |
+| [backend_riscv.y](backend_riscv.y) | riscv64（LP64） |
+| [platform.y](platform.y) | `Platform` 接口 + Windows / Linux / Darwin 三个平台实现 |
+| [asm_x64.y](asm_x64.y) | **x86-64 汇编器**（两遍式：标签/重定位、SIB 寻址、SSE、syscall） |
+| [asm_x86.y](asm_x86.y) | **x86-32 汇编器**（ModRM/SIB、SSE、`int $0x80`；与 GNU as 逐字节核对过） |
+| [asm_arm64.y](asm_arm64.y) | **arm64 汇编器**（定长 4 字节：立即数展开、`adrp/add`、`ldp/stp`、分支、VFP） |
+| [asm_arm.y](asm_arm.y) | **armv7 汇编器**（A32 + VFPv3、条件后缀、`ldr =sym` → `movw/movt`） |
+| [asm_riscv.y](asm_riscv.y) | **riscv64 汇编器**（R/I/S/B/J 型编码、`la`、浮点 D 扩展、`ecall`） |
+| [coff.y](coff.y) | **COFF 读写**：目标文件写出（节/符号/重定位/字符串表）与读入（x64/x86/ARM64/ARM/RV64） |
+| [pe.y](pe.y) | **PE 链接器**：符号解析、重定位、导入表（msvcrt/kernel32/ws2_32）、PE32+ 输出 |
+| [elf.y](elf.y) | **ELF 链接器**：两个 PT_LOAD 段、REL32/ADDR64 重定位、`_start` 桩 |
+| [target.y](target.y) | 目标矩阵与 ABI 描述（架构 × 系统），`--arch` / `--platform` 名字规范化 |
+| [mod.y](mod.y) | `y.mod`（YAML 子集，兼容旧名 `yi.mod`）解析：工程名/默认目标/入口/源文件/模块 |
+| [cache.y](cache.y) | 库编译缓存 `.yar`：源文件指纹 + COFF 对象读写（runtime 与 modules 免重编译） |
+| [opt.y](opt.y) | AST 级优化器：常量折叠、代数化简、常量分支消除、字面量拼接（`--no-opt` 关闭） |
+| [diag.y](diag.y) | 诊断收集与打印（错误码、行列、摘要） |
+
+## 三、用法
+
+```bash
+./bin/y.exe build                                  # 按当前目录的 y.mod 编译工程
+./bin/y.exe clean                                  # 清理库缓存 .yar、输出文件（含 .dbg/.map）与中间产物
+./bin/y.exe clean --cache-dir=build/mycache        # 只清理指定缓存目录
+./bin/y.exe examples/hello.y -o out/hello.exe                       # 自带汇编 + 自带链接
+./bin/y.exe examples/hello.y --arch x64 --platform linux -o out/hello   # 静态 ELF64
+./bin/y.exe examples/hello.y --arch x86 --platform windows --emit=obj -o out/hello.o
+./bin/y.exe examples/hello.y --target=x64-linux -o out/hello       # 兼容写法
+./bin/y.exe --list-targets
+./bin/y.exe                                                        # 用 y.mod 的入口与源码构建
+./bin/y.exe --emit=tokens examples/hello.y
+./bin/y.exe --emit=ast    examples/collections.y
+./bin/y.exe --emit=asm    examples/hello.y -o out/hello
+./bin/y.exe --emit=check  --platform linux examples/unixdemo.y
+./bin/y.exe --lib modules/log/log.y -o out/log.yo
+./bin/y.exe --test examples/platform.y -o out/platform_test.exe
+./bin/y.exe -v --keep examples/calc.y -o out/calc.exe
+./bin/y.exe --no-cache examples/calc.y -o out/calc.exe     # 关闭库缓存
+./bin/y.exe --no-opt  examples/calc.y -o out/calc.exe      # 关闭优化器
+./bin/y.exe -O2 examples/calc.y -o out/calc.exe            # -O0/-O1/-O2/-O3/-Os
+./bin/y.exe --noabi examples/hello.y -o out/hello.elf      # 裸机 ELF（无 CRT/系统调用）
+./bin/y.exe --cache-dir=build/mycache examples/calc.y -o out/calc.exe
+```
+
+### 自带汇编器与链接器
+
+```
+汇编文本（受限 GAS 子集）
+  → asm_x64/asm_x86/asm_arm64/asm_arm/asm_riscv   机器码字节 + 待定符号
+  → coff.y                                        COFF 目标文件（节 + 符号表 + 重定位）
+  → pe.y      [windows x64]  应用 REL32/ADDR64/ADDR32NB、合并节、RVA、导入目录
+                             （ILT+IAT+hint/name）、入口桩（.ctors → main → ExitProcess）
+  → elf.y     [linux x64]    应用 REL32/ADDR64、合并 .text/.rodata/.data、
+                             2 个 PT_LOAD（RX + RW）、_start 桩（argc/argv → main → exit_group）
+```
+
+- 导入符号按 `__imp_X`（IAT 槽）与 `X`（`jmp [IAT]` 形参）两种形态自动生成，
+  DLL 按名字归类（`kernel32.dll` / `msvcrt.dll` / `ws2_32.dll`），不解析导入库。
+  导入顺序按重定位扫描顺序固定 → 构建可复现（自举不动点依赖这一点）。
+- Windows 运行时只依赖 msvcrt/kernel32 的真实导出；整数/浮点格式化、`%g` 风格输出、
+  参数解析（`GetCommandLineA`）都由 YI 运行时自己实现。
+- Linux 运行时不依赖 libc：全部走 `Sys.call`（codegen 直接编码 `syscall`），
+  分配器按块 `mmap`，`memcpy/memset/memcmp/strlen` 与 `sqrt/exp/log/pow/sin/cos/tan`
+  都是 YI 实现 → 产物是无解释器、无动态依赖的静态 ELF64。
+- 目标文件/PE 可用 `objdump` 校验，ELF 可用 `readelf -h/-l` 校验；
+  各架构汇编器的机器码用 capstone/objdump 反汇编回读核对（x86-32 另与 GNU as 逐字节比对）。
+
+### 接口抽象设计
+
+代码生成只面向"栈槽 + 抽象操作"，机器相关差异全部收敛到两个接口：
+
+```
+interface AsmBackend {            // 指令集 / 寄存器 / 调用约定 / 数据段指令
+    prologue/epilogue             //   帧建立与恢复
+    spillArg/loadStackArg         //   形参落槽（寄存器或栈实参）
+    arithW/arithD/divW/negW/...   //   算术
+    setCmpW/setCmpD/brCmpW/...    //   比较与条件跳转
+    placeArgs/endArgs/call/...    //   调用编排（Win64/SysV/AAPCS/LP64/cdecl）
+    vcallSlot/callSlotOfTab       //   虚表与接口表间接调用
+    loadFld/storeFld/addrOf/...   //   对象字段与取址
+    sText/sRo/sData/emitWord/...  //   数据段
+}
+interface Platform {              // 目标文件格式与工具链
+    sym/osName/exeSuffix          //   符号装饰、可执行后缀
+    sectionText/sectionRo/...     //   段名
+    assembleCmd/linkCmd           //   交叉工具链命令
+    runtimeLibs/localToolchain    //   运行时库候选与可用性
+}
+```
+
+`Cg`（codegen.y）通过接口完成"AST → 抽象操作"的一次翻译，因此 5 个架构 × 3 个系统
+共用同一套语义与流程；新增架构只需实现 `AsmBackend`，新增系统只需实现 `Platform`。
+
+代码生成策略：
+
+- 所有值占 8 字节栈槽（int / 指针 / 双精度位模式），表达式结果写入临时槽；
+- 调用遵循 Win64：整数 `rcx/rdx/r8/r9`，浮点 `xmm0-3`，第 5 个起入栈；
+- 对象 = 24 字节头（type/rc/flags）+ 字段；类型描述符、vtable、接口表在 `.data` 生成；
+- 虚调用查 vtable，接口调用查 `yi_itab`，`new` 先写字段默认值再调用 `init`；
+- 暂不插入 `retain/release`（没有 ARC，对象生命周期交给运行时，暂不回收）。
+
+### 编译缓存（`.yar`）
+
+从 `runtime/` 与 `modules/<包>/` 编译出来的目标文件会被缓存，下次编译直接复用：
+
+| 项 | 说明 |
+| --- | --- |
+| 编译单元 | 用户文件 = 一个单元；`runtime/` = 一个单元；`modules/<包>/` 每个包 = 一个单元 |
+| 缓存文件 | `compiler/build/cache/<包>.<目标三元组>.yar` |
+| 缓存内容 | `YIAR` 头 + 版本 + 编译器指纹 + 目标三元组 + 每个源文件的内容哈希（FNV-1a）+ COFF |
+| 命中条件 | 编译器指纹（`bin/y.exe` 自身映像的 FNV-1a 内容哈希 ^ 全局接口布局签名）+ 目标三元组 + 该包全部源文件内容哈希 |
+| 命中效果 | 跳过该包的代码生成与汇编，直接把缓存的 COFF 与用户目标文件一起链接 |
+| 失效 | 改任一源文件、换目标（`--arch`/`--platform`）、换编译器、改接口布局后自动重新编译 |
+
+> 接口 id 用 `pkg.name` 的 FNV-1a 稳定哈希（不是顺序号），因此库单元里内嵌的
+> itab 与接口派发在不同程序间一致；全局接口布局签名再兜住"同一份库遇到不同接口
+> 集合"的情况 —— 这两点是缓存能安全跨程序复用的前提。
+
+### 优化器（AST 级多 pass，`compiler/opt.y`）
+
+`-O2` 默认开启，`--no-opt` 关闭；`-v` 会打印每个 pass 的命中数量：
+
+| pass | 内容 |
+| --- | --- |
+| 常量折叠 | 算术/比较/位运算/字符串连接的编译期求值 |
+| 代数化简 | `x+0`、`x*1`、`x*0`、`!!x`、双重取负等 |
+| 常量分支消除 | `if (true/false)`、`while (false)` 死分支删除 |
+| 字面量拼接 | 相邻字符串字面量合并 |
+| 常量传播 | 局部 `var x = <常量>` 的只读传播 |
+| 死代码删除 | `return` 之后的不可达语句 |
+| 强度削弱 | 乘/除以 2 的幂 → 移位 |
+| inline | 展开"函数体只有一条 `return <表达式>`"的顶层函数 |
+
+## 四、目标矩阵
+
+| 目标 | 状态 |
+| --- | --- |
+| `x86_64-windows-gnu` | **全链路实测**：汇编 + 链接 + 运行（PE32+，固定基址 `0x140000000`，无 `.reloc`） |
+| `x86_64-linux-gnu` | 产出静态 ELF64（两个 PT_LOAD、无 `.interp`、无节表），本机无 Linux 环境，**未实机运行** |
+| `x86`（i386） | 只产出 `.o`（PE 链接器未接 32 位重定位） |
+| `arm64` / `arm` / `riscv64` | 只产出 `.o`（对应链接器与运行时适配尚未实现） |
+| `--noabi`（noos） | 裸机 ELF：无 CRT/系统调用，静态 bump 堆 + 内存输出 |
+
+`--arch` / `--platform` / `--target=<arch>-<os>` / `--list-targets` 选择目标；
+平台后缀（如 `foo_windows.y`、`foo_linux.y`）由源文件收集阶段自动筛选。
+
+## 五、语言子集
+
+已支持：`var/let/const`、`function`、`class`（字段、`init`、方法、`override`、
+`super.init`/`super.method`、静态方法、`get/set`）、`struct`、`interface`（隐式实现、
+接口表派发）、`enum`、完整表达式（算术/比较/逻辑/位运算/三元/强转/成员/下标/调用/
+`new`/数组与映射字面量）、`if/else`、`while`、C 风格 `for`、`for in`（Range/Array/
+Set/Map/string）、`break/continue/return`、`switch`（整数/字符串/枚举、多值 `case`、
+`default`、不贯穿）、`test "..."`、`print/assert/panic`、`Math/Number/Date/Timer/os/File`
+命名空间、`Buffer`、`File.readBytes/writeBytes/appendBytes`、`File.open/read/write/seek/
+close/flush`（句柄式 IO）、`extern function`、`Memory.load/store/load8/store8/f64Bits/
+bitsF64`、顶层 `var` 全局、`class X<T>` 泛型类（擦除）、`List<T>`。
+
+语言扩展（按实现阶段）：
+
+| 语法 | 形式 | 说明 |
+| --- | --- | --- |
+| `switch` | `switch v { case 1, 2: ... default: ... }` | 整数/枚举按字比较，字符串按内容比较 |
+| `alias` | `alias DeviceId uint32` / `alias Cb function(int): void` | 不产生运行时类型 |
+| `is` / `as` | `x is Rect` / `x as Rect` | 沿类型描述符链（接口走接口表）；`as` 失败 `panic` |
+| 默认参数 | `function f(a: int, b: int = 2)` | 调用点补齐默认表达式 |
+| 命名实参 | `f(b: 3, a: 1)` | 按形参名重排，可与位置实参混用 |
+| `defer` | `defer print("收尾")` / `defer { ... }` | 出口按后进先出执行（`return` 也执行） |
+| `using` | `using f = open(...) { ... }` | 块结束调用 `dispose()`（其次 `close()`） |
+| `throw` | `throw "消息"` / `throw errObj` | 走运行时 `panic`，进程退出码 2 |
+| `struct` | `struct Point { var x: int = 0 ... }` | 与 class 同一套语义（引用语义） |
+| 属性访问器 | `get fahrenheit(): int {...}` / `set ...` + `t.fahrenheit` | 读走 `get_prop()`，写走 `set_prop(v)` |
+| 泛型函数 | `function firstOf<T>(a: Array<T>): T` | 调用点推断并**单态化**克隆函数体 |
+| `inline` | `inline function add1(x: int): int {...}` | 优化器在调用点展开（限单 `return` 顶层函数） |
+| 函数名作值 | `var fp = hello` | 顶层函数名求值为**函数地址**（`int`） |
+| `Call` | `Call(fp)` / `Call1(fp, arg)` | 按函数地址间接调用（无参 / 一个整型实参），返回 `int` |
+| `import` | `import "lib/util.y"` / `import core` / `import core as c` / `import core { arr_sum }` | 路径导入并入编译单元；包导入登记 `包名.成员` |
+| `export` | `export function add(...)` / `export class C {...}` | 声明对外可见：Windows PE 生成 `.edata` 导出目录；同时是**跨包可见性**开关（见下） |
+| `extern "C"` | `extern "C" function puts(s: int): int` | 与 `extern function` 等价 |
+| `async`/`await` | `async function f(n: int): int` / `var t = f(1)` / `await t` | Windows 真线程；Linux/裸机同步执行；支持 int/float/string/对象/void |
+| `deinit` | `deinit() { ... }` | 对象局部变量离开作用域时逆序自动调用 |
+| `weak` | `weak var w = obj` / `weak var w: T = nil` | 非拥有引用，离开作用域不触发 deinit |
+| 包名 | 文件位于 `modules/<包>/` | 符号带包名前缀（函数/方法/类型/全局） |
+
+> `Array/Map/Set/List/Buffer/Bytes/Error/Event` 不是编译器内建类型，而是根目录
+> `runtime/*.y` 里的 YI 类（前四者是泛型类，类型参数按擦除处理）。它们
+> **只有类、没有 `rt_*` 自由函数**；下标、`for in`、数组/映射字面量等语法糖
+> 由代码生成直接调用 `get/set/add/length/keys/values` 等方法。
+>
+> 泛型约定：`T` 在运行期是 16 字节装箱值的**地址**；runtime 包内允许把裸指针当
+> 泛型值传，runtime 之外的代码传值给泛型形参时由代码生成自动装箱，读时按标签拆箱。
+>
+> `any` 在代码生成中是 8 字节原值（无静态标签）；`print(anyValue)` 由运行时
+> `yi_box_auto` 按堆地址范围区分"对象指针 / 整数"，因此不会崩。
+
+### 包与可见性（`export`）
+
+包名 = `modules/` 下一级目录名。**除 `runtime` 之外，顶层声明默认只在包内可见**：
+`function` / `class` / `interface` / `struct` / `enum` / `alias` / 全局 `var`
+要跨包使用，必须在声明处写 `export`。
+
+```yi
+// modules/mylib/util.y（包名 mylib）
+export function add(a: int, b: int): int { return a + b }   // 外部可调用
+function helper(): int { return 1 }                        // 仅 mylib 内部可用
+export class Point { var x: int = 0 }                      // 外部可 new / 引用类型
+export enum Color { RED, GREEN }
+export var g_count: int = 0
+```
+
+| 引用方 → 被引用符号所在包 | 规则 |
+| --- | --- |
+| 同包（`modules/<pkg>/` 内部任意文件） | 直接可见，不需要 export |
+| `runtime` 包的符号 | 对所有包豁免（`Array/Map/Buffer/...` 与 `rt_*` 内部原语） |
+| 空包（用户程序、`compiler/` 工程自身代码） | 全局可见；它们引用 modules 时仍要求对方 export |
+| 其它包 → modules 包 | **必须 export**，否则报 `S0060` |
+
+> 这是一条"库 API 边界"规则：模块作者显式列出对外接口，包内实现细节（辅助函数、
+> 内部全局、平台实现）不加 `export` 就不会泄漏。`modules/` 下现有对外 API 已全部
+> 补上 `export`（平台实现文件如 `net_windows.y` 同样导出，因为它们与 `net.y`
+> 同属 `net` 包，加不加不影响同包调用）。
+
+尚未实现（标注"诊断"的会给出明确报错）：
+
+- 语句：`try/catch/finally`（诊断）、解构声明（诊断）
+- 函数：泛型约束 `where T: I`（诊断）、`Callback` 类型的函数指针调用、
+  函数重载（同名后者覆盖）、可变参数 `...`；
+  **命名函数赋给 `function(...)` 类型值**（当前函数类型值按闭包 `env[0]=代码地址`
+  解释，裸函数名传进去会崩；替代写法是用接口或 `Call(addr)`）
+- 类型：`Ptr<T>`/`&`/`*`/`unsafe`、固定长度数组 `T[N]`（按动态数组处理）、
+  `Object` 根类型（按 `any`）、`int8/16/32`、`float32`（统一 64 位存储）
+- 类与接口：泛型 Interface、接口聚合、可见性检查、`override` 校验、ARC（引用计数）
+- 并发：`run`、`Task` API（除 `await` 外）、事件总线
+- 模块：ELF 导出表、导出名改写、Struct/Ptr 的 C 映射、链接外部静态库
+- 集合：函数式 `map/filter/reduce`（可用 Lambda 手写）
+
+## 六、性能基准
+
+`benchmarks/` 用同一套算法分别实现 C / Go / YI 十二个基准（`bash benchmarks/run.sh`）。
+调节 `compiler/opt.y` 与 `codegen.y` 时以它为准；`-v` 会打印各优化 pass 的命中数，
+例如：
+
+```
+[优化] -O2：折叠 91 处，化简 0 处，常量分支 1 处，字面量拼接 0 处，
+       常量传播 19 处，死代码 8 处，强度削弱 94 处，内联 0 处
+```
+
+基准覆盖：整数乘加、递归、动态数组、哈希表、短字符串、快排、矩阵乘加、
+对象分配 + 接口派发、双精度数学、字节缓冲、筛法、字符串键哈希。
+
+## 七、调试信息
+
+编译时同时写出 `<目标>.dbg`（文本符号表，供 [debugger/](../debugger/README.md) 使用）：
+
+```
+# YI DEBUG 1
+IMAGEBASE 0x140000000
+FILE <idx> <路径>
+SYM 0x<虚拟地址> <函数符号名>
+LINE 0x<虚拟地址> <文件idx> <行号>
+```

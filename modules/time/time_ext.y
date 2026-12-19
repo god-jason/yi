@@ -3,29 +3,29 @@
 // 时间工具（平台无关），包装内建 Date / Timer。
 // ============================================================================
 
-function time_nowMs(): int {
+export function time_nowMs(): int {
     return Date.now()
 }
 
-function time_elapsedMs(startMs: int): int {
+export function time_elapsedMs(startMs: int): int {
     return Date.now() - startMs
 }
 
 /* 按格式输出当前时间，fmt 形如 "%Y-%m-%d %H:%M:%S"（由运行时实现） */
-function time_formatNow(fmt: string): string {
+export function time_formatNow(fmt: string): string {
     return Date.format(Date.now(), fmt)
 }
 
-function time_formatMs(ms: int, fmt: string): string {
+export function time_formatMs(ms: int, fmt: string): string {
     return Date.format(ms, fmt)
 }
 
-function time_sleepMs(ms: int): void {
+export function time_sleepMs(ms: int): void {
     Timer.sleep(ms)
 }
 
 /* 毫秒 -> "Xh Ym Zs" 形式 */
-function time_durationText(ms: int): string {
+export function time_durationText(ms: int): string {
     var total = ms / 1000
     var s = total % 60
     var m = (total / 60) % 60
@@ -39,25 +39,25 @@ function time_durationText(ms: int): string {
     return (string)s + "s"
 }
 
-function time_formatDate(ms: int): string {
+export function time_formatDate(ms: int): string {
     return Date.format(ms, "%Y-%m-%d")
 }
 
-function time_formatClock(ms: int): string {
+export function time_formatClock(ms: int): string {
     return Date.format(ms, "%H:%M:%S")
 }
 
-function time_formatFull(ms: int): string {
+export function time_formatFull(ms: int): string {
     return Date.format(ms, "%Y-%m-%d %H:%M:%S")
 }
 
 /* 毫秒 -> 秒（向下取整） */
-function time_toSeconds(ms: int): int {
+export function time_toSeconds(ms: int): int {
     return ms / 1000
 }
 
 /* 秒 -> "时:分:秒" */
-function time_clockText(totalSeconds: int): string {
+export function time_clockText(totalSeconds: int): string {
     var t = totalSeconds
     if t < 0 {
         t = 0
@@ -69,7 +69,7 @@ function time_clockText(totalSeconds: int): string {
            str_padLeft((string)s, 2, "0")
 }
 
-function time_isLeapYear(y: int): bool {
+export function time_isLeapYear(y: int): bool {
     if y % 400 == 0 {
         return true
     }
@@ -79,7 +79,7 @@ function time_isLeapYear(y: int): bool {
     return y % 4 == 0
 }
 
-function time_daysInMonth(y: int, m: int): int {
+export function time_daysInMonth(y: int, m: int): int {
     if m == 2 {
         if time_isLeapYear(y) {
             return 29
@@ -96,7 +96,7 @@ function time_daysInMonth(y: int, m: int): int {
 }
 
 /* 计时器：返回耗时（毫秒），用于基准测试 */
-function time_bench(label: string, startMs: int): int {
+export function time_bench(label: string, startMs: int): int {
     var cost = time_elapsedMs(startMs)
     print("[bench] " + label + " " + (string)cost + " ms")
     return cost

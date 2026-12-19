@@ -1,7 +1,45 @@
-// 28 标准库 log：日志级别与 Logger
-function main(): void {
-    var logger = new Logger("演示", LogLevel.DEBUG)
+// 28 标准库 log：Logger 接口、DefaultLogger 实现、可替换的全局默认日志
+/* 自定义日志器：实现 Logger 的四个方法即可（这里把日志收集到数组里） */
+class MemoryLogger {
+    var lines: Array<string>
+    var level: LogLevel = LogLevel.DEBUG
 
+    init() {
+        this.lines = []
+    }
+
+    setLevel(level: LogLevel): void {
+        this.level = level
+    }
+
+    push(kind: string, msg: string): void {
+        this.lines.add(kind + "|" + msg)
+    }
+
+    debug(msg: string): void {
+        this.push("D", msg)
+    }
+
+    info(msg: string): void {
+        this.push("I", msg)
+    }
+
+    warn(msg: string): void {
+        this.push("W", msg)
+    }
+
+    error(msg: string): void {
+        this.push("E", msg)
+    }
+
+    count(): int {
+        return this.lines.length
+    }
+}
+
+function main(): void {
+    /* --- 1) DefaultLogger：分级过滤 + 历史 */
+    var logger = new DefaultLogger("演示", LogLevel.DEBUG)
     logger.debug("调试信息")
     logger.info("普通信息")
     logger.warn("警告信息")
@@ -16,4 +54,16 @@ function main(): void {
     print("级别名(INFO) " + log_levelName(LogLevel.INFO))
     print("级别名(DEBUG) " + log_levelName(LogLevel.DEBUG))
     print("级别名(ERROR) " + log_levelName(LogLevel.ERROR))
+
+    /* --- 2) 替换全局默认日志：log_info 等入口随之改道 */
+    var mem = new MemoryLogger()
+    log_setDefault(mem)
+    log_info("写进内存日志")
+    log_warn("第二条")
+    print("内存日志 " + (string)mem.count() + " 条，最后 " + mem.lines[1])
+
+    /* --- 3) 复位：回到内置 DefaultLogger（tag=app，级别 INFO） */
+    log_setDefault(nil)
+    log_info("回到默认日志")
+    log_debug("默认级别下这条不显示")
 }

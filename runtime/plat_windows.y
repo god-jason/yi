@@ -27,12 +27,21 @@ extern function Sleep(ms: int): void
 extern function SetConsoleOutputCP(cp: int): int
 extern function SetConsoleCP(cp: int): int
 extern function GetConsoleOutputCP(): int
+extern function CreateMutexA(attr: int, owner: int, name: int): int
+extern function ReleaseMutex(h: int): int
+
+/* 堆分配锁的互斥量句柄（rt_plat_init 中创建；0 表示未创建） */
+var g_heap_mutex: int = 0
 
 /* 启动初始化：把控制台输入/输出代码页切到 UTF-8（65001）。
  * 程序内部字符串一律 UTF-8，Windows 控制台默认 GBK，不切换就会乱码。 */
 function rt_plat_init(): void {
     SetConsoleOutputCP(65001)
     SetConsoleCP(65001)
+    /* 堆锁：必须在任何线程创建之前建立 */
+    if g_heap_mutex == 0 {
+        g_heap_mutex = CreateMutexA(0, 0, 0)
+    }
 }
 
 function rt_plat_alloc(n: int): int {
@@ -143,4 +152,60 @@ function rt_args(): int {
     Memory.store(pair, 0, n)
     Memory.store(pair, 8, argv)
     return pair
+}
+
+/* ------------------------------------------------------------ 任务线程 */
+/* async 任务：thunk 的签名是 (ctx: int): int，与线程过程 (LPVOID): DWORD 的
+ * 寄存器约定一致（Win64 第 1 个整型实参都在 rcx），可直接作为线程入口。 */
+extern function CreateThread(attr: int, stackSize: int, start: int, param: int,
+                             flags: int, tidPtr: int): int
+extern function WaitForSingleObject(h: int, ms: int): int
+extern function CloseHandle(h: int): int
+
+function rt_task_spawn(thunk: int, ctx: int): int {
+    if thunk == 0 {
+        return 0
+    }
+    return CreateThread(0, 0, thunk, ctx, 0, 0)
+}
+
+/* 线程模块（modules/thread）的入口：
+ * 线程体是闭包值（env 指针），由 rt_task_entry 以闭包方式调用。 */
+function rt_task_entry(env: int): int {
+    rt_invoke0(env)
+    return 0
+}
+
+function rt_task_start(env: int): int {
+    if env == 0 {
+        return 0
+    }
+    return CreateThread(0, 0, Memory.fnAddr(rt_task_entry), env, 0, 0)
+}
+
+function rt_task_join(h: int): void {
+    if h == 0 {
+        return
+    }
+    /* INFINITE = 0xFFFFFFFF */
+    WaitForSingleObject(h, 4294967295)
+    CloseHandle(h)
+}
+
+/* ------------------------------------------------------- 堆分配锁
+ * 多线程共享 bump 分配器：用进程内互斥量把 rt_alloc 串行化。
+ * 句柄在 rt_plat_init 里（主线程、起线程之前）创建，避免竞态。 */
+function rt_heap_lock(): void {
+    if g_heap_mutex == 0 {
+        return
+    }
+    /* INFINITE = 0xFFFFFFFF */
+    WaitForSingleObject(g_heap_mutex, 4294967295)
+}
+
+function rt_heap_unlock(): void {
+    if g_heap_mutex == 0 {
+        return
+    }
+    ReleaseMutex(g_heap_mutex)
 }

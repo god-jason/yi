@@ -4,7 +4,7 @@
 // ============================================================================
 
 /* 重复 n 次 */
-function str_repeat(s: string, n: int): string {
+export function str_repeat(s: string, n: int): string {
     var out = ""
     var i = 0
     while i < n {
@@ -15,7 +15,7 @@ function str_repeat(s: string, n: int): string {
 }
 
 /* 左侧补 pad 直到宽度为 width */
-function str_padLeft(s: string, width: int, pad: string): string {
+export function str_padLeft(s: string, width: int, pad: string): string {
     var out = s
     if pad.length == 0 {
         return out
@@ -27,7 +27,7 @@ function str_padLeft(s: string, width: int, pad: string): string {
 }
 
 /* 右侧补 pad 直到宽度为 width */
-function str_padRight(s: string, width: int, pad: string): string {
+export function str_padRight(s: string, width: int, pad: string): string {
     var out = s
     if pad.length == 0 {
         return out
@@ -38,7 +38,7 @@ function str_padRight(s: string, width: int, pad: string): string {
     return out
 }
 
-function str_isDigit(s: string): bool {
+export function str_isDigit(s: string): bool {
     if s.length == 0 {
         return false
     }
@@ -53,7 +53,7 @@ function str_isDigit(s: string): bool {
     return true
 }
 
-function str_isAlpha(s: string): bool {
+export function str_isAlpha(s: string): bool {
     if s.length == 0 {
         return false
     }
@@ -70,12 +70,12 @@ function str_isAlpha(s: string): bool {
     return true
 }
 
-function str_isSpaceChar(c: int): bool {
+export function str_isSpaceChar(c: int): bool {
     return c == 32 || c == 9 || c == 13 || c == 10
 }
 
 /* 去掉左侧空白 */
-function str_trimLeft(s: string): string {
+export function str_trimLeft(s: string): string {
     var i = 0
     while i < s.length {
         if !str_isSpaceChar(s.charCodeAt(i)) {
@@ -87,7 +87,7 @@ function str_trimLeft(s: string): string {
 }
 
 /* 去掉右侧空白 */
-function str_trimRight(s: string): string {
+export function str_trimRight(s: string): string {
     var n = s.length
     while n > 0 {
         if !str_isSpaceChar(s.charCodeAt(n - 1)) {
@@ -99,7 +99,7 @@ function str_trimRight(s: string): string {
 }
 
 /* 统计子串出现次数（不重叠） */
-function str_count(s: string, sub: string): int {
+export function str_count(s: string, sub: string): int {
     if sub.length == 0 {
         return 0
     }
@@ -117,7 +117,7 @@ function str_count(s: string, sub: string): int {
 }
 
 /* 按分隔符切分为数组 */
-function str_splitTo(s: string, sep: string): Array<string> {
+export function str_splitTo(s: string, sep: string): Array<string> {
     var out: Array<string> = []
     if sep.length == 0 {
         out.add(s)
@@ -139,7 +139,7 @@ function str_splitTo(s: string, sep: string): Array<string> {
 }
 
 /* 用分隔符连接字符串数组 */
-function str_join(xs: Array<string>, sep: string): string {
+export function str_join(xs: Array<string>, sep: string): string {
     var out = ""
     var i = 0
     while i < xs.length {
@@ -152,7 +152,7 @@ function str_join(xs: Array<string>, sep: string): string {
     return out
 }
 
-function str_reverse(s: string): string {
+export function str_reverse(s: string): string {
     var out = ""
     var i = s.length - 1
     while i >= 0 {
@@ -163,7 +163,7 @@ function str_reverse(s: string): string {
 }
 
 /* 十六进制字符串（不含前缀） */
-function str_hex(value: int, digits: int): string {
+export function str_hex(value: int, digits: int): string {
     var alphabet = "0123456789abcdef"
     var v = value
     var negative = false
@@ -188,7 +188,7 @@ function str_hex(value: int, digits: int): string {
 }
 
 /* 十六进制字符串转整数（支持前导 0x，非法字符停止） */
-function str_hexToInt(s: string): int {
+export function str_hexToInt(s: string): int {
     var text = s
     if text.startsWith("0x") || text.startsWith("0X") {
         text = text.substring(2, text.length - 2)
@@ -214,24 +214,24 @@ function str_hexToInt(s: string): int {
     return v
 }
 
-function str_indexOf(s: string, sub: string): int {
+export function str_indexOf(s: string, sub: string): int {
     return s.indexOf(sub)
 }
 
-function str_contains(s: string, sub: string): bool {
+export function str_contains(s: string, sub: string): bool {
     return s.contains(sub)
 }
 
-function str_startsWith(s: string, pre: string): bool {
+export function str_startsWith(s: string, pre: string): bool {
     return s.startsWith(pre)
 }
 
-function str_endsWith(s: string, suf: string): bool {
+export function str_endsWith(s: string, suf: string): bool {
     return s.endsWith(suf)
 }
 
 /* 子串：从 start 起 cnt 个字符（越界裁剪） */
-function str_slice(s: string, start: int, cnt: int): string {
+export function str_slice(s: string, start: int, cnt: int): string {
     var st = start
     var n = cnt
     if st < 0 {
@@ -246,27 +246,27 @@ function str_slice(s: string, start: int, cnt: int): string {
     return s.substring(st, n)
 }
 
-function str_replace(s: string, from: string, to: string): string {
+export function str_replace(s: string, from: string, to: string): string {
     return s.replace(from, to)
 }
 
-function str_upper(s: string): string {
+export function str_upper(s: string): string {
     return s.toUpperCase()
 }
 
-function str_lower(s: string): string {
+export function str_lower(s: string): string {
     return s.toLowerCase()
 }
 
-function str_toInt(s: string): int {
+export function str_toInt(s: string): int {
     return Number.parseInt(s)
 }
 
-function str_toFloat(s: string): float {
+export function str_toFloat(s: string): float {
     return Number.parseFloat(s)
 }
 
-function str_charAt(s: string, i: int): string {
+export function str_charAt(s: string, i: int): string {
     if i < 0 || i >= s.length {
         return ""
     }
@@ -274,7 +274,7 @@ function str_charAt(s: string, i: int): string {
 }
 
 /* 居中补齐（左右加 pad，总宽 width） */
-function str_padCenter(s: string, width: int, pad: string): string {
+export function str_padCenter(s: string, width: int, pad: string): string {
     var out = s
     if pad.length == 0 {
         return out
@@ -292,7 +292,7 @@ function str_padCenter(s: string, width: int, pad: string): string {
 }
 
 /* 首字母大写，其余不变 */
-function str_capitalize(s: string): string {
+export function str_capitalize(s: string): string {
     if s.length == 0 {
         return s
     }
@@ -304,7 +304,7 @@ function str_capitalize(s: string): string {
     return head + s.substring(1, s.length - 1)
 }
 
-function str_isUpper(s: string): bool {
+export function str_isUpper(s: string): bool {
     if s.length == 0 {
         return false
     }
@@ -319,7 +319,7 @@ function str_isUpper(s: string): bool {
     return true
 }
 
-function str_isLower(s: string): bool {
+export function str_isLower(s: string): bool {
     if s.length == 0 {
         return false
     }
@@ -335,7 +335,7 @@ function str_isLower(s: string): bool {
 }
 
 /* 单词计数：以空白分隔 */
-function str_countWords(s: string): int {
+export function str_countWords(s: string): int {
     var n = 0
     var inWord = false
     var i = 0
@@ -353,12 +353,12 @@ function str_countWords(s: string): int {
 }
 
 /* 比较忽略大小写 */
-function str_equalsIgnoreCase(a: string, b: string): bool {
+export function str_equalsIgnoreCase(a: string, b: string): bool {
     return a.toLowerCase() == b.toLowerCase()
 }
 
 /* 左侧去零（"0007" -> "7"） */
-function str_stripLeadingZeros(s: string): string {
+export function str_stripLeadingZeros(s: string): string {
     var i = 0
     while i < s.length - 1 && s.charCodeAt(i) == 48 {
         i += 1

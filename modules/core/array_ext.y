@@ -3,7 +3,7 @@
 // 数组/序列工具（平台无关），名字以 arr_ 前缀。
 // ============================================================================
 
-function arr_sum(xs: Array<int>): int {
+export function arr_sum(xs: Array<int>): int {
     var total = 0
     for v in xs {
         total += v
@@ -11,7 +11,7 @@ function arr_sum(xs: Array<int>): int {
     return total
 }
 
-function arr_max(xs: Array<int>): int {
+export function arr_max(xs: Array<int>): int {
     if xs.length == 0 {
         return 0
     }
@@ -26,7 +26,7 @@ function arr_max(xs: Array<int>): int {
     return best
 }
 
-function arr_min(xs: Array<int>): int {
+export function arr_min(xs: Array<int>): int {
     if xs.length == 0 {
         return 0
     }
@@ -41,14 +41,14 @@ function arr_min(xs: Array<int>): int {
     return best
 }
 
-function arr_average(xs: Array<int>): float {
+export function arr_average(xs: Array<int>): float {
     if xs.length == 0 {
         return 0.0
     }
     return (float)arr_sum(xs) / (float)xs.length
 }
 
-function arr_joinInts(xs: Array<int>, sep: string): string {
+export function arr_joinInts(xs: Array<int>, sep: string): string {
     var out = ""
     var i = 0
     while i < xs.length {
@@ -61,7 +61,7 @@ function arr_joinInts(xs: Array<int>, sep: string): string {
     return out
 }
 
-function arr_containsStr(xs: Array<string>, s: string): bool {
+export function arr_containsStr(xs: Array<string>, s: string): bool {
     var i = 0
     while i < xs.length {
         if xs[i] == s {
@@ -72,7 +72,7 @@ function arr_containsStr(xs: Array<string>, s: string): bool {
     return false
 }
 
-function arr_indexOfStr(xs: Array<string>, s: string): int {
+export function arr_indexOfStr(xs: Array<string>, s: string): int {
     var i = 0
     while i < xs.length {
         if xs[i] == s {
@@ -84,7 +84,7 @@ function arr_indexOfStr(xs: Array<string>, s: string): int {
 }
 
 /* 反转并返回新数组（不修改入参） */
-function arr_reversedInts(xs: Array<int>): Array<int> {
+export function arr_reversedInts(xs: Array<int>): Array<int> {
     var out: Array<int> = []
     var i = xs.length - 1
     while i >= 0 {
@@ -95,7 +95,7 @@ function arr_reversedInts(xs: Array<int>): Array<int> {
 }
 
 /* 排序：插入排序，升序 */
-function arr_sortedInts(xs: Array<int>): Array<int> {
+export function arr_sortedInts(xs: Array<int>): Array<int> {
     var out: Array<int> = []
     var i = 0
     while i < xs.length {
@@ -116,7 +116,7 @@ function arr_sortedInts(xs: Array<int>): Array<int> {
 }
 
 /* 区间计数：值落在 [lo, hi] 的元素个数 */
-function arr_countInRange(xs: Array<int>, lo: int, hi: int): int {
+export function arr_countInRange(xs: Array<int>, lo: int, hi: int): int {
     var n = 0
     for v in xs {
         if v >= lo && v <= hi {
@@ -127,7 +127,7 @@ function arr_countInRange(xs: Array<int>, lo: int, hi: int): int {
 }
 
 /* 复制一份整数数组 */
-function arr_copyInts(xs: Array<int>): Array<int> {
+export function arr_copyInts(xs: Array<int>): Array<int> {
     var out: Array<int> = []
     for v in xs {
         out.add(v)
@@ -136,7 +136,7 @@ function arr_copyInts(xs: Array<int>): Array<int> {
 }
 
 /* n 个 v 的数组 */
-function arr_fill(n: int, v: int): Array<int> {
+export function arr_fill(n: int, v: int): Array<int> {
     var out: Array<int> = []
     var i = 0
     while i < n {
@@ -147,7 +147,7 @@ function arr_fill(n: int, v: int): Array<int> {
 }
 
 /* 截取 [start, start+cnt) 的子数组（越界自动裁剪） */
-function arr_slice(xs: Array<int>, start: int, cnt: int): Array<int> {
+export function arr_slice(xs: Array<int>, start: int, cnt: int): Array<int> {
     var out: Array<int> = []
     var s = start
     var n = cnt
@@ -169,7 +169,7 @@ function arr_slice(xs: Array<int>, start: int, cnt: int): Array<int> {
 }
 
 /* 去重（保持首次出现的顺序） */
-function arr_uniqueInts(xs: Array<int>): Array<int> {
+export function arr_uniqueInts(xs: Array<int>): Array<int> {
     var out: Array<int> = []
     for v in xs {
         if out.indexOf(v) < 0 {
@@ -179,11 +179,11 @@ function arr_uniqueInts(xs: Array<int>): Array<int> {
     return out
 }
 
-function arr_findInt(xs: Array<int>, v: int): int {
+export function arr_findInt(xs: Array<int>, v: int): int {
     return xs.indexOf(v)
 }
 
-function arr_concatInts(a: Array<int>, b: Array<int>): Array<int> {
+export function arr_concatInts(a: Array<int>, b: Array<int>): Array<int> {
     var out: Array<int> = []
     for v in a {
         out.add(v)
@@ -195,7 +195,7 @@ function arr_concatInts(a: Array<int>, b: Array<int>): Array<int> {
 }
 
 /* 有序数组二分查找，返回下标或 -1 */
-function arr_binarySearchInt(sorted: Array<int>, v: int): int {
+export function arr_binarySearchInt(sorted: Array<int>, v: int): int {
     var lo = 0
     var hi = sorted.length - 1
     while lo <= hi {
@@ -212,7 +212,7 @@ function arr_binarySearchInt(sorted: Array<int>, v: int): int {
     return -1
 }
 
-function arr_sumFloat(xs: Array<float>): float {
+export function arr_sumFloat(xs: Array<float>): float {
     var total = 0.0
     for v in xs {
         total += v
@@ -220,7 +220,7 @@ function arr_sumFloat(xs: Array<float>): float {
     return total
 }
 
-function arr_maxFloat(xs: Array<float>): float {
+export function arr_maxFloat(xs: Array<float>): float {
     if xs.length == 0 {
         return 0.0
     }
@@ -235,7 +235,7 @@ function arr_maxFloat(xs: Array<float>): float {
     return best
 }
 
-function arr_minFloat(xs: Array<float>): float {
+export function arr_minFloat(xs: Array<float>): float {
     if xs.length == 0 {
         return 0.0
     }
@@ -251,7 +251,7 @@ function arr_minFloat(xs: Array<float>): float {
 }
 
 /* 字符串数组排序（插入排序，字典序） */
-function arr_sortedStr(xs: Array<string>): Array<string> {
+export function arr_sortedStr(xs: Array<string>): Array<string> {
     var out: Array<string> = []
     var i = 0
     while i < xs.length {
@@ -272,7 +272,7 @@ function arr_sortedStr(xs: Array<string>): Array<string> {
 }
 
 /* 原地旋转：把前 k 个元素挪到末尾 */
-function arr_rotateInts(xs: Array<int>, k: int): Array<int> {
+export function arr_rotateInts(xs: Array<int>, k: int): Array<int> {
     var n = xs.length
     var out: Array<int> = []
     if n == 0 {
@@ -291,7 +291,7 @@ function arr_rotateInts(xs: Array<int>, k: int): Array<int> {
 }
 
 /* 高阶函数：map / filter / reduce（int 与 string 两个常用实例） */
-function arr_mapInt(xs: Array<int>, f: function(int): int): Array<int> {
+export function arr_mapInt(xs: Array<int>, f: function(int): int): Array<int> {
     var out: Array<int> = []
     var i = 0
     while i < xs.length {
@@ -301,7 +301,7 @@ function arr_mapInt(xs: Array<int>, f: function(int): int): Array<int> {
     return out
 }
 
-function arr_filterInt(xs: Array<int>, f: function(int): bool): Array<int> {
+export function arr_filterInt(xs: Array<int>, f: function(int): bool): Array<int> {
     var out: Array<int> = []
     var i = 0
     while i < xs.length {
@@ -313,7 +313,7 @@ function arr_filterInt(xs: Array<int>, f: function(int): bool): Array<int> {
     return out
 }
 
-function arr_reduceInt(xs: Array<int>, init: int, f: function(int, int): int): int {
+export function arr_reduceInt(xs: Array<int>, init: int, f: function(int, int): int): int {
     var acc = init
     var i = 0
     while i < xs.length {
@@ -323,7 +323,7 @@ function arr_reduceInt(xs: Array<int>, init: int, f: function(int, int): int): i
     return acc
 }
 
-function arr_eachInt(xs: Array<int>, f: function(int): void): void {
+export function arr_eachInt(xs: Array<int>, f: function(int): void): void {
     var i = 0
     while i < xs.length {
         f(xs[i])
@@ -331,7 +331,7 @@ function arr_eachInt(xs: Array<int>, f: function(int): void): void {
     }
 }
 
-function arr_mapStr(xs: Array<string>, f: function(string): string): Array<string> {
+export function arr_mapStr(xs: Array<string>, f: function(string): string): Array<string> {
     var out: Array<string> = []
     var i = 0
     while i < xs.length {
@@ -341,7 +341,7 @@ function arr_mapStr(xs: Array<string>, f: function(string): string): Array<strin
     return out
 }
 
-function arr_filterStr(xs: Array<string>, f: function(string): bool): Array<string> {
+export function arr_filterStr(xs: Array<string>, f: function(string): bool): Array<string> {
     var out: Array<string> = []
     var i = 0
     while i < xs.length {
@@ -353,7 +353,7 @@ function arr_filterStr(xs: Array<string>, f: function(string): bool): Array<stri
     return out
 }
 
-function arr_reduceStr(xs: Array<string>, init: string, f: function(string, string): string): string {
+export function arr_reduceStr(xs: Array<string>, init: string, f: function(string, string): string): string {
     var acc = init
     var i = 0
     while i < xs.length {
@@ -364,7 +364,7 @@ function arr_reduceStr(xs: Array<string>, init: string, f: function(string, stri
 }
 
 /* 原地排序（比较函数返回 true 表示 a 应排在 b 前），插入排序，稳定 */
-function arr_sortIntsBy(xs: Array<int>, less: function(int, int): bool): void {
+export function arr_sortIntsBy(xs: Array<int>, less: function(int, int): bool): void {
     var i = 1
     while i < xs.length {
         var v = xs[i]

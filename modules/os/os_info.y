@@ -3,19 +3,19 @@
 // 系统信息（平台无关部分）；平台实现位于 os_info_windows.y / os_info_linux.y。
 // ============================================================================
 
-function os_info_platform(): string {
+export function os_info_platform(): string {
     return os_platform()
 }
 
-function os_info_cwd(): string {
+export function os_info_cwd(): string {
     return os.getcwd()
 }
 
-function os_info_pid(): int {
+export function os_info_pid(): int {
     return os.getpid()
 }
 
-function os_info_env(name: string, fallback: string): string {
+export function os_info_env(name: string, fallback: string): string {
     var v = os.getenv(name)
     if v.length == 0 {
         return fallback
@@ -24,12 +24,12 @@ function os_info_env(name: string, fallback: string): string {
 }
 
 /* 形如 "windows/x64 pid=123 cwd=..." 的一行摘要 */
-function os_info_summary(): string {
+export function os_info_summary(): string {
     return os_platform() + "/" + os_arch() + " pid=" + (string)os.getpid() +
            " cwd=" + os.getcwd()
 }
 
-function os_info_args(): Array<string> {
+export function os_info_args(): Array<string> {
     var out: Array<string> = []
     var i = 1
     while i < os.argc() {
@@ -39,31 +39,31 @@ function os_info_args(): Array<string> {
     return out
 }
 
-function os_info_argCount(): int {
+export function os_info_argCount(): int {
     return os.argc()
 }
 
-function os_info_argAt(i: int, fallback: string): string {
+export function os_info_argAt(i: int, fallback: string): string {
     if i < 0 || i >= os.argc() {
         return fallback
     }
     return os.argv(i)
 }
 
-function os_info_setEnv(name: string, value: string): bool {
+export function os_info_setEnv(name: string, value: string): bool {
     return os.setenv(name, value)
 }
 
-function os_info_mkdir(path: string): bool {
+export function os_info_mkdir(path: string): bool {
     return os.mkdir(path)
 }
 
 /* 执行命令并返回退出码 */
-function os_info_run(cmd: string): int {
+export function os_info_run(cmd: string): int {
     return os.exec(cmd)
 }
 
-function os_info_exit(code: int): void {
+export function os_info_exit(code: int): void {
     os.exit(code)
 }
 

@@ -3,11 +3,11 @@
 // 目标为 windows 时自动参与编译（Go 风格后缀）。
 // ============================================================================
 
-function os_platform(): string {
+export function os_platform(): string {
     return "windows"
 }
 
-function os_arch(): string {
+export function os_arch(): string {
     var pa = os.getenv("PROCESSOR_ARCHITECTURE")
     if pa.length == 0 {
         return "x64"
@@ -21,7 +21,7 @@ function os_arch(): string {
     return "x64"
 }
 
-function os_tempDir(): string {
+export function os_tempDir(): string {
     var t = os.getenv("TEMP")
     if t.length == 0 {
         t = os.getenv("TMP")
@@ -29,6 +29,6 @@ function os_tempDir(): string {
     return t
 }
 
-function os_homeDir(): string {
+export function os_homeDir(): string {
     return os.getenv("USERPROFILE")
 }

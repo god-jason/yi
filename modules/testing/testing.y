@@ -5,7 +5,7 @@
 // ============================================================================
 
 /* 整数数组 -> "a,b,c"（断言失败信息用，本模块自包含） */
-function test_joinInts(xs: Array<int>): string {
+export function test_joinInts(xs: Array<int>): string {
     var out = ""
     var i = 0
     while i < xs.length {
@@ -18,7 +18,7 @@ function test_joinInts(xs: Array<int>): string {
     return out
 }
 
-class TestRun {
+export class TestRun {
     var passed: int = 0
     var failed: int = 0
     var failures: Array<string>

@@ -102,6 +102,11 @@ class Sym {
     var varargs: bool = false
     /* 匿名函数提升出来的合成函数（函数体已在 semaLambda 中检查过） */
     var is_lambda: bool = false
+    /* async function：调用点创建任务；thunk 是线程入口（ctx: int）: int */
+    var is_async: bool = false
+    var thunk: Sym
+    /* 声明带 export：跨包（modules/<包> 之间）可见 */
+    var exported: bool = false
 
     init(name: string, kind: string) {
         this.name = name
@@ -116,6 +121,8 @@ class Sym {
         this.ovs = nil
         this.varargs = false
         this.is_lambda = false
+        this.is_async = false
+        this.thunk = nil
     }
 }
 
@@ -137,6 +144,8 @@ class KClass {
     var tparams: Array<string>
     var resolved: bool = false
     var resolving: bool = false
+    /* 类型声明带 export：跨包可见 */
+    var exported: bool = false
 
     init(name: string, kind: string) {
         this.name = name
@@ -193,6 +202,10 @@ class Sema {
     var alias_trefs: Map<string, TypeRef>
     var alias_map: Map<string, T>
     var funcs: Array<Sym>
+    /* export function：需要写进 PE 导出表的函数 */
+    var exports: Array<Sym>
+    /* import：别名/模块名 → 包名（成员访问按包名解析） */
+    var imports: Map<string, string>
     var scopes: Array<Map<string, Sym>>
     var cur_class: KClass
     var cur_fn: Sym
@@ -202,8 +215,11 @@ class Sema {
     var cur_wheres: Map<string, KClass>
     var local_count: int = 0
     var loop_depth: int = 0
-    var next_iface_id: int = 1
     var errors: int = 0
+    /* 当前正在分析的声明所属包（跨包可见性检查用） */
+    var cur_pkg: string = ""
+    /* 已报过"未导出"的符号（pkg.name），避免同一处重复刷屏 */
+    var reported_noexport: Map<string, bool>
     /* 目标字长与对象头大小：64 位 8/24，32 位 4/20 */
     var word: int = 8
     var hdr: int = 24
@@ -213,6 +229,12 @@ class Sema {
     var cur_lambda: Node
     var lam_stack: Array<Node>
     var lam_count: int = 0
+
+    /* 泛型单态化：实例表（mangled 名 → 函数符号）与待分析队列 */
+    var insts: Map<string, Sym>
+    var pending: Array<Sym>
+    /* 正在分析 async 线程入口（thunk）内部：调用目标函数时不做任务包装 */
+    var in_thunk: bool = false
 
     var t_void: T
     var t_int: T
@@ -236,6 +258,8 @@ class Sema {
         this.alias_trefs = new Map<string, TypeRef>()
         this.alias_map = new Map<string, T>()
         this.funcs = []
+        this.exports = []
+        this.imports = new Map<string, string>()
         this.scopes = []
         this.cur_class = nil
         this.cur_fn = nil
@@ -246,6 +270,10 @@ class Sema {
         this.cur_lambda = nil
         this.lam_stack = []
         this.lam_count = 0
+        this.insts = new Map<string, Sym>()
+        this.pending = []
+        this.cur_pkg = ""
+        this.reported_noexport = new Map<string, bool>()
 
         this.t_void = new T("void", "void")
         this.t_int = new T("int", "int")
@@ -301,16 +329,48 @@ class Sema {
             }
             i -= 1
         }
+        /* 包内符号优先：模块代码里同名符号（含 extern 导入名）先找本包的，
+         * 避免用户程序里的同名函数把 net.connect 这类导入挤掉。 */
+        if this.cur_fn != nil && this.cur_fn.pkg.length > 0 {
+            var qn = this.cur_fn.pkg + "." + name
+            if this.globals.has(qn) {
+                return this.globals[qn]
+            }
+        }
         if this.globals.has(name) {
             return this.globals[name]
         }
         if this.class_map.has(name) {
             var kc = this.class_map[name]
             var s = new Sym(name, "class")
+            s.pkg = kc.pkg
+            s.exported = kc.exported
             s.ty = this.classType(kc)
             return s
         }
         return nil
+    }
+
+    /* 跨包可见性：runtime 与空包（工程自身代码）豁免，同包可见，
+     * 其余包必须声明 export。node 为 nil 时按当前行报错。 */
+    checkAccess(node: Node, pkg: string, name: string, exported: bool): void {
+        if exported || pkg.length == 0 || pkg == "runtime" || pkg == this.cur_pkg {
+            return
+        }
+        var key = pkg + "." + name
+        if this.reported_noexport.has(key) {
+            return
+        }
+        this.reported_noexport[key] = true
+        this.err(node, "S0060", "'" + key + "' 未导出：跨包使用需要在声明处加 export")
+    }
+
+    /* 类型定义跨包检查（类/接口/枚举） */
+    checkAccessClass(node: Node, kc: KClass): void {
+        if kc == nil {
+            return
+        }
+        this.checkAccess(node, kc.pkg, kc.name, kc.exported)
     }
 
     classType(kc: KClass): T {
@@ -482,6 +542,10 @@ class Sema {
         if tr == nil {
             return this.t_void
         }
+        /* 单态化克隆的类型引用：直接返回绑定的具体类型 */
+        if tr.rt != nil {
+            return tr.rt
+        }
         var n = tr.name
         /* 固定长度数组 T[N]：按"初始长度为 N 的动态数组"处理（先于基本类型名判断） */
         if tr.count > 0 {
@@ -559,6 +623,7 @@ class Sema {
         /* 用户/运行时定义的类优先（泛型容器 Array/Map/Set/Buffer 亦由
          * runtime/ 以类形式提供） */
         if this.class_map.has(n) {
+            this.checkAccessClass(nil, this.class_map[n])
             return this.classTypeWith(this.class_map[n], tr)
         }
         if n == "Array" || n == "List" {
@@ -600,6 +665,7 @@ class Sema {
         if this.globals.has(n) {
             var g = this.globals[n]
             if g.kind == "enumtype" && g.ty != nil {
+                this.checkAccess(nil, g.pkg, g.name, g.exported)
                 return g.ty
             }
         }
@@ -1117,6 +1183,38 @@ class Sema {
                 s.ret = this.t_string
                 return s
             }
+            /* 句柄式 IO（流实现用）：open/read/write/seek/close/flush。
+             * 句柄在 Windows 上是 FILE*，Linux 上是 fd；无效为 <0（Windows 为 0）。 */
+            if name == "open" {
+                s.cname = "yi_file_open"
+                s.ret = this.t_int
+                return s
+            }
+            if name == "read" {
+                s.cname = "yi_file_read"
+                s.ret = this.t_int
+                return s
+            }
+            if name == "write" {
+                s.cname = "yi_file_write"
+                s.ret = this.t_int
+                return s
+            }
+            if name == "seek" {
+                s.cname = "yi_file_seek"
+                s.ret = this.t_int
+                return s
+            }
+            if name == "close" {
+                s.cname = "yi_file_close"
+                s.ret = this.t_int
+                return s
+            }
+            if name == "flush" {
+                s.cname = "yi_file_flush"
+                s.ret = this.t_int
+                return s
+            }
             if name == "exists" {
                 s.cname = "yi_file_exists"
                 s.ret = this.t_bool
@@ -1135,6 +1233,12 @@ class Sema {
             if name == "remove" {
                 s.cname = "yi_file_remove"
                 s.ret = this.t_bool
+                return s
+            }
+            /* 列目录：返回以 "\n" 分隔的文件名（跳过 . 与 ..） */
+            if name == "listDir" {
+                s.cname = "yi_file_list"
+                s.ret = this.t_string
                 return s
             }
             if name == "size" {
@@ -1187,10 +1291,28 @@ class Sema {
                 s.ret = this.t_int
                 return s
             }
+            if name == "asString" {
+                /* 整数地址/句柄 → 字符串引用（位直通，不做数值格式化） */
+                s.cname = "yi_mem_asstr"
+                s.ret = this.t_string
+                return s
+            }
             if name == "bitsF64" {
                 /* 整数位模式 → 浮点 */
                 s.cname = "yi_mem_bitsf64"
                 s.ret = this.t_float
+                return s
+            }
+            if name == "ptr" {
+                /* 任意 8 字节值（函数值/闭包 env/指针）→ 整数，位直通 */
+                s.cname = "yi_mem_ptr"
+                s.ret = this.t_int
+                return s
+            }
+            if name == "frame" {
+                /* 当前帧指针（异常回溯 / 栈展开用） */
+                s.cname = "yi_mem_frame"
+                s.ret = this.t_int
                 return s
             }
             return nil
@@ -1239,6 +1361,7 @@ class Sema {
         }
         /* 第一遍：先登记全部类型与枚举，支持前向引用 */
         for d in this.prog.kids {
+            this.cur_pkg = d.pkg
             if d.kind == "class" || d.kind == "interface" {
                 if this.class_map.has(d.name) && this.class_map[d.name].pkg == d.pkg {
                     this.err(d, "S0002", "重复的类型声明 '" + d.name + "'")
@@ -1247,6 +1370,7 @@ class Sema {
                     kc.pkg = d.pkg
                     kc.node = d
                     kc.tparams = d.tparams
+                    kc.exported = d.exported
                     this.classes.add(kc)
                     this.class_map[d.name] = kc
                     if d.pkg.length > 0 {
@@ -1260,21 +1384,26 @@ class Sema {
                     esym.ty = et
                     esym.pkg = d.pkg
                     esym.enum_val = item.ival
+                    esym.exported = d.exported
                     this.globals[d.name + "." + item.name] = esym
                 }
                 var etype = new Sym(d.name, "enumtype")
                 etype.ty = et
                 etype.pkg = d.pkg
+                etype.exported = d.exported
                 this.globals[d.name] = etype
             }
         }
+        this.cur_pkg = ""
         /* 第二遍：函数与全局变量。包内名字同时登记为 "包名.名字"，
          * 裸名字只在该名字尚未被占用时登记（工程自身代码优先解析裸名字）。 */
         for d in this.prog.kids {
+            this.cur_pkg = d.pkg
             if d.kind == "function" {
                 var fs = new Sym(d.name, "func")
                 fs.pkg = d.pkg
                 fs.decl = d
+                fs.exported = d.exported
                 /* 泛型函数的类型参数在解析签名时就可见 */
                 var savedFt = this.cur_tparams
                 this.cur_tparams = d.tparams
@@ -1285,25 +1414,163 @@ class Sema {
                 }
                 this.cur_tparams = savedFt
                 this.funcs.add(fs)
+                if d.flag {
+                    /* export function：登记为导出符号（PE 导出表用） */
+                    this.exports.add(fs)
+                }
+                if d.is_async {
+                    fs.is_async = true
+                    if d.tparams.length > 0 {
+                        this.err(d, "S0048", "async 泛型函数暂不支持（请先去掉类型参数）")
+                    } else {
+                        this.makeThunk(fs)
+                    }
+                }
                 this.declareGlobalName(d.pkg, d.name, fs)
             } else if d.kind == "extern" {
-                /* 外部（C ABI）函数：直接按名字调用，不生成函数体 */
+                /* 外部（C ABI）函数：直接按名字调用，不生成函数体。
+                 * 包内按 "包名.名字" 登记，避免与用户程序同名函数冲突
+                 * （链接期仍按 C 原名导入）。 */
                 var es = new Sym(d.name, "extern")
                 es.pkg = d.pkg
                 es.decl = d
                 es.cname = d.name
                 es.ptypes = this.paramTypes(d)
                 es.ret = this.resolveType(d.tref)
-                this.globals[d.name] = es
+                /* 包内导出只登记 "包名.名字"：模块的 extern（如 winsock 的 connect）
+                 * 不占用用户程序的裸名字；模块内部通过 lookup 的包内优先规则解析。 */
+                if d.pkg.length == 0 {
+                    this.globals[d.name] = es
+                } else {
+                    this.globals[d.pkg + "." + d.name] = es
+                }
             } else if d.kind == "global" {
                 var gs = new Sym(d.name, "global")
                 gs.pkg = d.pkg
+                gs.exported = d.exported
                 gs.ty = this.resolveType(d.tref)
                 this.declareGlobalName(d.pkg, d.name, gs)
                 /* 挂到声明节点上，代码生成在 main 开头执行初始化表达式 */
                 d.sym = gs
             }
         }
+        this.cur_pkg = ""
+        /* 第三遍：import 声明（模块别名 + 选择性导入存在性校验） */
+        for d in this.prog.kids {
+            if d.kind != "import" {
+                continue
+            }
+            this.declareImport(d)
+        }
+    }
+
+    /* 模块导入：登记模块名/别名 → 包名；选择性导入做存在性校验。
+     * 多文件合并模型下裸名字仍然全局可见（向后兼容），限定形式为 pkg.name。 */
+    declareImport(d: Node): void {
+        var pkg = d.name
+        if this.isModuleName(pkg) || this.isModuleName(d.op) {
+            /* 内建模块（os/File/Math/...）由模块命名空间直接解析，无需登记 */
+            return
+        }
+        if d.text.length > 0 {
+            /* import "path"：源文件已由驱动并入编译单元，这里按目录推导包名 */
+            var seg = pkgOfPath(d.text)
+            if seg.length > 0 && seg != "runtime" {
+                this.imports[seg] = seg
+            }
+            return
+        }
+        if pkg.length == 0 {
+            return
+        }
+        var target = pkg
+        /* import core.array_ext：优先按完整名字找，找不到再退到末段包名 */
+        var probe = this.moduleProbe(pkg)
+        if probe.length > 0 {
+            target = probe
+        } else {
+            var dot = this.lastDot(pkg)
+            if dot >= 0 {
+                var tail = pkg.substring(dot + 1, pkg.length - dot - 1)
+                if this.moduleProbe(tail).length > 0 {
+                    target = tail
+                } else {
+                    this.err(d, "S0045", "未知模块 '" + pkg + "'")
+                    return
+                }
+            } else {
+                this.err(d, "S0045", "未知模块 '" + pkg + "'")
+                return
+            }
+        }
+        this.imports[target] = target
+        if d.op.length > 0 {
+            this.imports[d.op] = target
+        }
+        if d.kids.length > 0 {
+            for nm in d.kids {
+                if !this.globals.has(target + "." + nm) {
+                    this.err(d, "S0046", "模块 '" + target + "' 没有导出名 '" + nm + "'")
+                }
+            }
+        }
+    }
+
+    /* 包名候选：globals 里存在 "<pkg>.<某个名字>" 即认为该包存在 */
+    moduleProbe(pkg: string): string {
+        if pkg.length == 0 {
+            return ""
+        }
+        for f in this.funcs {
+            if f.pkg == pkg {
+                return pkg
+            }
+        }
+        for kc in this.classes {
+            if kc.pkg == pkg {
+                return pkg
+            }
+        }
+        return ""
+    }
+
+    lastDot(s: string): int {
+        var idx = -1
+        var i = 0
+        while i < s.length {
+            if s.charCodeAt(i) == 46 {
+                idx = i
+            }
+            i += 1
+        }
+        return idx
+    }
+
+    lastSegment(s: string): string {
+        var i = s.length - 1
+        while i >= 0 {
+            var c = s.charCodeAt(i)
+            if c == 47 || c == 92 || c == 46 {
+                return s.substring(i + 1, s.length - i - 1)
+            }
+            i -= 1
+        }
+        return s
+    }
+
+    /* 模块限定成员：pkg.member / 别名.member */
+    importMember(mod: string, name: string): Sym {
+        if !this.imports.has(mod) {
+            return nil
+        }
+        var pkg = this.imports[mod]
+        var key = pkg + "." + name
+        if this.globals.has(key) {
+            var s = this.globals[key]
+            this.checkAccess(nil, s.pkg, s.name, s.exported)
+            return s
+        }
+        return nil
     }
 
     /* 包内符号登记：pkg.name 一定登记；裸名字仅在未被其它包占用时登记 */
@@ -1479,6 +1746,8 @@ class Sema {
             kc.resolved = true
             return
         }
+        var savedPkg = this.cur_pkg
+        this.cur_pkg = kc.pkg
         var savedTp = this.cur_tparams
         this.cur_tparams = kc.tparams
         if kc.node.a != nil {
@@ -1495,8 +1764,10 @@ class Sema {
             }
         }
         if kc.kind == "interface" {
-            kc.iface_id = this.next_iface_id
-            this.next_iface_id += 1
+            /* 接口 id 用"包名.接口名"的稳定哈希：与文件顺序、参与编译的文件集合
+             * 无关，库单元的 .yar 缓存因此可以跨程序复用（顺序编号会把 id 编进
+             * 缓存的目标文件，换个文件顺序就对不上，运行期接口派发崩溃）。 */
+            kc.iface_id = this.ifaceIdOf(kc.pkg, kc.name)
             /* 接口方法（含父接口的） */
             for m in kc.node.kids {
                 if m.kind == "imethod" {
@@ -1557,7 +1828,11 @@ class Sema {
         }
         for mem in kc.node.params {
             if mem.kind == "method" || mem.kind == "init" || mem.kind == "getter" ||
-               mem.kind == "setter" {
+               mem.kind == "setter" || mem.kind == "deinit" {
+                if mem.kind == "deinit" {
+                    /* deinit()：析构钩子，离开作用域时由代码生成调用 */
+                    mem.name = "deinit"
+                }
                 var m = new Sym(mem.name, "method")
                 m.pkg = kc.pkg
                 if mem.kind == "init" {
@@ -1568,10 +1843,10 @@ class Sema {
                 m.is_static = mem.flag
                 m.ptypes = this.paramTypes(mem)
                 m.ret = this.resolveType(mem.tref)
-                if mem.kind == "init" || mem.kind == "setter" {
+                if mem.kind == "init" || mem.kind == "setter" || mem.kind == "deinit" {
                     m.ret = this.t_void
                 }
-                if !m.is_static && mem.kind != "init" {
+                if !m.is_static && mem.kind != "init" && mem.kind != "deinit" {
                     var inherited: Sym = nil
                     if kc.parent != nil {
                         inherited = kc.parent.findMethod(mem.name)
@@ -1592,6 +1867,67 @@ class Sema {
         kc.resolved = true
         kc.resolving = false
         this.cur_tparams = savedTp
+        this.cur_pkg = savedPkg
+    }
+
+    /* 接口 id：名字的 31 位 FNV-1a（0 保留为"无接口"） */
+    ifaceIdOf(pkg: string, name: string): int {
+        var s = pkg + "." + name
+        var h = 2166136261
+        var i = 0
+        while i < s.length {
+            h = ((h ^ s.charCodeAt(i)) * 16777619) & 4294967295
+            i += 1
+        }
+        var id = h & 2147483647
+        if id == 0 {
+            id = 1
+        }
+        return id
+    }
+
+    /* 全局接口布局签名：所有**声明**（不要求已解析）的接口按
+     * 「名字:id:方法声明顺序」排序后哈希。库单元里生成的 itab 与接口 id
+     * 依赖这个全局事实，因此要并入 .yar 指纹。
+     * 注意只能用声明信息（class_map/classes 在 declareTop 就填好），
+     * 用 kc.methods 会随"本程序实际解析了哪些类型"变化 → 缓存永不命中。 */
+    ifaceSignature(): int {
+        var parts: Array<string> = []
+        for kc in this.classes {
+            if kc.kind != "interface" || kc.node == nil {
+                continue
+            }
+            var s = kc.name + ":" + (string)this.ifaceIdOf(kc.pkg, kc.name)
+            for m in kc.node.kids {
+                if m.kind == "imethod" {
+                    s = s + "," + m.name
+                }
+            }
+            parts.add(s)
+        }
+        var i = 1
+        while i < parts.length {
+            var v = parts[i]
+            var j = i - 1
+            while j >= 0 && v < parts[j] {
+                parts[j + 1] = parts[j]
+                j -= 1
+            }
+            parts[j + 1] = v
+            i += 1
+        }
+        var h = 2166136261
+        var k = 0
+        while k < parts.length {
+            var p = parts[k]
+            var m2 = 0
+            while m2 < p.length {
+                h = ((h ^ p.charCodeAt(m2)) * 16777619) & 4294967295
+                m2 += 1
+            }
+            k += 1
+        }
+        return h
     }
 
     /* 计算类实现了哪些接口（结构匹配） */
@@ -1924,10 +2260,12 @@ class Sema {
                 return this.t_err
             }
             n.sym = s
-            /* 函数名当作值时取函数地址（int），供线程入口 / 函数指针使用 */
+            this.checkAccess(n, s.pkg, s.name, s.exported)
+            /* 函数名不再求值为"裸地址"：需要函数值时用匿名函数包装 */
             if s.kind == "func" {
-                n.ty = this.t_int
-                return n.ty
+                this.err(n, "S0062", "函数名 '" + s.name + "' 不能直接作为值：请用匿名函数包装（function(): void { f() }）")
+                n.ty = this.t_err
+                return this.t_err
             }
             if s.ty != nil {
                 n.ty = s.ty
@@ -1950,6 +2288,20 @@ class Sema {
             this.semaExpr(n.a)
             var ct = this.resolveType(n.tref)
             n.ty = ct
+            return n.ty
+        }
+        if k == "await" {
+            /* await 任务：等待线程结束并取回结果（无线程平台即时完成） */
+            var at2 = this.semaExpr(n.a)
+            if at2 != nil && at2.kind == "task" {
+                if at2.elem == nil || at2.elem.kind == "void" {
+                    n.ty = this.t_void
+                } else {
+                    n.ty = at2.elem
+                }
+            } else {
+                n.ty = at2
+            }
             return n.ty
         }
         if k == "member" {
@@ -2158,9 +2510,24 @@ class Sema {
 
     semaMember(n: Node): T {
         var base = n.a
+        /* import 模块限定成员：pkg.name / 别名.name → 归一成包内全名 */
+        if base.kind == "ident" && this.imports.has(base.name) &&
+           !this.globals.has(base.name + "." + n.name) {
+            var ims = this.importMember(base.name, n.name)
+            if ims != nil {
+                n.kind = "ident"
+                n.name = this.imports[base.name] + "." + n.name
+                n.a = nil
+                return this.semaExpr(n)
+            }
+            this.err(n, "S0047", "模块 '" + base.name + "' 没有成员 '" + n.name + "'")
+            n.ty = this.t_err
+            return this.t_err
+        }
         /* enum 常量：Kind.IDENT */
         if base.kind == "ident" && this.globals.has(base.name + "." + n.name) {
             var es = this.globals[base.name + "." + n.name]
+            this.checkAccess(n, es.pkg, base.name, es.exported)
             n.sym = es
             n.kind = "enumref"
             n.ty = es.ty
@@ -2489,6 +2856,30 @@ class Sema {
 
     semaCall(n: Node): T {
         var callee = n.a
+        /* Memory.fnAddr(f)：显式取顶层函数地址（底层原语，仅运行时/线程入口用）。
+         * 语言层不再有"函数名隐式求值为地址"的规则。 */
+        if callee.kind == "member" && callee.a != nil {
+            if callee.a.kind == "ident" && callee.a.name == "Memory" && callee.name == "fnAddr" {
+            var fa = new Sym("fnAddr", "builtin")
+            fa.cname = "yi_addr_of"
+            fa.ret = this.t_int
+            n.sym = fa
+            if n.params.length != 1 || n.params[0].kind != "ident" {
+                this.err(n, "S0021", "Memory.fnAddr 需要 1 个函数名")
+                n.ty = this.t_int
+                return this.t_int
+            }
+            var fs2 = this.lookup(n.params[0].name)
+            if fs2 == nil || (fs2.kind != "func" && fs2.kind != "extern") {
+                this.err(n, "S0021", "Memory.fnAddr 的参数必须是顶层函数名")
+                n.ty = this.t_int
+                return this.t_int
+            }
+            n.params[0].sym = fs2
+            n.ty = this.t_int
+            return this.t_int
+            }
+        }
         /* super(...)：调用父类构造（隐含 this 实参） */
         if callee.kind == "super" {
             if this.cur_class == nil || this.cur_class.parent == nil {
@@ -2516,6 +2907,21 @@ class Sema {
             return this.t_void
         }
         /* 普通函数 / 方法 */
+        /* import 模块限定调用：pkg.fn(...) / 别名.fn(...) → 归一成包内全名再走普通调用 */
+        if callee.kind == "member" && callee.a != nil && callee.a.kind == "ident" &&
+           this.imports.has(callee.a.name) {
+            var ms = this.importMember(callee.a.name, callee.name)
+            if ms != nil {
+                callee.kind = "ident"
+                callee.name = this.imports[callee.a.name] + "." + callee.name
+                callee.a = nil
+            } else {
+                this.err(callee, "S0047", "模块 '" + callee.a.name + "' 没有函数 '" +
+                         callee.name + "'")
+                n.ty = this.t_err
+                return this.t_err
+            }
+        }
         if callee.kind == "ident" {
             if callee.name == "print" {
                 n.sym = new Sym("print", "builtin")
@@ -2537,30 +2943,37 @@ class Sema {
                 n.ty = this.t_void
                 return n.ty
             }
-            if callee.name == "panic" {
-                n.sym = new Sym("panic", "builtin")
-                n.sym.cname = "yi_panic"
-                n.sym.ret = this.t_void
-                for a in n.params {
-                    this.semaExpr(a)
-                }
-                n.ty = this.t_void
-                return n.ty
-            }
-            /* Call(addr)：按函数地址间接调用（无参函数；线程入口用） */
-            if callee.name == "Call" {
-                var cs = new Sym("Call", "builtin")
-                cs.cname = "yi_call_ptr"
-                cs.ret = this.t_int
-                var cps: Array<T> = []
-                cps.add(this.t_int)
-                cs.ptypes = cps
-                n.sym = cs
+            /* rt_invoke0(env)：按闭包值间接调用（无参）。仅供 runtime 包内部
+             * 使用（线程入口等），语言层不再暴露"裸函数地址"规则。 */
+            if callee.name == "rt_invoke0" && this.cur_pkg == "runtime" {
+                var ci = new Sym("rt_invoke0", "builtin")
+                ci.cname = "yi_closure_call"
+                ci.ret = this.t_int
+                var cip: Array<T> = []
+                cip.add(this.t_int)
+                ci.ptypes = cip
+                n.sym = ci
                 for a in n.params {
                     this.semaExpr(a)
                 }
                 if n.params.length != 1 {
-                    this.err(n, "S0021", "Call 需要 1 个参数（函数地址）")
+                    this.err(n, "S0021", "rt_invoke0 需要 1 个参数（闭包值）")
+                }
+                n.ty = this.t_int
+                return n.ty
+            }
+            /* rt_invoke1(addr, arg)：按函数地址带一个整型实参调用。
+             * 仅供 runtime 包内部使用（无线程平台的 async 任务同步执行）。 */
+            if callee.name == "rt_invoke1" && this.cur_pkg == "runtime" {
+                var cj = new Sym("rt_invoke1", "builtin")
+                cj.cname = "yi_call_ptr1"
+                cj.ret = this.t_int
+                n.sym = cj
+                for a2 in n.params {
+                    this.semaExpr(a2)
+                }
+                if n.params.length != 2 {
+                    this.err(n, "S0021", "rt_invoke1 需要 2 个参数（函数地址、整型实参）")
                 }
                 n.ty = this.t_int
                 return n.ty
@@ -2638,6 +3051,11 @@ class Sema {
                     this.err(n, "S0021", "函数 '" + s.name + "' 需要 " + (string)s.ptypes.length +
                              " 个参数，实际 " + (string)n.params.length + " 个")
                 }
+                if s.is_async && !this.in_thunk {
+                    /* async 函数调用：结果是任务（上下文指针），await 时取结果 */
+                    n.ty = this.taskOf(s.ret)
+                    return n.ty
+                }
                 /* 泛型函数：按实参类型推断类型参数，形参/返回值按装箱值传 */
                 if s.decl != nil && s.decl.tparams.length > 0 {
                     var binds: Array<T> = []
@@ -2655,16 +3073,10 @@ class Sema {
                     var pi = 0
                     while pi < s.ptypes.length {
                         var pt = s.ptypes[pi]
-                        if pt != nil && pt.kind == "tparam" {
-                            n.ptys.add(this.boxedOf(this.tpBind(binds, s.decl.tparams, pt.name)))
-                        } else {
-                            n.ptys.add(pt)
-                        }
+                        n.ptys.add(this.substVal(pt, s.decl.tparams, binds))
                         pi += 1
                     }
-                    if s.ret != nil && s.ret.kind == "tparam" {
-                        n.ty = this.boxedOf(this.tpBind(binds, s.decl.tparams, s.ret.name))
-                    }
+                    n.ty = this.substVal(s.ret, s.decl.tparams, binds)
                     /* where T: I 约束检查 */
                     if s.decl.where_tps != nil {
                         var wi = 0
@@ -2681,6 +3093,28 @@ class Sema {
                                 }
                             }
                             wi += 1
+                        }
+                    }
+                    /* 类型实参全部推断出具体类型时单态化：克隆函数体按具体类型生成，
+                     * 这样 Array<U> 返回值、函数类型形参都能得到与调用点一致的 ABI。 */
+                    if s.kind == "func" && s.decl.a != nil {
+                        var concrete = true
+                        var ci = 0
+                        while ci < binds.length {
+                            if binds[ci] == nil || binds[ci].kind == "tparam" ||
+                               binds[ci].kind == "gen" {
+                                concrete = false
+                            }
+                            ci += 1
+                        }
+                        if concrete {
+                            var inst = this.instantiate(s, binds)
+                            if inst != nil && inst.ret != nil {
+                                n.sym = inst
+                                n.ty = inst.ret
+                                n.ptys = inst.ptypes
+                                return n.ty
+                            }
                         }
                     }
                 }
@@ -3109,7 +3543,8 @@ class Sema {
         this.err(n, "S0027", "不支持的语句（" + k + "）")
     }
 
-    /* 泛型函数调用：把形参里的类型参数 T 与实参类型对上（只做一层 Array<T> 的解构） */
+    /* 泛型函数调用：把形参里的类型参数 T 与实参类型对上。
+     * 结构递归：容器元素（args/elem/elem2）与函数返回值都能对上。 */
     inferTp(formal: T, actual: T, tps: Array<string>, binds: Array<T>): void {
         if formal == nil || actual == nil {
             return
@@ -3121,8 +3556,16 @@ class Sema {
             }
             return
         }
-        if formal.args.length > 0 && actual.args.length > 0 {
-            this.inferTp(formal.args[0], actual.args[0], tps, binds)
+        var i = 0
+        while i < formal.args.length && i < actual.args.length {
+            this.inferTp(formal.args[i], actual.args[i], tps, binds)
+            i += 1
+        }
+        if formal.elem != nil && actual.elem != nil {
+            this.inferTp(formal.elem, actual.elem, tps, binds)
+        }
+        if formal.elem2 != nil && actual.elem2 != nil {
+            this.inferTp(formal.elem2, actual.elem2, tps, binds)
         }
     }
 
@@ -3144,6 +3587,362 @@ class Sema {
             return this.t_any
         }
         return binds[idx]
+    }
+
+    /* 用绑定表替换类型模板中的类型参数。
+     * 容器（Array/Set/Map）与函数签名递归处理：顶层类型参数换成装箱值 gen，
+     * 容器元素位置直接换成绑定类型本身（元素在数组里就是装箱载荷的类型）。 */
+    substVal(t: T, tps: Array<string>, binds: Array<T>): T {
+        if t == nil {
+            return nil
+        }
+        if t.kind == "tparam" {
+            var idx = this.tpIndex(tps, t.name)
+            if idx < 0 || idx >= binds.length || binds[idx] == nil {
+                return t
+            }
+            return this.boxedOf(binds[idx])
+        }
+        if t.kind == "array" || t.kind == "set" || t.kind == "map" {
+            var n = new T(t.kind, t.name)
+            n.cls = t.cls
+            n.width = t.width
+            n.elem = this.substElemVal(t.elem, tps, binds)
+            n.elem2 = this.substElemVal(t.elem2, tps, binds)
+            var i = 0
+            while i < t.args.length {
+                n.args.add(this.substElemVal(t.args[i], tps, binds))
+                i += 1
+            }
+            return n
+        }
+        if t.kind == "fn" {
+            var f = new T("fn", t.name)
+            var j = 0
+            while j < t.args.length {
+                f.args.add(this.substVal(t.args[j], tps, binds))
+                j += 1
+            }
+            f.elem = this.substVal(t.elem, tps, binds)
+            return f
+        }
+        return t
+    }
+
+    substElemVal(t: T, tps: Array<string>, binds: Array<T>): T {
+        if t == nil {
+            return nil
+        }
+        if t.kind == "tparam" {
+            var idx = this.tpIndex(tps, t.name)
+            if idx < 0 || idx >= binds.length || binds[idx] == nil {
+                return t
+            }
+            return binds[idx]
+        }
+        if t.kind == "array" || t.kind == "set" || t.kind == "map" {
+            return this.substVal(t, tps, binds)
+        }
+        return t
+    }
+
+    /* ------------------------------------------------------- async / await */
+
+    /* 任务类型 Task<R>：运行期值是任务上下文指针 */
+    taskOf(t: T): T {
+        var tt = new T("task", "Task")
+        tt.elem = t
+        return tt
+    }
+
+    /* 合成 AST：Memory.<name>(args...) */
+    memCall(name: string, args: Array<Node>): Node {
+        var callN = new Node("call", 0, 0)
+        var mem = new Node("ident", 0, 0)
+        mem.name = "Memory"
+        var mbr = new Node("member", 0, 0)
+        mbr.name = name
+        mbr.a = mem
+        callN.a = mbr
+        callN.params = args
+        return callN
+    }
+
+    ctxIdent(line: int, col: int): Node {
+        var c = new Node("ident", line, col)
+        c.name = "zzctx"
+        return c
+    }
+
+    intLit(v: int): Node {
+        var n = new Node("int", 0, 0)
+        n.ival = v
+        return n
+    }
+
+    /* 为 async 函数生成线程入口：
+     *   function f$thunk(zzctx: int): int
+     * 上下文布局：[0]=线程句柄 [8]=结果 [16+8*i]=第 i 个实参
+     * 无线程平台由 runtime 的 rt_task_spawn 同步调用它。 */
+    makeThunk(fs: Sym): void {
+        var d = fs.decl
+        var fn = new Node("function", d.line, d.col)
+        fn.name = fs.name + "$thunk"
+        fn.pkg = d.pkg
+        fn.src = d.src
+        var cp = new Node("param", d.line, d.col)
+        cp.name = "zzctx"
+        cp.tref = new TypeRef("int")
+        fn.params.add(cp)
+        fn.tref = new TypeRef("int")
+        var body = new Node("block", d.line, d.col)
+        var names: Array<string> = []
+        var i = 0
+        while i < d.params.length {
+            var pd = d.params[i]
+            var vd = new Node("var", pd.line, pd.col)
+            vd.op = "var"
+            vd.name = "zza" + (string)i
+            vd.tref = pd.tref
+            var ld = this.memCall("load", [this.ctxIdent(pd.line, pd.col),
+                                          this.intLit(16 + 8 * i)])
+            if fs.ptypes[i] != nil && fs.ptypes[i].kind == "float" {
+                vd.a = this.memCall("bitsF64", [ld])
+            } else if fs.ptypes[i] != nil && fs.ptypes[i].kind == "string" {
+                /* 字符串是指针：位直通，避免被当成数字格式化 */
+                vd.a = this.memCall("asString", [ld])
+            } else {
+                vd.a = ld
+            }
+            body.kids.add(vd)
+            names.add(vd.name)
+            i += 1
+        }
+        var callN = new Node("call", d.line, d.col)
+        var cid = new Node("ident", d.line, d.col)
+        if fs.pkg.length > 0 {
+            cid.name = fs.pkg + "." + fs.name
+        } else {
+            cid.name = fs.name
+        }
+        callN.a = cid
+        for nm in names {
+            var an = new Node("ident", d.line, d.col)
+            an.name = nm
+            callN.params.add(an)
+        }
+        if fs.ret == nil || fs.ret.kind == "void" {
+            var stv = new Node("exprstmt", d.line, d.col)
+            stv.a = callN
+            body.kids.add(stv)
+        } else {
+            var rv = new Node("var", d.line, d.col)
+            rv.op = "var"
+            rv.name = "zzr"
+            rv.a = callN
+            body.kids.add(rv)
+            var st = new Node("exprstmt", d.line, d.col)
+            var val = new Node("ident", d.line, d.col)
+            val.name = "zzr"
+            if fs.ret != nil && fs.ret.kind == "float" {
+                st.a = this.memCall("store", [this.ctxIdent(d.line, d.col), this.intLit(8),
+                                              this.memCall("f64Bits", [val])])
+            } else {
+                st.a = this.memCall("store", [this.ctxIdent(d.line, d.col), this.intLit(8),
+                                              val])
+            }
+            body.kids.add(st)
+        }
+        var ret = new Node("return", d.line, d.col)
+        ret.a = this.intLit(0)
+        body.kids.add(ret)
+        fn.a = body
+        var ts = new Sym(fn.name, "func")
+        ts.pkg = d.pkg
+        ts.decl = fn
+        var tps: Array<T> = []
+        tps.add(this.t_int)
+        ts.ptypes = tps
+        ts.ret = this.t_int
+        fs.thunk = ts
+        this.funcs.add(ts)
+        this.pending.add(ts)
+        this.prog.kids.add(fn)
+    }
+
+    /* 泛型单态化（实例化） */
+
+    /* 类型实参编码成符号名安全的片段：i=int s=string a=Array m=Map … */
+    mangleT(t: T): string {
+        if t == nil {
+            return "o"
+        }
+        var k = t.kind
+        if k == "int" {
+            return "i"
+        }
+        if k == "uint" {
+            return "u"
+        }
+        if k == "bool" {
+            return "z"
+        }
+        if k == "float" {
+            return "d"
+        }
+        if k == "string" {
+            return "s"
+        }
+        if k == "any" {
+            return "o"
+        }
+        if k == "nil" {
+            return "n"
+        }
+        if k == "void" {
+            return "v"
+        }
+        if k == "buffer" {
+            return "b"
+        }
+        if k == "array" {
+            return "a" + this.mangleT(t.elem)
+        }
+        if k == "set" {
+            return "e" + this.mangleT(t.elem)
+        }
+        if k == "map" {
+            return "m" + this.mangleT(t.elem) + this.mangleT(t.elem2)
+        }
+        if k == "ptr" {
+            return "p" + this.mangleT(t.elem)
+        }
+        if k == "gen" {
+            return "g" + this.mangleT(t.elem)
+        }
+        if k == "tparam" {
+            return "t" + this.safeName(t.name)
+        }
+        if k == "fn" {
+            var s = "f" + (string)t.args.length
+            var i = 0
+            while i < t.args.length {
+                s = s + this.mangleT(t.args[i])
+                i += 1
+            }
+            return s + "r" + this.mangleT(t.elem)
+        }
+        return "c" + this.safeName(t.name)
+    }
+
+    safeName(s: string): string {
+        var out = ""
+        var i = 0
+        while i < s.length {
+            var c = s.charCodeAt(i)
+            if (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 {
+                out = out + s.substring(i, 1)
+            } else {
+                out = out + "_"
+            }
+            i += 1
+        }
+        return out
+    }
+
+    /* 当前生成单元（用户 "" / runtime / 包名）：实例符号按单元区分，避免重复定义 */
+    unitTag(pkg: string): string {
+        if pkg.length == 0 {
+            return "u"
+        }
+        return this.safeName(pkg)
+    }
+
+    /* 按类型实参克隆泛型函数声明（含函数体），类型参数以 rt 直接绑定 */
+    cloneTref(tr: TypeRef, tps: Array<string>, binds: Array<T>): TypeRef {
+        if tr == nil {
+            return nil
+        }
+        var n = new TypeRef(tr.name)
+        n.count = tr.count
+        var idx = this.tpIndex(tps, tr.name)
+        if idx >= 0 && idx < binds.length && binds[idx] != nil {
+            n.rt = binds[idx]
+            return n
+        }
+        for a in tr.args {
+            n.args.add(this.cloneTref(a, tps, binds))
+        }
+        return n
+    }
+
+    cloneNode(n: Node, tps: Array<string>, binds: Array<T>): Node {
+        if n == nil {
+            return nil
+        }
+        var c = new Node(n.kind, n.line, n.col)
+        c.name = n.name
+        c.op = n.op
+        c.text = n.text
+        c.ival = n.ival
+        c.fval = n.fval
+        c.flag = n.flag
+        c.exported = n.exported
+        c.inline_hint = false
+        c.pkg = n.pkg
+        c.count = n.count
+        c.ovr = n.ovr
+        c.is_async = n.is_async
+        c.is_weak = n.is_weak
+        c.src = n.src
+        c.tref = this.cloneTref(n.tref, tps, binds)
+        c.a = this.cloneNode(n.a, tps, binds)
+        c.b = this.cloneNode(n.b, tps, binds)
+        c.c = this.cloneNode(n.c, tps, binds)
+        c.d = this.cloneNode(n.d, tps, binds)
+        for k in n.kids {
+            c.kids.add(this.cloneNode(k, tps, binds))
+        }
+        for p in n.params {
+            c.params.add(this.cloneNode(p, tps, binds))
+        }
+        return c
+    }
+
+    /* 取得（或创建）泛型函数的单态实例；同一单元同类型实参只生成一份 */
+    instantiate(s: Sym, binds: Array<T>): Sym {
+        var key = s.name
+        var i = 0
+        while i < binds.length {
+            key = key + "__" + this.mangleT(binds[i])
+            i += 1
+        }
+        var unit = ""
+        if this.cur_fn != nil {
+            unit = this.cur_fn.pkg
+        }
+        key = key + "__" + this.unitTag(unit)
+        if this.insts.has(key) {
+            return this.insts[key]
+        }
+        var clone = this.cloneNode(s.decl, s.decl.tparams, binds)
+        clone.name = key
+        clone.tparams = []
+        clone.inline_hint = false
+        clone.pkg = unit
+        var inst = new Sym(key, "func")
+        inst.pkg = unit
+        inst.decl = clone
+        this.insts[key] = inst
+        this.funcs.add(inst)
+        this.prog.kids.add(clone)
+        this.pending.add(inst)
+        var savedTp = this.cur_tparams
+        this.cur_tparams = []
+        inst.ptypes = this.paramTypes(clone)
+        inst.ret = this.resolveType(clone.tref)
+        this.cur_tparams = savedTp
+        return inst
     }
 
     /* 表达式类型所属的类（泛型实参不影响：Array<int> 仍是 Array 类） */
@@ -3199,8 +3998,12 @@ class Sema {
         if d == nil || d.a == nil {
             return
         }
+        var savedPkg = this.cur_pkg
+        this.cur_pkg = s.pkg
         this.cur_fn = s
         this.cur_ret = s.ret
+        var savedInThunk = this.in_thunk
+        this.in_thunk = s.name.endsWith("$thunk")
         this.cur_tparams = d.tparams
         this.cur_wheres = new Map<string, KClass>()
         if d.where_tps != nil {
@@ -3235,6 +4038,8 @@ class Sema {
         this.popScope()
         d.extra = this.local_count
         this.cur_fn = nil
+        this.in_thunk = savedInThunk
+        this.cur_pkg = savedPkg
     }
 
     checkMethod(c: KClass, m: Sym): void {
@@ -3242,6 +4047,8 @@ class Sema {
         if d == nil || d.a == nil {
             return
         }
+        var savedPkg = this.cur_pkg
+        this.cur_pkg = c.pkg
         this.cur_fn = m
         this.cur_ret = m.ret
         this.cur_class = c
@@ -3282,6 +4089,7 @@ class Sema {
         d.extra = this.local_count
         this.cur_class = nil
         this.cur_tparams = []
+        this.cur_pkg = savedPkg
     }
 
     /* ------------------------------------------------------------ 主流程 */
@@ -3294,6 +4102,7 @@ class Sema {
             if d.kind != "global" || d.a == nil {
                 continue
             }
+            this.cur_pkg = d.pkg
             var it = this.semaExpr(d.a)
             var gs = d.sym
             if gs == nil {
@@ -3313,9 +4122,11 @@ class Sema {
         this.declareTop()
         this.setupFuncOverloads()
         for kc in this.classes {
+            this.cur_pkg = kc.pkg
             this.resolveClass(kc)
             this.setupMethodOverloads(kc)
         }
+        this.cur_pkg = ""
         this.computeIfaces()
         /* 字段默认值表达式类型检查（new 时由代码生成求值） */
         for kc in this.classes {
@@ -3323,6 +4134,7 @@ class Sema {
                 continue
             }
             this.cur_class = kc
+            this.cur_pkg = kc.pkg
             this.cur_tparams = kc.tparams
             for f in kc.fields {
                 if f.defNode != nil {
@@ -3332,20 +4144,42 @@ class Sema {
             this.cur_class = nil
             this.cur_tparams = []
         }
+        this.cur_pkg = ""
+        var base: Array<Sym> = []
         for s in this.funcs {
+            base.add(s)
+        }
+        for s in base {
             if !s.is_lambda {
                 this.checkFunction(s)
             }
         }
+        this.cur_pkg = ""
+        /* 单态化实例：分析过程中还会派生新实例，循环直到队列清空 */
+        this.drainPending()
         for kc in this.classes {
             if kc.kind != "class" {
                 continue
             }
+            this.cur_pkg = kc.pkg
             for m in kc.methods {
                 this.checkMethod(kc, m)
             }
         }
+        this.cur_pkg = ""
         this.analyzeGlobals()
+        this.drainPending()
         return this.errors == 0 && !this.bag.hasErrors()
+    }
+
+    drainPending(): void {
+        var pi = 0
+        while pi < this.pending.length {
+            var inst = this.pending[pi]
+            pi += 1
+            if inst != nil && inst.decl != nil {
+                this.checkFunction(inst)
+            }
+        }
     }
 }

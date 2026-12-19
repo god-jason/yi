@@ -15,11 +15,14 @@ class TypeRef {
     var args: Array<TypeRef>
     /* 固定长度数组 T[N] 的 N（0 表示不是固定长度数组） */
     var count: int = 0
+    /* 泛型单态化：直接绑定的已解析类型（非 nil 时 resolveType 直接用） */
+    var rt: T
 
     init(name: string) {
         this.name = name
         this.args = []
         this.count = 0
+        this.rt = nil
     }
 
     isArray(): bool {
@@ -35,6 +38,8 @@ class Node {
     var ival: int = 0
     var fval: float = 0.0
     var flag: bool = false
+    /* 声明带 export：可被其它包（modules/<包> 之间、用户程序）使用 */
+    var exported: bool = false
     /* inline 标记：函数调用点由优化器展开（见 compiler/opt.y） */
     var inline_hint: bool = false
     var line: int = 0
@@ -64,6 +69,10 @@ class Node {
     var count: int = 0
     /* 成员是否带 override 修饰符 */
     var ovr: bool = false
+    /* async function：调用点创建任务（线程）运行 */
+    var is_async: bool = false
+    /* weak 引用：非拥有引用（不参与 deinit 归属） */
+    var is_weak: bool = false
     /* 声明所在的源文件（调试信息用） */
     var src: string = ""
 
@@ -86,6 +95,8 @@ class Node {
         this.where_ifs = nil
         this.count = 0
         this.inline_hint = false
+        this.is_async = false
+        this.is_weak = false
     }
 }
 
@@ -328,9 +339,19 @@ class Parser {
         if this.acceptWord("export") {
             exported = true
         }
+        /* async function f(...)：调用点起任务（线程）执行 */
+        if this.isWord("async") && this.peekTok(1).isWord("function") {
+            this.i += 1
+            var af = this.parseFunction()
+            af.is_async = true
+            af.flag = exported
+            af.exported = exported
+            return af
+        }
         if this.isWord("function") {
             var fn = this.parseFunction()
             fn.flag = exported
+            fn.exported = exported
             return fn
         }
         /* inline function f(...)：调用点由优化器展开 */
@@ -339,6 +360,7 @@ class Parser {
             if this.isWord("function") {
                 var fn2 = this.parseFunction()
                 fn2.flag = exported
+                fn2.exported = exported
                 fn2.inline_hint = true
                 return fn2
             }
@@ -347,22 +369,31 @@ class Parser {
             return bad
         }
         if this.isWord("class") {
-            return this.parseClass("class")
+            var cd = this.parseClass("class")
+            cd.exported = exported
+            return cd
         }
         if this.isWord("interface") {
-            return this.parseClass("interface")
+            var idf = this.parseClass("interface")
+            idf.exported = exported
+            return idf
         }
         if this.isWord("struct") {
             /* struct 作为"字段公开的类"处理（与 class 同一套布局与语义） */
             var st = this.parseClass("class")
             st.flag = true
+            st.exported = exported
             return st
         }
         if this.isWord("enum") {
-            return this.parseEnum()
+            var ed = this.parseEnum()
+            ed.exported = exported
+            return ed
         }
         if this.isWord("alias") {
-            return this.parseAlias()
+            var ad = this.parseAlias()
+            ad.exported = exported
+            return ad
         }
         if this.isWord("test") {
             return this.parseTest()
@@ -370,21 +401,52 @@ class Parser {
         if this.isWord("var") || this.isWord("const") || this.isWord("let") {
             var g = this.parseVarDecl()
             g.kind = "global"
+            g.exported = exported
             return g
         }
         if this.isWord("extern") {
             this.i += 1
+            /* extern "C" function f(...)：显式写出 C ABI（导入名即函数名） */
+            if this.cur().kind == TokenKind.STRING {
+                this.i += 1
+            }
             if this.isWord("function") {
-                return this.parseExternFunction()
+                var ef = this.parseExternFunction()
+                ef.flag = false
+                return ef
             }
             this.unsupported("extern 声明")
             this.skipToLineEnd()
             return nil
         }
         if this.isWord("import") {
-            /* 模块导入：多文件合并模型下忽略 */
-            this.skipToLineEnd()
-            return nil
+            var kw = this.advance()
+            var im = new Node("import", kw.line, kw.col)
+            if this.cur().kind == TokenKind.STRING {
+                /* import "相对路径"：把源文件并入编译单元（驱动阶段处理） */
+                im.text = this.advance().text
+            } else {
+                var nm = this.expectName("模块名")
+                while this.acceptOp(".") {
+                    nm = nm + "." + this.expectName("模块名")
+                }
+                im.name = nm
+                if this.acceptWord("as") {
+                    im.op = this.expectName("模块别名")
+                }
+                /* 选择性导入：import pkg { a, b } */
+                if this.acceptOp("{") {
+                    while !this.atEnd() && !this.isOp("}") {
+                        im.kids.add(this.expectName("导入名"))
+                        if !this.acceptOp(",") {
+                            break
+                        }
+                    }
+                    this.expectOp("}", "选择性导入结束")
+                }
+            }
+            this.acceptOp(";")
+            return im
         }
         this.err(t.line, t.col, "P0002", "顶层只允许声明，实际是 '" + t.text + "'")
         return nil
@@ -436,8 +498,9 @@ class Parser {
 
     parseFunction(): Node {
         var kw = this.advance()   /* function */
-        this.acceptWord("async")
+        var isAsync = this.acceptWord("async")
         var fn = new Node("function", kw.line, kw.col)
+        fn.is_async = isAsync
         fn.name = this.expectName("函数名")
         /* 类型参数：function first<T>(a: Array<T>): T */
         if this.acceptOp("<") {
@@ -549,6 +612,7 @@ class Parser {
         var modified = true
         var isStatic = false
         var isOverride = false
+        var isWeak = false
         while modified {
             modified = false
             if this.isWord("private") || this.isWord("protected") || this.isWord("public") {
@@ -562,6 +626,7 @@ class Parser {
             }
             if this.isWord("weak") {
                 this.i += 1
+                isWeak = true
                 modified = true
             }
             if this.isWord("override") {
@@ -579,6 +644,7 @@ class Parser {
             var f = this.parseVarDecl()
             f.kind = "field"
             f.flag = isStatic
+            f.is_weak = isWeak
             return f
         }
         if this.isName() && this.cur().text == "init" {
@@ -859,6 +925,15 @@ class Parser {
         }
         if this.isWord("var") || this.isWord("const") || this.isWord("let") {
             return this.parseVarDecl()
+        }
+        /* weak var r: T = obj：非拥有引用（离开作用域不触发 deinit） */
+        if this.isWord("weak") && (this.peekTok(1).isWord("var") ||
+                                   this.peekTok(1).isWord("const") ||
+                                   this.peekTok(1).isWord("let")) {
+            this.i += 1
+            var wv = this.parseVarDecl()
+            wv.is_weak = true
+            return wv
         }
         if this.isWord("if") {
             return this.parseIf()
@@ -1188,6 +1263,13 @@ class Parser {
 
     parseUnary(): Node {
         var t = this.cur()
+        /* await 表达式：等待 async 调用返回的任务完成并取结果 */
+        if this.isWord("await") {
+            this.i += 1
+            var aw = new Node("await", t.line, t.col)
+            aw.a = this.parseUnary()
+            return aw
+        }
         if this.isOp("-") || this.isOp("!") || this.isOp("~") || this.isOp("+") {
             this.i += 1
             var n = new Node("unary", t.line, t.col)

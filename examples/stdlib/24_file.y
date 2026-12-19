@@ -1,6 +1,6 @@
 // 24 标准库 fs/file_ext：文件读写、按行处理、复制与统计
 function main(): void {
-    var dir = "build/examples/tmp"
+    var dir = "examples/build/tmp"
     file_ensureDir(dir)
     var path = path_join(dir, "demo.txt")
 

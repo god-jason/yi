@@ -1205,6 +1205,7 @@ class Opt {
         c.ival = n.ival
         c.fval = n.fval
         c.flag = n.flag
+        c.exported = n.exported
         c.pkg = n.pkg
         c.ty = n.ty
         c.sym = n.sym

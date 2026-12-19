@@ -33,6 +33,10 @@ extern function floor(x: float): float
 extern function ceil(x: float): float
 extern function fabs(x: float): float
 extern function getenv(name: int): int
+/* 目录遍历（File.listDir）：kernel32 的 FindFirstFileA/FindNextFileA/FindClose */
+extern function FindFirstFileA(pattern: int, data: int): int
+extern function FindNextFileA(handle: int, data: int): int
+extern function FindClose(handle: int): int
 
 /* ---------------------------------------------------------------- 文件 */
 
@@ -95,6 +99,49 @@ function rt_file_remove(path: int): int {
         return 1
     }
     return 0
+}
+
+/* 列目录：返回以 "\n" 分隔的文件名（跳过 "." 与 ".."）；目录不可读返回 ""
+ * WIN32_FIND_DATAA 的 cFileName 在偏移 44，缓冲按 352 字节分配。 */
+function rt_file_list(path: int): int {
+    var p = rt_cstr(path)
+    var n = rt_strlen(p)
+    var pat = rt_alloc(n + 3)
+    rt_memcpy(pat, p, n)
+    Memory.store8(pat, n, 92)          /* '\\' */
+    Memory.store8(pat, n + 1, 42)      /* '*' */
+    Memory.store8(pat, n + 2, 0)
+    var data = rt_alloc(352)
+    rt_memset(data, 0, 352)
+    var h = FindFirstFileA(pat, data)
+    if h == -1 {
+        return ""
+    }
+    var out = new Buffer()
+    var first = 1
+    var more = 1
+    while more != 0 {
+        var np = data + 44
+        var nl = rt_strlen(np)
+        var dotOne = nl == 1 && Memory.load8(np, 0) == 46
+        var dotTwo = nl == 2 && Memory.load8(np, 0) == 46 && Memory.load8(np, 1) == 46
+        if nl > 0 && !dotOne && !dotTwo {
+            if first == 0 {
+                out.writeUint8(10)
+            }
+            var k = 0
+            while k < nl {
+                out.writeUint8(Memory.load8(np, k))
+                k += 1
+            }
+            first = 0
+        }
+        if FindNextFileA(h, data) == 0 {
+            more = 0
+        }
+    }
+    FindClose(h)
+    return out.text()
 }
 
 function rt_file_size(path: int): int {
@@ -263,4 +310,63 @@ function rt_math_log10(v: float): float {
 
 function rt_math_exp(v: float): float {
     return exp(v)
+}
+
+/* ------------------------------------------------- 文件流（句柄式 IO）
+ * 句柄就是 msvcrt 的 FILE*（0 表示无效）。读/写都以 Buffer 为载体：
+ *   rt_file_read(h, buf, n)  读至 buf.data（调用方先 resize 出 n 字节空间），
+ *                            返回实际字节数，0 = EOF，< 0 = 错误；
+ *                            同时把 Buffer.len 改成实际读到的字节数。
+ *   rt_file_write(h, buf)    写出 buf 的前 len 字节，返回写入字节数。 */
+extern function fflush(fp: int): int
+
+function rt_file_open(path: int, mode: int): int {
+    return fopen(rt_cstr(path), rt_cstr(mode))
+}
+
+function rt_file_close(h: int): int {
+    if h == 0 {
+        return -1
+    }
+    return fclose(h)
+}
+
+function rt_file_read(h: int, buf: int, n: int): int {
+    if h == 0 || n <= 0 {
+        return -1
+    }
+    var got = fread(Memory.load(buf, 48), 1, n, h)
+    if got < 0 {
+        got = 0
+    }
+    Memory.store(buf, 32, got)
+    return got
+}
+
+function rt_file_write(h: int, buf: int): int {
+    if h == 0 {
+        return -1
+    }
+    var n = Memory.load(buf, 32)
+    if n <= 0 {
+        return 0
+    }
+    return fwrite(Memory.load(buf, 48), 1, n, h)
+}
+
+function rt_file_seek(h: int, off: int, whence: int): int {
+    if h == 0 {
+        return -1
+    }
+    if fseek(h, off, whence) != 0 {
+        return -1
+    }
+    return ftell(h)
+}
+
+function rt_file_flush(h: int): int {
+    if h == 0 {
+        return -1
+    }
+    return fflush(h)
 }

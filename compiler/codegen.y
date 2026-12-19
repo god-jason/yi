@@ -93,6 +93,9 @@ class Cg {
     var ph_removed: int = 0
     /* 当前源文件（.file 指令去重） */
     var cur_src: string = ""
+    /* 作用域内的对象局部变量（离开作用域时调用 deinit） */
+    var scope_objs: Array<Sym>
+    var obj_count: int = 0
 
     init(s: Sema, emit_main: bool, be: AsmBackend, pf: Platform, out: Array<string>) {
         this.sema = s
@@ -106,6 +109,8 @@ class Cg {
         this.continues = []
         this.tests = []
         this.defers = []
+        this.scope_objs = []
+        this.obj_count = 0
         this.emit_main = emit_main
     }
 
@@ -337,6 +342,8 @@ class Cg {
         if cls != nil && cls.pkg == "runtime" {
             this.cur_rt = true
         }
+        this.scope_objs = []
+        this.obj_count = 0
 
         this.emit("")
         /* 调试信息：函数所属源文件（汇编器收集为文件表） */
@@ -411,9 +418,50 @@ class Cg {
     /* ------------------------------------------------------------ 语句 */
 
     genBlock(b: Node): void {
+        var mark = this.obj_count
         for s in b.kids {
             this.genStmt(s)
         }
+        /* 离开作用域：逆序调用对象局部变量的 deinit() */
+        this.genDeinitRange(mark, this.obj_count)
+        this.obj_count = mark
+    }
+
+    /* 逆序对 [from, to) 区间内的对象局部变量发 deinit 调用 */
+    genDeinitRange(from: int, to: int): void {
+        var i = to - 1
+        while i >= from {
+            if i < this.scope_objs.length {
+                this.genDeinit(this.scope_objs[i])
+            }
+            i -= 1
+        }
+    }
+
+    /* 单个对象变量的 deinit：非 nil 时按静态类型调用 deinit() */
+    genDeinit(s: Sym): void {
+        if s == nil || s.ty == nil {
+            return
+        }
+        var ty = s.ty
+        if ty.kind == "gen" && ty.elem != nil {
+            ty = ty.elem
+        }
+        var kc = ty.cls
+        if kc == nil {
+            return
+        }
+        var dm = kc.findMethod("deinit")
+        if dm == nil {
+            return
+        }
+        var off = this.localOff(s.slot)
+        var lbl = this.newLabel()
+        this.be.brCmpW("==", off, this.zero, lbl)
+        this.be.placeArgs([off], [false])
+        this.be.call(this.sym(this.methodSymbol(kc, this.realSymName(dm))))
+        this.be.endArgs()
+        this.be.lbl(lbl)
     }
 
     genStmt(n: Node): void {
@@ -525,6 +573,33 @@ class Cg {
         var v = this.genExpr(n.a)
         v = this.convert(v, n.a.ty, s.ty)
         this.be.copyW(v, off)
+        this.trackObj(s)
+    }
+
+    /* 对象局部变量登记：类型（或其元素类型）的类定义了 deinit() 时，
+     * 离开作用域要调用它。 */
+    trackObj(s: Sym): void {
+        if s == nil || s.ty == nil {
+            return
+        }
+        /* weak 引用不拥有对象：离开作用域不调用 deinit */
+        if s.decl != nil && s.decl.is_weak {
+            return
+        }
+        var ty = s.ty
+        if ty.kind == "gen" && ty.elem != nil {
+            ty = ty.elem
+        }
+        var kc = ty.cls
+        if kc == nil || kc.findMethod("deinit") == nil {
+            return
+        }
+        if this.obj_count < this.scope_objs.length {
+            this.scope_objs[this.obj_count] = s
+        } else {
+            this.scope_objs.add(s)
+        }
+        this.obj_count += 1
     }
 
     /* switch：整数/枚举按字比较，字符串按内容比较；每个分支自成一段，不贯穿 */
@@ -1044,8 +1119,11 @@ class Cg {
             var v = this.genExpr(n.a)
             v = this.convert(v, n.a.ty, this.cur_ret)
             var isF = this.cur_ret != nil && this.cur_ret.kind == "float"
+            /* 提前返回：先逆序调用仍在作用域内的对象 deinit，再写返回值 */
+            this.genDeinitRange(0, this.obj_count)
             this.be.retVal(v, isF)
         } else {
+            this.genDeinitRange(0, this.obj_count)
             this.be.retVal(this.zero, false)
         }
         this.be.jmp(this.end_label)
@@ -1310,6 +1388,18 @@ class Cg {
         }
         if k == "index" {
             return this.genIndex(n)
+        }
+        if k == "await" {
+            /* 等待任务线程结束，取回结果（上下文 [+8]） */
+            var tv = this.genExpr(n.a)
+            var hp = this.allocTemp()
+            this.be.loadFld(tv, 0, hp)
+            this.be.placeArgs([hp], [false])
+            this.be.call(this.rt("yi_rt_task_join"))
+            this.be.endArgs()
+            var res = this.allocTemp()
+            this.be.loadFld(tv, 8, res)
+            return res
         }
         if k == "call" {
             return this.genCall(n)
@@ -2241,6 +2331,10 @@ class Cg {
         if sym.kind == "builtin" {
             return this.genBuiltinCall(n, sym)
         }
+        if sym.kind == "func" && sym.is_async && sym.thunk != nil &&
+           n.ty != nil && n.ty.kind == "task" {
+            return this.genAsyncCall(n, sym)
+        }
         if sym.kind == "func" {
             var offs: Array<int> = []
             var floats: Array<bool> = []
@@ -2469,6 +2563,40 @@ class Cg {
         return d4
     }
 
+    /* async 调用：分配任务上下文 → 起线程运行 thunk → 返回任务（上下文指针）
+     * 上下文布局：[0]=线程句柄 [8]=结果 [16+8*i]=第 i 个实参 */
+    genAsyncCall(n: Node, sym: Sym): int {
+        var vals: Array<int> = []
+        for a in n.params {
+            var v = this.genExpr(a)
+            var tmp = this.allocTemp()
+            this.be.copyW(v, tmp)
+            vals.add(tmp)
+        }
+        var cnt = this.allocTemp()
+        this.be.immW(cnt, vals.length)
+        this.be.placeArgs([cnt], [false])
+        this.be.call(this.rt("yi_rt_task_new"))
+        this.be.endArgs()
+        var ctx = this.allocTemp()
+        this.be.takeRet(ctx, false)
+        var i = 0
+        while i < vals.length {
+            this.be.storeFld(ctx, 16 + 8 * i, vals[i])
+            i += 1
+        }
+        var th = this.allocTemp()
+        this.be.addrSym(th, this.sym(this.funcSym(sym.thunk.pkg,
+                                                  this.realSymName(sym.thunk))))
+        this.be.placeArgs([th, ctx], [false, false])
+        this.be.call(this.rt("yi_rt_task_spawn"))
+        this.be.endArgs()
+        var h = this.allocTemp()
+        this.be.takeRet(h, false)
+        this.be.storeFld(ctx, 0, h)
+        return ctx
+    }
+
     genBuiltinCall(n: Node, sym: Sym): int {
         var callee = n.a
         var cname = sym.cname
@@ -2488,18 +2616,50 @@ class Cg {
             return this.zero
         }
         if cname == "yi_mem_f64bits" || cname == "yi_f64_bits" {
-            /* 浮点 → 整数位模式：8 字节原样搬运 */
             var fv = this.genExpr(n.params[0])
             var fd = this.allocTemp()
             this.be.copyW(fv, fd)
             return fd
         }
         if cname == "yi_mem_bitsf64" {
-            /* 整数位模式 → 浮点：8 字节原样搬运 */
             var bv = this.genExpr(n.params[0])
             var bd = this.allocTemp()
             this.be.copyW(bv, bd)
             return bd
+        }
+        if cname == "yi_mem_asstr" {
+            var asv = this.genExpr(n.params[0])
+            var asd = this.allocTemp()
+            this.be.copyW(asv, asd)
+            return asd
+        }
+        if cname == "yi_mem_ptr" {
+            var pv = this.genExpr(n.params[0])
+            var pd = this.allocTemp()
+            this.be.copyW(pv, pd)
+            return pd
+        }
+        if cname == "yi_mem_frame" {
+            var fr = this.allocTemp()
+            this.be.addrOf(fr, 0)
+            return fr
+        }
+        if cname == "yi_addr_of" {
+            var af = this.allocTemp()
+            var fs3 = n.params[0].sym
+            this.be.addrSym(af, this.sym(this.funcSym(fs3.pkg, this.realSymName(fs3))))
+            return af
+        }
+        if cname == "yi_closure_call" {
+            var cenv = this.genExpr(n.params[0])
+            var cfn = this.allocTemp()
+            this.be.loadFld(cenv, 0, cfn)
+            this.be.placeArgs([cenv], [false])
+            this.be.callPtr(cfn)
+            this.be.endArgs()
+            var ccr = this.allocTemp()
+            this.be.takeRet(ccr, false)
+            return ccr
         }
         if cname == "yi_call_ptr" {
             /* 按函数地址间接调用（无参）：线程入口桩用 */
@@ -2508,6 +2668,19 @@ class Cg {
             var dptr = this.allocTemp()
             this.be.takeRet(dptr, false)
             return dptr
+        }
+        if cname == "yi_call_ptr1" {
+            /* 带一个整型实参的间接调用（任务入口 / 线程体） */
+            var faddr = this.genExpr(n.params[0])
+            var av1 = this.genExpr(n.params[1])
+            var fsv = this.allocTemp()
+            this.be.copyW(faddr, fsv)
+            this.be.placeArgs([av1], [false])
+            this.be.callPtr(fsv)
+            this.be.endArgs()
+            var r1 = this.allocTemp()
+            this.be.takeRet(r1, false)
+            return r1
         }
         if cname == "yi_sys_call" {
             /* 系统调用原语：Sys.call(号, a1..a6) → 直接编码 syscall/int 0x80/svc/ecall */

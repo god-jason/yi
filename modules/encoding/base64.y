@@ -8,11 +8,11 @@
 //   hex_decode(s)          十六进制 -> 文本
 // ============================================================================
 
-function base64_alphabet(): string {
+export function base64_alphabet(): string {
     return "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 }
 
-function base64_encode(s: string): string {
+export function base64_encode(s: string): string {
     var table = base64_alphabet()
     var out = ""
     var i = 0
@@ -44,7 +44,7 @@ function base64_encode(s: string): string {
 }
 
 /* 字符 -> 6 位值，非法返回 -1 */
-function base64_value(c: int): int {
+export function base64_value(c: int): int {
     if c >= 65 && c <= 90 {
         return c - 65
     }
@@ -63,7 +63,7 @@ function base64_value(c: int): int {
     return -1
 }
 
-function base64_decode(s: string): string {
+export function base64_decode(s: string): string {
     var buf = new Buffer()
     var acc = 0
     var bits = 0
@@ -84,7 +84,7 @@ function base64_decode(s: string): string {
     return buf.text()
 }
 
-function hex_encode(s: string): string {
+export function hex_encode(s: string): string {
     var table = "0123456789abcdef"
     var out = ""
     var i = 0
@@ -97,7 +97,7 @@ function hex_encode(s: string): string {
     return out
 }
 
-function base64_hexValue(c: int): int {
+export function base64_hexValue(c: int): int {
     if c >= 48 && c <= 57 {
         return c - 48
     }
@@ -110,7 +110,7 @@ function base64_hexValue(c: int): int {
     return -1
 }
 
-function hex_decode(s: string): string {
+export function hex_decode(s: string): string {
     var buf = new Buffer()
     var hi = -1
     var i = 0

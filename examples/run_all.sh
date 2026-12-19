@@ -5,7 +5,7 @@
 # 用法：
 #   bash examples/run_all.sh            编译 + 运行 + 与 expect/<名字>.expect 比对
 #   bash examples/run_all.sh --update   重新生成期望输出（首次或有意变更时使用）
-#   bash examples/run_all.sh --keep     保留中间产物（默认保留在 build/examples）
+#   bash examples/run_all.sh --keep     保留中间产物（默认保留在 examples/build）
 #
 # 说明：
 #   * 只收录跨平台可运行的示例（examples/ 根目录下带平台后缀的示例单独测试）；
@@ -15,17 +15,21 @@
 set -u
 cd "$(dirname "$0")/.." || exit 1
 
-YI=./build/y.exe
+YI=./bin/y.exe
 if [ ! -x "$YI" ]; then
-    YI=./build/yi.exe
+    YI=./compiler/build/y.exe
 fi
 if [ ! -x "$YI" ]; then
-    echo "缺少 build/y.exe：请先构建编译器（bash build/boot.sh）"
+    echo "缺少 bin/y.exe：请先构建编译器（bash build.sh）"
     exit 1
 fi
 
 LIB="modules/core/array_ext.y \
 modules/core/string_ext.y \
+modules/stream/stream.y \
+modules/stream/memory_stream.y \
+modules/stream/buffered_stream.y \
+modules/fs/file_stream.y \
 modules/fs/file_ext.y \
 modules/fs/path.y \
 modules/fs/path_windows.y \
@@ -35,8 +39,13 @@ modules/os/os_info.y \
 modules/os/os_info_windows.y \
 modules/testing/testing.y \
 modules/time/time_ext.y \
-modules/json/json.y \
-modules/encoding/base64.y"
+modules/encoding/encoding.y \
+modules/encoding/json.y \
+modules/encoding/yaml.y \
+modules/encoding/base64.y \
+modules/net/net.y \
+modules/net/net_stream.y \
+modules/net/net_windows.y"
 
 UPDATE=0
 for arg in "$@"; do
@@ -47,7 +56,29 @@ for arg in "$@"; do
     esac
 done
 
-TMP=build/examples
+# 平台判定：线程/网络相关示例只在 Windows 上进入回归（Linux 的线程库是不支持实现）
+IS_WIN=0
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) IS_WIN=1 ;;
+esac
+
+# 线程/同步/网络示例额外需要的模块
+NETLIB="modules/thread/thread.y \
+modules/thread/thread_windows.y \
+modules/sync/sync.y \
+modules/sync/sync_windows.y \
+modules/net/net.y \
+modules/net/net_stream.y \
+modules/net/net_windows.y \
+modules/net/tcp.y \
+modules/net/udp.y \
+modules/net/unix.y \
+modules/net/http/http.y \
+modules/net/http/client.y \
+modules/net/http/server.y \
+modules/net/mqtt/mqtt.y"
+
+TMP=examples/build
 EXPECT=examples/expect
 mkdir -p "$TMP" "$EXPECT" "$TMP/tmp"
 
@@ -58,13 +89,14 @@ failed_list=""
 
 run_one() {
     local src="$1"
+    local extra="${2:-}"
     local base
     base=$(basename "$src" .y)
     local exe="$TMP/$base.exe"
     local log="$TMP/$base.compile.log"
     local out="$TMP/$base.out"
 
-    if ! $YI "$src" $LIB -o "$exe" > "$log" 2>&1; then
+    if ! $YI "$src" $LIB $extra -o "$exe" > "$log" 2>&1; then
         echo "COMPILE FAIL: $base"
         sed -n '1,8p' "$log" | sed 's/^/    /'
         fail=$((fail + 1))
@@ -106,11 +138,16 @@ for group in basics stdlib apps; do
     for src in examples/$group/*.y; do
         [ -f "$src" ] || continue
         base=$(basename "$src" .y)
-        # 51_thread_net：多线程 + TCP 回环，仅 Windows 可运行（Linux/裸机的线程库为不支持实现），
-        # 因此不进入跨平台回归；单独手工测试见 README「thread / sync / net」章节。
-        if [ "$base" = "51_thread_net" ]; then
-            echo "SKIP: $base（平台相关，单独测试）"
-            skip=$((skip + 1))
+        # 与线程/网络相关的示例：只有 Windows 实现了线程库，因此在 Windows 上
+        # 作为回归项编译运行，其它平台跳过（见 README「thread / sync / net」）。
+        if [ "$base" = "51_thread_net" ] || [ "$base" = "56_net_stream" ] ||
+           [ "$base" = "57_net_sockets" ] || [ "$base" = "58_http" ] || [ "$base" = "59_mqtt" ]; then
+            if [ "$IS_WIN" = "1" ]; then
+                run_one "$src" "$NETLIB"
+            else
+                echo "SKIP: $base（平台相关，单独测试）"
+                skip=$((skip + 1))
+            fi
             continue
         fi
         run_one "$src"

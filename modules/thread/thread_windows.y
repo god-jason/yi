@@ -1,8 +1,9 @@
 // ============================================================================
 // thread 模块 —— Windows 实现（kernel32）
 //
-// CreateThread 需要一个 LPTHREAD_START_ROUTINE；YI 的线程体是无参函数，
-// 因此统一经由 thread_entry(param) 中转到用户函数地址（Call 内建）。
+// CreateThread 需要一个 LPTHREAD_START_ROUTINE；YI 的线程体是闭包值
+// （函数类型，env 指针），交给 runtime 的 rt_task_start/rt_task_entry
+// 以闭包方式调用（语言层不暴露裸函数地址）。
 // ============================================================================
 
 extern function CreateThread(attr: int, stackSize: int, start: int, param: int,
@@ -12,21 +13,14 @@ extern function CloseHandle(h: int): int
 extern function GetCurrentThreadId(): int
 extern function Sleep(ms: int): void
 extern function ExitThread(code: int): void
+/* runtime/plat_windows.y 提供：闭包 env → 线程 */
+extern function rt_task_start(env: int): int
 
-/* 线程入口：param 是用户函数地址 */
-function thread_entry(param: int): int {
-    Call(param)
-    return 0
+export function thread_start(body: function(): void): int {
+    return rt_task_start(Memory.ptr(body))
 }
 
-function thread_start(body: int): int {
-    if body == 0 {
-        return 0
-    }
-    return CreateThread(0, 0, thread_entry, body, 0, 0)
-}
-
-function thread_join(h: int): void {
+export function thread_join(h: int): void {
     if h == 0 {
         return
     }
@@ -35,17 +29,17 @@ function thread_join(h: int): void {
     CloseHandle(h)
 }
 
-function thread_sleep(ms: int): void {
+export function thread_sleep(ms: int): void {
     if ms < 0 {
         return
     }
     Sleep(ms)
 }
 
-function thread_current_id(): int {
+export function thread_current_id(): int {
     return GetCurrentThreadId()
 }
 
-function thread_exit(code: int): void {
+export function thread_exit(code: int): void {
     ExitThread(code)
 }

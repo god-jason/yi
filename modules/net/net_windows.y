@@ -16,10 +16,13 @@ extern function send(s: int, buf: int, n: int, flags: int): int
 extern function recv(s: int, buf: int, n: int, flags: int): int
 extern function closesocket(s: int): int
 extern function setsockopt(s: int, level: int, name: int, val: int, len: int): int
+extern function getsockname(s: int, addr: int, lenPtr: int): int
+extern function sendto(s: int, buf: int, n: int, flags: int, addr: int, len: int): int
+extern function recvfrom(s: int, buf: int, n: int, flags: int, addr: int, lenPtr: int): int
 
-var g_net_started: int = 0
+export var g_net_started: int = 0
 
-function net_startup(): void {
+export function net_startup(): void {
     if g_net_started != 0 {
         return
     }
@@ -29,7 +32,7 @@ function net_startup(): void {
 }
 
 /* 构造 sockaddr_in：ip 形如 "127.0.0.1" */
-function net_sockaddr(ip: string, port: int): int {
+export function net_sockaddr(ip: string, port: int): int {
     var p = rt_alloc(16)
     var i = 0
     while i < 16 {
@@ -66,7 +69,7 @@ function net_sockaddr(ip: string, port: int): int {
     return p
 }
 
-function net_connect(host: string, port: int): int {
+export function net_connect(host: string, port: int): int {
     net_startup()
     var s = socket(2, 1, 0)                    /* AF_INET, SOCK_STREAM */
     if s < 0 {
@@ -80,7 +83,7 @@ function net_connect(host: string, port: int): int {
     return s
 }
 
-function net_listen(port: int, backlog: int): int {
+export function net_listen(port: int, backlog: int): int {
     net_startup()
     var s = socket(2, 1, 0)
     if s < 0 {
@@ -106,14 +109,14 @@ function net_listen(port: int, backlog: int): int {
     return s
 }
 
-function net_accept(s: int): int {
+export function net_accept(s: int): int {
     if s < 0 {
         return -1
     }
     return accept(s, 0, 0)
 }
 
-function net_send(s: int, text: string): int {
+export function net_send(s: int, text: string): int {
     if s < 0 {
         return -1
     }
@@ -124,7 +127,7 @@ function net_send(s: int, text: string): int {
     return send(s, rt_cstr(text), n, 0)
 }
 
-function net_recv(s: int, maxBytes: int): string {
+export function net_recv(s: int, maxBytes: int): string {
     if s < 0 {
         return ""
     }
@@ -140,9 +143,192 @@ function net_recv(s: int, maxBytes: int): string {
     return rt_str_from_cstr(buf, n)
 }
 
-function net_close(s: int): void {
+export function net_close(s: int): void {
     if s < 0 {
         return
     }
     closesocket(s)
+}
+
+/* 流式收发原语：直接对缓冲区指针读写（NetStream 用），返回字节数（<0 错误） */
+export function net_send_bytes(s: int, buf: int, n: int): int {
+    if s < 0 || n <= 0 {
+        return 0
+    }
+    return send(s, buf, n, 0)
+}
+
+export function net_recv_bytes(s: int, buf: int, n: int): int {
+    if s < 0 || n <= 0 {
+        return -1
+    }
+    var got = recv(s, buf, n, 0)
+    if got < 0 {
+        return -1
+    }
+    return got
+}
+
+/* ------------------------------------------------ 地址文本 / 本地端口 */
+
+/* 从 sockaddr_in 取点分地址写入 buf（含结尾 0），返回文本长度 */
+export function net_addrText(addr: int, buf: int): int {
+    var idx = 0
+    var k = 4
+    while k < 8 {
+        var v = Memory.load8(addr, k)
+        var div = 100
+        var started = 0
+        while div > 0 {
+            var d = v / div
+            if d > 0 || started != 0 || div == 1 {
+                Memory.store8(buf, idx, 48 + d)
+                idx += 1
+                started = 1
+            }
+            v = v - d * div
+            div = div / 10
+        }
+        if k < 7 {
+            Memory.store8(buf, idx, 46)     /* '.' */
+            idx += 1
+        }
+        k += 1
+    }
+    Memory.store8(buf, idx, 0)
+    return idx
+}
+
+export function net_addrPort(addr: int): int {
+    return Memory.load8(addr, 2) * 256 + Memory.load8(addr, 3)
+}
+
+/* 套接字本地端口（bind 到 0 端口后用它取实际端口），失败 -1 */
+export function net_local_port(s: int): int {
+    if s < 0 {
+        return -1
+    }
+    var addr = net_sockaddr("0.0.0.0", 0)
+    var lenp = rt_alloc(8)
+    Memory.store(lenp, 0, 16)
+    if getsockname(s, addr, lenp) != 0 {
+        return -1
+    }
+    return net_addrPort(addr)
+}
+
+/* ------------------------------------------------------------ UDP */
+
+export function net_udp_open(): int {
+    net_startup()
+    return socket(2, 2, 0)                     /* AF_INET, SOCK_DGRAM */
+}
+
+export function net_udp_bind(s: int, host: string, port: int): int {
+    if s < 0 {
+        return -1
+    }
+    var addr = net_sockaddr(host, port)
+    if bind(s, addr, 16) != 0 {
+        return -1
+    }
+    return 0
+}
+
+export function net_udp_send(s: int, host: string, port: int, buf: int, n: int): int {
+    if s < 0 || n < 0 {
+        return -1
+    }
+    var addr = net_sockaddr(host, port)
+    return sendto(s, buf, n, 0, addr, 16)
+}
+
+/* 收一个数据报；来源地址写成点分文本到 hostBuf（至少 64 字节），
+ * 文本长度写入 hostLen，端口写入 portPtr。返回字节数（<0 错误）。 */
+export function net_udp_recv(s: int, buf: int, n: int, hostBuf: int, hostLen: int, portPtr: int): int {
+    if s < 0 || n <= 0 {
+        return -1
+    }
+    var addr = net_sockaddr("0.0.0.0", 0)
+    var lenp = rt_alloc(8)
+    Memory.store(lenp, 0, 16)
+    var got = recvfrom(s, buf, n, 0, addr, lenp)
+    if got < 0 {
+        return -1
+    }
+    var hl = net_addrText(addr, hostBuf)
+    if hostLen != 0 {
+        Memory.store(hostLen, 0, hl)
+    }
+    if portPtr != 0 {
+        Memory.store(portPtr, 0, net_addrPort(addr))
+    }
+    return got
+}
+
+/* ------------------------------------------------------------ Unix 域 */
+
+/* sockaddr_un：u16 family + 108 字节路径（Windows/Linux 布局一致） */
+export function net_unix_sockaddr(path: string): int {
+    var p = rt_alloc(110)
+    var i = 0
+    while i < 110 {
+        Memory.store8(p, i, 0)
+        i += 1
+    }
+    Memory.store8(p, 0, 1)                     /* AF_UNIX = 1 */
+    var maxlen = path.length
+    if maxlen > 107 {
+        maxlen = 107
+    }
+    var j = 0
+    while j < maxlen {
+        Memory.store8(p, 2 + j, path.charCodeAt(j) & 255)
+        j += 1
+    }
+    return p
+}
+
+export function net_unix_addrLen(path: string): int {
+    var n = path.length
+    if n > 107 {
+        n = 107
+    }
+    return 2 + n + 1
+}
+
+export function net_unix_listen(path: string, backlog: int): int {
+    net_startup()
+    var s = socket(1, 1, 0)                    /* AF_UNIX, SOCK_STREAM */
+    if s < 0 {
+        return -1
+    }
+    var addr = net_unix_sockaddr(path)
+    if bind(s, addr, net_unix_addrLen(path)) != 0 {
+        closesocket(s)
+        return -1
+    }
+    var bl = backlog
+    if bl <= 0 {
+        bl = 8
+    }
+    if listen(s, bl) != 0 {
+        closesocket(s)
+        return -1
+    }
+    return s
+}
+
+export function net_unix_connect(path: string): int {
+    net_startup()
+    var s = socket(1, 1, 0)
+    if s < 0 {
+        return -1
+    }
+    var addr = net_unix_sockaddr(path)
+    if connect(s, addr, net_unix_addrLen(path)) != 0 {
+        closesocket(s)
+        return -1
+    }
+    return s
 }

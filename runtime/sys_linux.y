@@ -111,6 +111,52 @@ function rt_file_remove(path: int): int {
     return 0
 }
 
+/* 列目录：返回以 "\n" 分隔的文件名（跳过 "." 与 ".."）；目录不可读返回 ""
+ * getdents64（217）：linux_dirent64 的 d_reclen 在偏移 16，d_name 在偏移 19。 */
+function rt_file_list(path: int): int {
+    var fd = rt_os_open(path, 65536, 0)          /* O_RDONLY | O_DIRECTORY */
+    if fd < 0 {
+        return ""
+    }
+    var out = new Buffer()
+    var buf = rt_alloc(4096)
+    var first = 1
+    var more = 1
+    while more != 0 {
+        var n = Sys.call(217, fd, buf, 4096, 0, 0, 0)
+        if n <= 0 {
+            more = 0
+        } else {
+            var off = 0
+            while off < n {
+                var reclen = (Memory.load8(buf, off + 16) & 255) +
+                             ((Memory.load8(buf, off + 17) & 255) << 8)
+                var np = buf + off + 19
+                var nl = 0
+                while Memory.load8(np, nl) != 0 {
+                    nl += 1
+                }
+                var dotOne = nl == 1 && Memory.load8(np, 0) == 46
+                var dotTwo = nl == 2 && Memory.load8(np, 0) == 46 && Memory.load8(np, 1) == 46
+                if nl > 0 && !dotOne && !dotTwo {
+                    if first == 0 {
+                        out.writeUint8(10)
+                    }
+                    var k = 0
+                    while k < nl {
+                        out.writeUint8(Memory.load8(np, k))
+                        k += 1
+                    }
+                    first = 0
+                }
+                off += reclen
+            }
+        }
+    }
+    rt_os_close(fd)
+    return out.text()
+}
+
 function rt_file_size(path: int): int {
     var fd = rt_os_open(path, 0, 0)
     if fd < 0 {
@@ -518,4 +564,95 @@ function rt_math_tan(v: float): float {
         return 0.0
     }
     return rt_math_sin(v) / c
+}
+
+/* ------------------------------------------------- 文件流（句柄式 IO）
+ * 句柄是内核 fd（< 0 表示无效）。模式串按首字符与是否含 '+' 映射 open flags。 */
+function rt_file_mode_flags(mode: int): int {
+    var n = rt_string_len(mode)
+    var d = Memory.load(mode, 48)
+    var c = 0
+    if n > 0 {
+        c = Memory.load8(d, 0)
+    }
+    var plus = 0
+    var i = 0
+    while i < n {
+        if Memory.load8(d, i) == 43 {
+            plus = 1
+        }
+        i += 1
+    }
+    if c == 119 {
+        /* 'w'：O_RDWR/O_WRONLY | O_CREAT | O_TRUNC */
+        if plus == 1 {
+            return 578
+        }
+        return 577
+    }
+    if c == 97 {
+        /* 'a'：O_RDWR/O_WRONLY | O_CREAT | O_APPEND */
+        if plus == 1 {
+            return 1090
+        }
+        return 1089
+    }
+    if plus == 1 {
+        return 2
+    }
+    return 0
+}
+
+function rt_file_open(path: int, mode: int): int {
+    return rt_os_open(path, rt_file_mode_flags(mode), 420)
+}
+
+function rt_file_close(h: int): int {
+    if h < 0 {
+        return -1
+    }
+    return rt_os_close(h)
+}
+
+function rt_file_read(h: int, buf: int, n: int): int {
+    if h < 0 || n <= 0 {
+        return -1
+    }
+    var got = rt_os_read(h, Memory.load(buf, 48), n)
+    if got < 0 {
+        return -1
+    }
+    Memory.store(buf, 32, got)
+    return got
+}
+
+function rt_file_write(h: int, buf: int): int {
+    if h < 0 {
+        return -1
+    }
+    var n = Memory.load(buf, 32)
+    if n <= 0 {
+        return 0
+    }
+    var data = Memory.load(buf, 48)
+    var done = 0
+    while done < n {
+        var k = rt_os_write(h, data + done, n - done)
+        if k <= 0 {
+            break
+        }
+        done += k
+    }
+    return done
+}
+
+function rt_file_seek(h: int, off: int, whence: int): int {
+    if h < 0 {
+        return -1
+    }
+    return rt_os_lseek(h, off, whence)
+}
+
+function rt_file_flush(h: int): int {
+    return 0
 }

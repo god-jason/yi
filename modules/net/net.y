@@ -5,15 +5,20 @@
 //   var s = Net.connect("127.0.0.1", 8080)          // 连接，失败 -1
 //   var l = Net.listen(8080, 8)                     // 监听，失败 -1
 //   var c = Net.accept(l)                           // 接受连接，失败 -1
-//   Net.send(s, "文本")                             // 发送字符串，返回字节数
-//   var text = Net.recv(s, 4096)                    // 最多收 4096 字节，返回字符串
 //   Net.close(s)
+//
+// 所有数据收发都走**流**：
+//   var st = Net.stream(c)                          // 套接字 → NetStream
+//   st.write(buf) / st.read(buf, n) / st.close()
+//   var st = NetStream.connect("127.0.0.1", 8080)   // 一步拿到连接流
+//
+// Net.send / Net.recv 是流之上的便捷封装（内部就是 NetStream 的 write/read）。
 //
 // 平台实现：net_windows.y（ws2_32）/ net_linux.y（socket 系统调用）/
 //           net_none.y（不支持）。
 // ============================================================================
 
-class Net {
+export class Net {
     static startup(): void {
         net_startup()
     }
@@ -30,15 +35,34 @@ class Net {
         return net_accept(s)
     }
 
-    static send(s: int, text: string): int {
-        return net_send(s, text)
+    /* 套接字 → 字节流（不接管套接字生命周期，close 才会关闭它） */
+    static stream(s: int): NetStream {
+        return new NetStream(s)
     }
 
+    /* 便捷发送：文本 → 流写出 */
+    static send(s: int, text: string): int {
+        var st = new NetStream(s)
+        return net_stream_writeText(st, text)
+    }
+
+    /* 便捷接收：最多 maxBytes 字节 → 文本（对端关闭返回 ""） */
     static recv(s: int, maxBytes: int): string {
-        return net_recv(s, maxBytes)
+        var st = new NetStream(s)
+        var b = new Buffer()
+        var n = st.read(b, maxBytes)
+        if n <= 0 {
+            return ""
+        }
+        return b.textAt(0, n)
     }
 
     static close(s: int): void {
         net_close(s)
+    }
+
+    /* 套接字本地端口（监听/绑定到 0 端口后取实际端口），失败 -1 */
+    static localPort(s: int): int {
+        return net_local_port(s)
     }
 }

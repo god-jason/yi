@@ -15,7 +15,7 @@
 //           sync_linux.y、sync_none.y 为明确的不支持实现。
 // ============================================================================
 
-class Mutex {
+export class Mutex {
     var h: int = 0
 
     init() {
@@ -38,7 +38,7 @@ class Mutex {
     }
 }
 
-class Semaphore {
+export class Semaphore {
     var h: int = 0
 
     init(initial: int, max: int) {
@@ -61,7 +61,7 @@ class Semaphore {
     }
 }
 
-class SyncEvent {
+export class SyncEvent {
     var h: int = 0
 
     init(manual: bool, initial: bool) {

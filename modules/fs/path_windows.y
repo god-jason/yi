@@ -3,12 +3,12 @@
 // 目标为 windows 时自动参与编译（Go 风格后缀）。
 // ============================================================================
 
-function path_sep(): string {
+export function path_sep(): string {
     return "\\"
 }
 
 /* Windows 绝对路径：C:\... 或 \\server\share，或 / 开头 */
-function path_isAbs(p: string): bool {
+export function path_isAbs(p: string): bool {
     if p.length == 0 {
         return false
     }
@@ -26,7 +26,7 @@ function path_isAbs(p: string): bool {
 }
 
 /* Windows 用户主目录 */
-function path_home(): string {
+export function path_home(): string {
     var h = os.getenv("USERPROFILE")
     if h.length == 0 {
         h = os.getenv("HOMEDRIVE") + os.getenv("HOMEPATH")
@@ -35,7 +35,7 @@ function path_home(): string {
 }
 
 /* 规范化分隔符为反斜杠 */
-function path_normalize(p: string): string {
+export function path_normalize(p: string): string {
     var out = ""
     var i = 0
     while i < p.length {

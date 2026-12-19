@@ -40,9 +40,12 @@ class Options {
     var noAbi: bool = false
     /* 优化等级：0=关闭 1=基础 2=默认 3=激进 4=体积优先（-Os/-Oz） */
     var optLevel: int = 2
-    var cacheDir: string = "build/cache"
+    /* 库缓存目录：空 = 按仓库根自动定位到 compiler/build/cache */
+    var cacheDir: string = ""
     /* 内存检查：--leak-check 在目标程序退出前打印内存分配统计 */
     var leakCheck: bool = false
+    /* 子命令："build"（按当前目录 y.mod 构建）/ "clean"（清理缓存与输出）/ "" */
+    var cmd: string = ""
 
     init() {
         this.inputs = []
@@ -51,7 +54,9 @@ class Options {
 
 function usage(): void {
     print("YI 语言正式编译器 yi 1.0（YI 实现，自带 x86-64 后端）")
-    print("用法: yi [选项] <入口.y> [更多.y ...]")
+    print("用法: y [选项] <入口.y> [更多.y ...]")
+    print("      y build [选项]     按当前目录的 y.mod 编译工程")
+    print("      y clean [选项]     清理库缓存（.yar）、输出文件与中间产物")
     print("")
     print("选项:")
     print("  -o <文件>          指定输出文件")
@@ -61,7 +66,7 @@ function usage(): void {
     print("  --target <目标>    目标三元组或 arch-os 简写（等价于 --arch + --platform）")
     print("  --list-targets     打印目标矩阵")
     print("  --info             打印当前工程信息（yi.mod）")
-    print("  --cache-dir <目录> 库缓存目录（默认 build/cache）")
+    print("  --cache-dir <目录> 库缓存目录（默认 compiler/build/cache）")
     print("  --no-cache         关闭库缓存（每次都重新编译 runtime 与 modules）")
     print("  --no-opt           关闭优化器（等价 -O0）")
     print("  -O0/-O1/-O2/-O3    优化等级（默认 -O2：折叠+传播+死代码+强度削弱+内联）")
@@ -83,6 +88,14 @@ function usage(): void {
 function parseArgs(o: Options, bag: DiagBag): void {
     var argc = os.argc()
     var i = 1
+    /* 子命令：y build（按 y.mod 构建）/ y clean（清理缓存与输出） */
+    if argc > 1 {
+        var sub = os.argv(1)
+        if sub == "build" || sub == "clean" {
+            o.cmd = sub
+            i = 2
+        }
+    }
     while i < argc {
         var a = os.argv(i)
         if a == "-h" || a == "--help" {
@@ -544,6 +557,148 @@ function resolveTarget(o: Options, mod: ModFile, table: TargetTable, bag: DiagBa
 
 /* ------------------------------------------------------- 分单元编译与缓存 */
 
+/* ------------------------------------------------------------ import 展开 */
+
+/* 取目录（含结尾分隔符） */
+function dirOfPath(p: string): string {
+    var i = p.length - 1
+    while i >= 0 {
+        var c = p.charCodeAt(i)
+        if c == 47 || c == 92 {
+            return p.substring(0, i + 1)
+        }
+        i -= 1
+    }
+    return ""
+}
+
+/* 相对路径拼接：绝对路径（含盘符）原样返回 */
+function joinPathOf(base: string, rel: string): string {
+    if rel.length == 0 {
+        return base
+    }
+    var c0 = rel.charCodeAt(0)
+    if c0 == 47 || c0 == 92 {
+        return rel
+    }
+    if rel.length > 1 && rel.charCodeAt(1) == 58 {
+        return rel
+    }
+    if base.length == 0 {
+        return rel
+    }
+    return base + rel
+}
+
+/* 扫描源文件里的 import "..." 行：解析路径、并入 files（支持传递导入） */
+function expandImports(files: Array<string>, bag: DiagBag): void {
+    var i = 0
+    while i < files.length && i < 2000 {
+        var f = files[i]
+        i += 1
+        if !File.exists(f) {
+            continue
+        }
+        var lines = File.readAll(f).split("\n")
+        for ln in lines {
+            var k = 0
+            while k < ln.length {
+                var c = ln.charCodeAt(k)
+                if c != 32 && c != 9 {
+                    break
+                }
+                k += 1
+            }
+            if k + 8 > ln.length {
+                continue
+            }
+            if ln.substring(k, 7) != "import " {
+                continue
+            }
+            var j = k + 7
+            while j < ln.length && ln.charCodeAt(j) == 32 {
+                j += 1
+            }
+            if j >= ln.length || ln.charCodeAt(j) != 34 {
+                continue
+            }
+            var e = j + 1
+            while e < ln.length && ln.charCodeAt(e) != 34 {
+                e += 1
+            }
+            if e >= ln.length {
+                continue
+            }
+            var rel = ln.substring(j + 1, e - j - 1)
+            var p = joinPathOf(dirOfPath(f), rel)
+            if !File.exists(p) {
+                p = rel
+            }
+            if !File.exists(p) {
+                bag.error(f, 0, 0, "F0004", "无法找到被导入的源文件 '" + rel + "'")
+                continue
+            }
+            if !containsStr(files, p) {
+                files.add(p)
+            }
+        }
+    }
+}
+
+/* 编译器自身映像的内容指纹（FNV-1a 32 位）：作为 .yar 缓存的兼容版本号。
+ * 只取文件大小不足以区分不同构建（大小相同 → 旧缓存误命中，接口表/布局过期
+ * 会造成运行期崩溃），这里对整个可执行文件做一次内容哈希。 */
+function compilerFingerprint(): int {
+    var path = os.argv(0)
+    if path.length == 0 || !File.exists(path) {
+        return File.size(path) & 4294967295
+    }
+    var bytes = File.readBytes(path)
+    if bytes == nil {
+        return File.size(path) & 4294967295
+    }
+    var h = 2166136261
+    var n = bytes.length()
+    var i = 0
+    while i < n {
+        h = ((h ^ bytes.getUint8(i)) * 16777619) & 4294967295
+        i += 1
+    }
+    return h
+}
+
+/* 符号命名规则（与 codegen.Cg 的 pkgPrefix 一致）：runtime 与用户单元无前缀 */function pkgPrefixOf(pkg: string): string {
+    if pkg.length == 0 || pkg == "runtime" {
+        return ""
+    }
+    return pkg + "_"
+}
+
+/* export function 的导出条目："导出名 内部符号名" */
+function exportPairs(sema: Sema): Array<string> {
+    var out: Array<string> = []
+    for s in sema.exports {
+        var nm = s.cname
+        if nm.length == 0 {
+            nm = s.name
+        }
+        out.add(s.name + " " + "_YI_F_" + pkgPrefixOf(s.pkg) + nm)
+    }
+    return out
+}
+
+function baseNameOf(p: string): string {
+    var i = p.length - 1
+    while i >= 0 {
+        var c = p.charCodeAt(i)
+        if c == 47 || c == 92 {
+            return p.substring(i + 1, p.length - i - 1)
+        }
+        i -= 1
+    }
+    return p
+}
+
 /* 编译一个单元（用户单元 unit=""，库单元 unit="runtime"/"fs"…），产出 .o */
 function buildOneUnit(sema: Sema, pf: Platform, bag: DiagBag, target: Target,
                       selfHosted: bool, unit: string, emitMain: bool,
@@ -739,16 +894,24 @@ function buildUnits(sema: Sema, bag: DiagBag, o: Options, target: Target, selfHo
     if !o.noCache {
         cache.prepare()
     }
-    var buildId = File.size(os.argv(0)) & 4294967295
+    /* 缓存指纹：编译器自身映像的 FNV-1a 内容哈希。
+     * 以前只用文件大小，编译器改动后大小恰好相同时会误命中旧缓存
+     * （典型症状：模块单元里过期的接口表/布局被复用 → 接口调用崩溃）。
+     * 再异或「全局接口签名」：库单元内嵌 itab 与接口 id 这些全局事实，
+     * 同一份库源在不同程序里被分到不同接口集合时也必须失效。 */
+    var buildId = compilerFingerprint() ^ sema.ifaceSignature()
 
-    /* 中间产物统一放 build/tmp，避免污染源码目录 */
-    if !File.exists("build") {
-        os.mkdir("build")
+    /* 中间产物统一放 <仓库根>/compiler/build/tmp，避免污染源码目录 */
+    var rtRoot = findRtRoot()
+    var bdir = rtRoot + "compiler/build"
+    if !File.exists(bdir) {
+        os.mkdir(bdir)
     }
-    if !File.exists("build/tmp") {
-        os.mkdir("build/tmp")
+    var tdir = bdir + "/tmp"
+    if !File.exists(tdir) {
+        os.mkdir(tdir)
     }
-    var tagBase = "build/tmp/" + fileOf(replaceExt(outBase, ""))
+    var tagBase = tdir + "/" + fileOf(replaceExt(outBase, ""))
 
     var objs: Array<string> = []
     var locks: Array<string> = []
@@ -816,6 +979,8 @@ function buildUnits(sema: Sema, bag: DiagBag, o: Options, target: Target, selfHo
         ld = new PeLinker("")
         ld.objs = objs
         ld.verbose = o.verbose
+        ld.exports = exportPairs(sema)
+        ld.dllName = baseNameOf(exePath)
         okLink = ld.link(exePath)
     } else {
         var eld = new ElfLinker("")
@@ -838,6 +1003,81 @@ function buildUnits(sema: Sema, bag: DiagBag, o: Options, target: Target, selfHo
         }
     }
     print("yi: 生成 " + exePath)
+}
+
+/* ------------------------------------------------------------ 清理 */
+
+/* 删除 dir 下文件名以 suffix 结尾的条目（suffix 为空表示全部），返回删除个数 */
+function cleanDirFiles(dir: string, suffix: string): int {
+    var names = File.listDir(dir)
+    if names.length == 0 {
+        return 0
+    }
+    var ls = names.split("\n")
+    var n = 0
+    var i = 0
+    while i < ls.length {
+        var nm = ls[i]
+        if nm.length > 0 {
+            var drop = suffix.length == 0 || nm.endsWith(suffix)
+            if drop {
+                if File.remove(dir + "/" + nm) {
+                    n += 1
+                }
+            }
+        }
+        i += 1
+    }
+    return n
+}
+
+/* y clean：删除工程输出（含 .dbg）、库缓存 .yar、中间产物 */
+function doClean(o: Options, mod: ModFile): void {
+    var total = 0
+    var outs: Array<string> = []
+    if o.output.length > 0 {
+        outs.add(o.output)
+    } else if mod.present && mod.output.length > 0 {
+        outs.add(mod_join(mod.dir, mod.output))
+    }
+    for p in outs {
+        if File.exists(p) {
+            if File.remove(p) {
+                total += 1
+                print("yi: 已删除 " + p)
+            }
+        }
+        var dbg = replaceExt(p, ".dbg")
+        if File.exists(dbg) {
+            if File.remove(dbg) {
+                total += 1
+                print("yi: 已删除 " + dbg)
+            }
+        }
+        var mapf = replaceExt(p, ".map")
+        if File.exists(mapf) {
+            if File.remove(mapf) {
+                total += 1
+                print("yi: 已删除 " + mapf)
+            }
+        }
+    }
+    var cached = cleanDirFiles(o.cacheDir, ".yar")
+    if cached > 0 {
+        total += cached
+        print("yi: 已清理 " + (string)cached + " 个库缓存（" + o.cacheDir + "）")
+    }
+    var tmpDir = findRtRoot() + "compiler/build/tmp"
+    var mids = cleanDirFiles(tmpDir, "")
+    if mids > 0 {
+        total += mids
+        print("yi: 已清理 " + (string)mids + " 个中间文件（" + tmpDir + "）")
+    }
+    if total == 0 {
+        print("yi: 没有需要清理的内容")
+    } else {
+        print("yi: 清理完成，共 " + (string)total + " 项")
+    }
 }
 
 function main(): void {
@@ -863,10 +1103,31 @@ function main(): void {
     }
 
     /* 工程说明：yi.mod（YAML 子集）提供默认目标、入口与源文件列表 */
+    if o.cacheDir.length == 0 {
+        o.cacheDir = findRtRoot() + "compiler/build/cache"
+    }
     var mod = ModFile.find()
+    /* y clean：清理库缓存、输出文件与中间产物 */
+    if o.cmd == "clean" {
+        doClean(o, mod)
+        return
+    }
     if o.wantInfo {
         mod.describe()
         return
+    }
+    /* y build：必须按当前目录的 y.mod 构建 */
+    if o.cmd == "build" {
+        if !mod.present {
+            bag.error("yi", 0, 0, "C0007", "当前目录没有 y.mod：y build 需要在工程目录执行")
+            finish(bag)
+            return
+        }
+        if o.inputs.length > 0 {
+            bag.error("yi", 0, 0, "C0008", "y build 不接受源文件参数（源文件请写进 y.mod 的 sources）")
+            finish(bag)
+            return
+        }
     }
     if o.inputs.length == 0 && mod.present && mod.entry.length > 0 {
         o.inputs.add(mod_join(mod.dir, mod.entry))
@@ -907,6 +1168,12 @@ function main(): void {
     }
     if files.length == 0 {
         bag.error("yi", 0, 0, "C0006", "没有可编译的源文件")
+        finish(bag)
+        return
+    }
+    /* import "相对路径"：把被导入的源文件并入编译单元（支持传递导入） */
+    expandImports(files, bag)
+    if bag.hasErrors() {
         finish(bag)
         return
     }
@@ -1139,6 +1406,8 @@ function main(): void {
         if target.os == "windows" {
             ld = new PeLinker(objPath)
             ld.verbose = o.verbose
+            ld.exports = exportPairs(sema)
+            ld.dllName = baseNameOf(exePath)
             okLink = ld.link(exePath)
         } else {
             var eld = new ElfLinker(objPath)

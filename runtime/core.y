@@ -80,6 +80,10 @@ function rt_alloc(n: int): int {
     if sz < 16 {
         sz = 16
     }
+    /* 多线程（async/thread）共享同一个 bump 分配器：分配必须串行化，
+     * 否则两个线程会拿到重叠区间，导致字符串/缓冲区内容互相踩踏。
+     * 平台层提供锁：Windows 是命名外的进程内互斥量，其它平台为空操作。 */
+    rt_heap_lock()
     var p = g_bump
     if p == 0 || p + sz > g_bump_end {
         var blk = 1048576
@@ -107,6 +111,7 @@ function rt_alloc(n: int): int {
     g_bump = p + sz
     g_mem_calls += 1
     g_mem_bytes += sz
+    rt_heap_unlock()
     return p
 }
 
@@ -129,6 +134,18 @@ function rt_mem_report(): void {
 
 /* 释放：bump 分配器不回收内存，保持为空操作（接口保留给上层代码） */
 function rt_free(p: int): void {
+}
+
+/* ------------------------------------------------------- 任务（async/await） */
+
+/* 任务上下文：[0]=线程句柄 [8]=结果 [16+8*i]=第 i 个实参。
+ * 线程入口与等待由平台层提供（rt_task_spawn / rt_task_join）：
+ * Windows 上是真正的线程，无线程平台退化为同步执行。 */
+function rt_task_new(n: int): int {
+    var ctx = rt_alloc(8 * (n + 2))
+    Memory.store(ctx, 0, 0)
+    Memory.store(ctx, 8, 0)
+    return ctx
 }
 
 /* ---------------------------------------------------------------- 输出 */

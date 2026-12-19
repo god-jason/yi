@@ -2,23 +2,27 @@
 // thread 模块 —— 线程（多线程支持）
 //
 // API：
-//   Thread.start(body: int): int      启动线程执行 body（函数地址），返回句柄；失败 0
-//   Thread.join(h: int): void         等待线程结束（并释放句柄）
-//   Thread.sleep(ms: int): void       休眠
-//   Thread.currentId(): int           当前线程 id
-//   Thread.exit(code: int): void      结束当前线程
+//   Thread.start(body: function(): void): int   启动线程执行闭包，返回句柄；失败 0
+//   Thread.join(h: int): void                   等待线程结束（并释放句柄）
+//   Thread.sleep(ms: int): void                 休眠
+//   Thread.currentId(): int                     当前线程 id
+//   Thread.exit(code: int): void                结束当前线程
 //
 // 用法：
-//   function worker(): void { ... }
-//   var h = Thread.start(worker)   // 函数名当值 = 函数地址
+//   var h = Thread.start(function(): void {
+//       print("在线程里")
+//   })
 //   Thread.join(h)
+//
+// 线程体是**函数类型值**（闭包），由运行时入口 rt_task_entry 以闭包方式调用；
+// 语言层不暴露"裸函数地址"。
 //
 // 平台实现：thread_windows.y（kernel32 CreateThread）/ thread_linux.y /
 //           thread_none.y。公共层只做转发。
 // ============================================================================
 
-class Thread {
-    static start(body: int): int {
+export class Thread {
+    static start(body: function(): void): int {
         return thread_start(body)
     }
 

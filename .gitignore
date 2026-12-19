@@ -63,3 +63,4 @@ dkms.conf
 /.screenshots
 /.tmp
 /logs
+*.dbg

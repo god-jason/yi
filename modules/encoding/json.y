@@ -1,5 +1,5 @@
 // ============================================================================
-// YI 标准库 —— json/json
+// YI 标准库 —— encoding/json（原 modules/json/json.y，已并入 encoding 包）
 //
 // 轻量 JSON 支持（无异常、无第三方依赖）：
 //   json_escape(s)        转义字符串内容
@@ -15,10 +15,16 @@
 //
 // 说明：解析器面向"一层对象 + 一维数组"的常见配置场景，不做完整语法树，
 // 但正确处理转义、空白、嵌套引号。
+//
+// 编解码器（Encoder/Decoder）见 encoding.y；本文件聚焦"结构化"读写：
+// 构造对象/数组文本、按键取值、判断值的类型。
 // ============================================================================
 
+/* 最近一次 json_getRaw 扫描到的值类型：0 = 未找到，1 = 字符串，2 = 原始值 */
+export var g_json_lastKind: int = 0
+
 /* 字符串内容转义 */
-function json_escape(s: string): string {
+export function json_escape(s: string): string {
     var out = ""
     var i = 0
     while i < s.length {
@@ -41,19 +47,19 @@ function json_escape(s: string): string {
     return out
 }
 
-function json_quote(s: string): string {
+export function json_quote(s: string): string {
     return "\"" + json_escape(s) + "\""
 }
 
-function json_number(v: int): string {
+export function json_number(v: int): string {
     return (string)v
 }
 
-function json_numberF(v: float): string {
+export function json_numberF(v: float): string {
     return (string)v
 }
 
-function json_bool(b: bool): string {
+export function json_bool(b: bool): string {
     if b {
         return "true"
     }
@@ -61,7 +67,7 @@ function json_bool(b: bool): string {
 }
 
 /* pairs 形如 ["a", "1", "b", "2"]：键值交替 */
-function json_object(pairs: Array<string>): string {
+export function json_object(pairs: Array<string>): string {
     var out = "{"
     var i = 0
     while i + 1 < pairs.length {
@@ -75,7 +81,7 @@ function json_object(pairs: Array<string>): string {
 }
 
 /* items 为已格式化好的 JSON 片段 */
-function json_array(items: Array<string>): string {
+export function json_array(items: Array<string>): string {
     var out = "["
     var i = 0
     while i < items.length {
@@ -90,7 +96,7 @@ function json_array(items: Array<string>): string {
 
 /* ---------------------------------------------------------------- 解析 */
 
-function json_skipSpace(text: string, i: int): int {
+export function json_skipSpace(text: string, i: int): int {
     var k = i
     while k < text.length {
         var c = text.charCodeAt(k)
@@ -104,7 +110,7 @@ function json_skipSpace(text: string, i: int): int {
 }
 
 /* 从 i（指向引号）读取一个 JSON 字符串，返回结束后的下标；内容写入 buf */
-function json_readString(text: string, i: int, buf: Buffer): int {
+export function json_readString(text: string, i: int, buf: Buffer): int {
     var k = i
     if k < text.length && text.charCodeAt(k) == 34 {
         k += 1
@@ -135,7 +141,7 @@ function json_readString(text: string, i: int, buf: Buffer): int {
 }
 
 /* 读取一段原始值（数字/true/false/null），返回结束位置；文本写入 buf */
-function json_readRaw(text: string, i: int, buf: Buffer): int {
+export function json_readRaw(text: string, i: int, buf: Buffer): int {
     var k = i
     while k < text.length {
         var c = text.charCodeAt(k)
@@ -149,7 +155,8 @@ function json_readRaw(text: string, i: int, buf: Buffer): int {
 }
 
 /* 在扁平对象里查找键，返回值的原始文本；不存在返回 nil */
-function json_getRaw(text: string, key: string): string {
+export function json_getRaw(text: string, key: string): string {
+    g_json_lastKind = 0
     var i = 1
     while i < text.length {
         i = json_skipSpace(text, i)
@@ -178,12 +185,14 @@ function json_getRaw(text: string, key: string): string {
             var vb = new Buffer()
             i = json_readString(text, i, vb)
             if name == key {
+                g_json_lastKind = 1
                 return vb.text()
             }
         } else {
             var rb = new Buffer()
             i = json_readRaw(text, i, rb)
             if name == key {
+                g_json_lastKind = 2
                 return rb.text()
             }
         }
@@ -191,7 +200,7 @@ function json_getRaw(text: string, key: string): string {
     return nil
 }
 
-function json_get(text: string, key: string): string {
+export function json_get(text: string, key: string): string {
     var v = json_getRaw(text, key)
     if v == nil {
         return ""
@@ -199,11 +208,11 @@ function json_get(text: string, key: string): string {
     return v
 }
 
-function json_has(text: string, key: string): bool {
+export function json_has(text: string, key: string): bool {
     return json_getRaw(text, key) != nil
 }
 
-function json_getInt(text: string, key: string, fallback: int): int {
+export function json_getInt(text: string, key: string, fallback: int): int {
     var v = json_getRaw(text, key)
     if v == nil || v.length == 0 {
         return fallback
@@ -214,7 +223,7 @@ function json_getInt(text: string, key: string, fallback: int): int {
     return Number.parseInt(v)
 }
 
-function json_getFloat(text: string, key: string, fallback: float): float {
+export function json_getFloat(text: string, key: string, fallback: float): float {
     var v = json_getRaw(text, key)
     if v == nil || v.length == 0 || v == "null" {
         return fallback
@@ -222,7 +231,7 @@ function json_getFloat(text: string, key: string, fallback: float): float {
     return Number.parseFloat(v)
 }
 
-function json_getBool(text: string, key: string, fallback: bool): bool {
+export function json_getBool(text: string, key: string, fallback: bool): bool {
     var v = json_getRaw(text, key)
     if v == "true" {
         return true
@@ -234,7 +243,7 @@ function json_getBool(text: string, key: string, fallback: bool): bool {
 }
 
 /* 扁平对象的全部键 */
-function json_keys(text: string): Array<string> {
+export function json_keys(text: string): Array<string> {
     var out: Array<string> = []
     var i = 1
     while i < text.length {
@@ -266,4 +275,10 @@ function json_keys(text: string): Array<string> {
         }
     }
     return out
+}
+
+/* 键对应的值是否是 JSON 字符串字面量（"键": "值"）；用于 JSON → YAML 时决定是否加引号 */
+export function json_isString(text: string, key: string): bool {
+    json_getRaw(text, key)
+    return g_json_lastKind == 1
 }

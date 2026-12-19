@@ -105,6 +105,11 @@ function rt_file_remove(path: int): int {
     return 0
 }
 
+/* 列目录：裸机无文件系统 */
+function rt_file_list(path: int): int {
+    return ""
+}
+
 function rt_file_size(path: int): int {
     var fd = rt_os_open(path, 0, 0)
     if fd < 0 {
@@ -464,4 +469,29 @@ function rt_math_tan(v: float): float {
         return 0.0
     }
     return rt_math_sin(v) / c
+}
+
+/* ------------------------------------------------- 文件流（裸机：不支持） */
+function rt_file_open(path: int, mode: int): int {
+    return -1
+}
+
+function rt_file_close(h: int): int {
+    return -1
+}
+
+function rt_file_read(h: int, buf: int, n: int): int {
+    return -1
+}
+
+function rt_file_write(h: int, buf: int): int {
+    return -1
+}
+
+function rt_file_seek(h: int, off: int, whence: int): int {
+    return -1
+}
+
+function rt_file_flush(h: int): int {
+    return -1
 }

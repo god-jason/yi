@@ -10,10 +10,11 @@ function main(): void {
     var env = os_info_env("YI_DEMO_HOME", "(未设置)")
     print("env fallback " + env)
 
-    os_info_setEnv("YI_DEMO_HOME", "build/examples/tmp/home")
+    os_info_setEnv("YI_DEMO_HOME", "examples/build/tmp/home")
     print("env after set " + os_info_env("YI_DEMO_HOME", "(未设置)"))
 
-    var dir = "build/examples/tmp/osdir"
+    os_info_mkdir("examples/build/tmp")
+    var dir = "examples/build/tmp/osdir"
     print("mkdir " + (string)os_info_mkdir(dir))
 
     var args = os_info_args()

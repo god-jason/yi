@@ -55,7 +55,7 @@ function main(): void {
     var text = cfg.toJson()
     print("导出 " + text)
 
-    var dir = "build/examples/tmp"
+    var dir = "examples/build/tmp"
     file_ensureDir(dir)
     var path = path_join(dir, "app.json")
     file_writeText(path, text)

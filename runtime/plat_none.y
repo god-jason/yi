@@ -171,3 +171,22 @@ function rt_strlen(s: int): int {
     }
     return i
 }
+
+/* ------------------------------------------------------------ 任务（同步退化） */
+function rt_task_spawn(thunk: int, ctx: int): int {
+    if thunk != 0 {
+        Call1(thunk, ctx)
+    }
+    return 0
+}
+
+function rt_task_join(h: int): void {
+}
+
+/* ------------------------------------------------------- 堆分配锁
+ * 这两个平台没有线程实现（thread_start 返回失败），分配器无需加锁。 */
+function rt_heap_lock(): void {
+}
+
+function rt_heap_unlock(): void {
+}

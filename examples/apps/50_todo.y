@@ -161,7 +161,7 @@ function main(): void {
         print("  " + t.title)
     }
 
-    var dir = "build/examples/tmp"
+    var dir = "examples/build/tmp"
     file_ensureDir(dir)
     var path = path_join(dir, "todo.txt")
     list.save(path)

@@ -56,7 +56,7 @@
 | `yi_sema` / `yi_hir` | static | 类型系统、符号表、单态化、ARC 插入 |
 | `yi_yir` / `yi_lir` / `yi_codegen_x64` | static | IR 构建、校验、优化、降级、指令选择 |
 | `yi_driver` | static | 选项解析、管线编排、链接调用 |
-| `yirt` | static | C 运行时库（仅 stage-0 `bs-yi` 使用；正式编译器改用根目录 `runtime` 的 YI 实现） |
+| `yirt` | static | stage-0 运行时静态库（由 `bootstrap/runtime/*.c` 现场编译出 `libyirt.a`，仅 `bootstrap/by.exe` 及其产物链接；正式程序用仓库根 `runtime/*.y`） |
 | `ac` | binary | 编译器主程序（`tools/ac`） |
 | `alink` / `adump` | binary | 链接驱动、IR/目标文件查看器 |
 | `tests` | binary | 单元测试 + 黄金测试驱动 |
@@ -192,7 +192,7 @@ yi/
 
 落地形态分两层：
 
-- **stage-0（`bootstrap/runtime/yi_rt.c`，C + `libyirt.a`）**：只用于构建初代编译器 `bs-yi`。
+- **stage-0（`bootstrap/src/*.c` + `bootstrap/runtime/*.c` 构建的 `bootstrap/libyirt.a`）**：只用于构建初代编译器 `bootstrap/by.exe`。
 - **正式（根目录 `runtime/*.y`，YI）**：`core.y`（分配/输出/字符串/装箱/对象模型/打印/测试运行器/启动）、
   `array.y`/`list.y`/`map.y`/`set.y`/`buffer.y`/`bytes.y`/`error.y`/`event.y`（容器与对象类型）、
   `sys.y`（File/os/time/math/number）与 `plat_<os>.y`/`sys_<os>.y`。
