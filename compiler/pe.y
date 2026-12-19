@@ -221,7 +221,26 @@ class PeLinker {
                name == "DeleteFileA" || name == "GetFileAttributesA" ||
                name == "SetCurrentDirectoryA" || name == "GetCurrentDirectoryA" ||
                name == "GetEnvironmentVariableA" || name == "SetEnvironmentVariableA" ||
-               name == "GetTickCount64" || name == "OutputDebugStringA"
+               name == "GetTickCount64" || name == "OutputDebugStringA" ||
+               /* 线程与同步（modules/thread、modules/sync） */
+               name == "CreateThread" || name == "WaitForSingleObject" ||
+               name == "CloseHandle" || name == "GetCurrentThreadId" ||
+               name == "ExitThread" || name == "InitializeCriticalSection" ||
+               name == "EnterCriticalSection" || name == "LeaveCriticalSection" ||
+               name == "DeleteCriticalSection" || name == "CreateSemaphoreA" ||
+               name == "ReleaseSemaphore" || name == "CreateEventA" ||
+               name == "SetEvent" || name == "ResetEvent" ||
+               name == "TryEnterCriticalSection"
+    }
+
+    /* winsock2（modules/net）：需要 ws2_32.dll */
+    isWs2Name(name: string): bool {
+        return name == "WSAStartup" || name == "WSACleanup" || name == "socket" ||
+               name == "bind" || name == "listen" || name == "accept" ||
+               name == "connect" || name == "send" || name == "recv" ||
+               name == "closesocket" || name == "htons" || name == "htonl" ||
+               name == "inet_addr" || name == "setsockopt" || name == "getsockopt" ||
+               name == "shutdown" || name == "sendto" || name == "recvfrom"
     }
 
     /* 把未解析符号登记为导入：__imp_X 走 IAT 槽，X 走代码形参 */
@@ -244,6 +263,9 @@ class PeLinker {
             var dll = "msvcrt.dll"
             if this.isKernelName(org) {
                 dll = "kernel32.dll"
+            }
+            if this.isWs2Name(org) {
+                dll = "ws2_32.dll"
             }
             this.addToDll(dll, imp)
         }
@@ -806,8 +828,8 @@ class PeLinker {
         out.writeUint32(0)
         out.writeUint16(3)
         out.writeUint16(0x0100)
-        out.writeUint64(0x800000)
-        out.writeUint64(0x1000)
+        out.writeUint64(0x4000000)
+        out.writeUint64(0x100000)
         out.writeUint64(0x100000)
         out.writeUint64(0x1000)
         out.writeUint32(0)

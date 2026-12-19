@@ -26,6 +26,11 @@ class Target {
         return this.os == "linux" || this.os == "darwin"
     }
 
+    /* 无操作系统（bare metal / noabi）：没有 CRT、没有系统调用、没有导入表 */
+    isBare(): bool {
+        return this.os == "none"
+    }
+
     /* 指针宽度（位），用于 ABI 描述 */
     pointerBits(): int {
         if this.arch == "x86" || this.arch == "arm" {
@@ -71,6 +76,12 @@ class TargetTable {
         this.add("aarch64-darwin", "arm64", "darwin", false)
         this.add("armv7-darwin", "arm", "darwin", false)
         this.add("riscv64-darwin", "riscv", "darwin", false)
+        /* bare metal / noabi：无 CRT、无系统调用、无导入表 */
+        this.add("x86_64-none-elf", "x64", "none", true)
+        this.add("i686-none-elf", "x86", "none", false)
+        this.add("aarch64-none-elf", "arm64", "none", false)
+        this.add("armv7-none-eabi", "arm", "none", false)
+        this.add("riscv64-none-elf", "riscv", "none", false)
     }
 
     add(triple: string, arch: string, os: string, backend: bool): void {
@@ -120,6 +131,11 @@ class TargetTable {
         }
         if name == "darwin" || name == "macos" || name == "mac" || name == "osx" {
             return "darwin"
+        }
+        /* 无操作系统：none / bare / baremetal / noos / freestanding */
+        if name == "none" || name == "bare" || name == "baremetal" || name == "noos" ||
+           name == "freestanding" || name == "elf" {
+            return "none"
         }
         return ""
     }

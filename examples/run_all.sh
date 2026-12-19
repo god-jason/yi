@@ -102,6 +102,14 @@ run_one() {
 for group in basics stdlib apps; do
     for src in examples/$group/*.y; do
         [ -f "$src" ] || continue
+        base=$(basename "$src" .y)
+        # 51_thread_net：多线程 + TCP 回环，仅 Windows 可运行（Linux/裸机的线程库为不支持实现），
+        # 因此不进入跨平台回归；单独手工测试见 README「thread / sync / net」章节。
+        if [ "$base" = "51_thread_net" ]; then
+            echo "SKIP: $base（平台相关，单独测试）"
+            skip=$((skip + 1))
+            continue
+        fi
         run_one "$src"
     done
 done

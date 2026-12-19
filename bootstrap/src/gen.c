@@ -1398,23 +1398,21 @@ static void gen_store_to(Gen *G, Node *target, int32_t val, Type *vt) {
 
 /* ============================================================ 语句 */
 
+/* 线性遍历：每个节点只访问一次。
+ * 旧实现对 a/b/c 先单个递归、再沿兄弟链递归，重叠遍历使代价随嵌套深度指数增长，
+ * 深层 else-if 链会直接卡死（parseArgs 这类长选项链）。 */
 static bool node_has_defer(Node *n) {
-    if (!n) return false;
-    switch (n->kind) {
-        case N_DEFER:
-        case N_USING:
-        case N_TRY: return true;
-        default: break;
+    for (Node *p = n; p; p = p->next) {
+        switch (p->kind) {
+            case N_DEFER:
+            case N_USING:
+            case N_TRY: return true;
+            default: break;
+        }
+        if (node_has_defer(p->a) || node_has_defer(p->b) || node_has_defer(p->c) ||
+            node_has_defer(p->d))
+            return true;
     }
-    if (node_has_defer(n->a) || node_has_defer(n->b) || node_has_defer(n->c) ||
-        node_has_defer(n->d))
-        return true;
-    for (Node *p = n->a; p; p = p->next)
-        if (node_has_defer(p)) return true;
-    for (Node *p = n->b; p; p = p->next)
-        if (node_has_defer(p)) return true;
-    for (Node *p = n->c; p; p = p->next)
-        if (node_has_defer(p)) return true;
     return false;
 }
 

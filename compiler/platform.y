@@ -242,6 +242,10 @@ class PlatformTable {
         if os == "darwin" {
             return new DarwinPlatform(arch)
         }
+        /* 无操作系统 / noabi：按 ELF 处理（无符号装饰、无导入表） */
+        if os == "none" {
+            return new LinuxPlatform(arch)
+        }
         return new WindowsPlatform(arch)
     }
 }

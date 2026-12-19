@@ -31,7 +31,18 @@ class X86Backend implements AsmBackend {
     prologue(frame: int): void {
         this.e("  pushl %ebp")
         this.e("  movl %esp, %ebp")
-        this.e("  subl $" + (string)frame + ", %esp")
+        /* 大栈帧逐页触碰，避免跨过系统栈保护页 */
+        var pages = frame / 4096
+        var i = 0
+        while i < pages {
+            this.e("  subl $4096, %esp")
+            this.e("  movl %eax, (%esp)")
+            i += 1
+        }
+        var rem = frame - pages * 4096
+        if rem > 0 {
+            this.e("  subl $" + (string)rem + ", %esp")
+        }
         this.e("  andl $-16, %esp")
     }
 
@@ -340,6 +351,18 @@ class X86Backend implements AsmBackend {
 
     call(sym: string): void {
         this.e("  call " + sym)
+    }
+
+    callPtr(off: int): void {
+        this.e("  movl " + (string)off + "(%ebp), %eax")
+        this.e("  call *%eax")
+    }
+
+    /* 异常展开：%eax = handler 帧，[+8] 保存的 ebp，[+16] 目标地址 */
+    unwindJump(frame: int): void {
+        this.e("  movl " + (string)frame + "(%ebp), %eax")
+        this.e("  movl 8(%eax), %ebp")
+        this.e("  jmp *16(%eax)")
     }
 
     /* 接收者在栈顶（placeArgs 最后压入 a0） */

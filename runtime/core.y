@@ -51,6 +51,9 @@ var g_err_assert: int = 0
 var g_err_io: int = 0
 var g_err_overflow: int = 0
 var g_rand_seeded: int = 0
+/* 异常处理链：当前 handler 帧地址 / 最近抛出的值（try/catch/finally 用） */
+var g_exc_top: int = 0
+var g_exc_val: int = 0
 
 /* ---------------------------------------------------------------- 内存分配 */
 

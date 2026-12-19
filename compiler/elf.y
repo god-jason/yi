@@ -66,6 +66,8 @@ class ElfLinker {
     var entry: int = 0
     var stubLen: int = 48
     var nphdr: int = 2
+    /* 裸机（noos/noabi）：入口桩不取 argc/argv、不调用 exit_group，直接 call main 后停机 */
+    var bare: bool = false
 
     init(objPath: string) {
         this.objPath = objPath
@@ -355,19 +357,31 @@ class ElfLinker {
         }
         var b = this.text.data
         var at = 0
-        /* mov rdi, [rsp]        ; argc */
-        b.setUint8(at, 0x48)
-        b.setUint8(at + 1, 0x8B)
-        b.setUint8(at + 2, 0x3C)
-        b.setUint8(at + 3, 0x24)
-        at += 4
-        /* lea rsi, [rsp+8]      ; argv */
-        b.setUint8(at, 0x48)
-        b.setUint8(at + 1, 0x8D)
-        b.setUint8(at + 2, 0x74)
-        b.setUint8(at + 3, 0x24)
-        b.setUint8(at + 4, 0x08)
-        at += 5
+        if this.bare {
+            /* 裸机入口：不取 argc/argv（无 OS），也不做系统调用 */
+            /* xor edi, edi          ; argc = 0 */
+            b.setUint8(at, 0x31)
+            b.setUint8(at + 1, 0xFF)
+            at += 2
+            /* xor esi, esi          ; argv = 0 */
+            b.setUint8(at, 0x31)
+            b.setUint8(at + 1, 0xF6)
+            at += 2
+        } else {
+            /* mov rdi, [rsp]        ; argc */
+            b.setUint8(at, 0x48)
+            b.setUint8(at + 1, 0x8B)
+            b.setUint8(at + 2, 0x3C)
+            b.setUint8(at + 3, 0x24)
+            at += 4
+            /* lea rsi, [rsp+8]      ; argv */
+            b.setUint8(at, 0x48)
+            b.setUint8(at + 1, 0x8D)
+            b.setUint8(at + 2, 0x74)
+            b.setUint8(at + 3, 0x24)
+            b.setUint8(at + 4, 0x08)
+            at += 5
+        }
         /* and rsp, -16          ; 16 字节对齐 */
         b.setUint8(at, 0x48)
         b.setUint8(at + 1, 0x83)
@@ -378,6 +392,14 @@ class ElfLinker {
         b.setUint8(at, 0xE8)
         this.write32(this.text, at + 1, main - (this.text.addr + at + 5))
         at += 5
+        if this.bare {
+            /* 裸机：main 返回后 cli; hlt; jmp $（自陷停机） */
+            b.setUint8(at, 0xFA)
+            b.setUint8(at + 1, 0xF4)
+            b.setUint8(at + 2, 0xEB)
+            b.setUint8(at + 3, 0xFE)
+            return
+        }
         /* mov edi, eax */
         b.setUint8(at, 0x89)
         b.setUint8(at + 1, 0xC7)

@@ -44,7 +44,21 @@ class X64Backend implements AsmBackend {
         this.sc = 0
         this.e("  pushq %rbp")
         this.e("  movq %rsp, %rbp")
-        this.e("  subq $" + (string)frame + ", %rsp")
+        /* 大栈帧逐页触碰：Windows 只按页提交栈，一次性跨过多页会跳过保护页，
+         * 访问未提交页导致崩溃（相当于手写 __chkstk） */
+        var pages = frame / 4096
+        var i = 0
+        while i < pages {
+            this.e("  subq $4096, %rsp")
+            this.e("  movq %rax, (%rsp)")
+            i += 1
+        }
+        var rem = frame - pages * 4096
+        if rem > 0 {
+            this.e("  subq $" + (string)rem + ", %rsp")
+        } else if frame <= 0 {
+            this.e("  subq $0, %rsp")
+        }
     }
 
     epilogue(): void {
@@ -494,6 +508,18 @@ class X64Backend implements AsmBackend {
 
     call(sym: string): void {
         this.e("  call " + sym)
+    }
+
+    callPtr(off: int): void {
+        this.e("  movq " + (string)off + "(%rbp), %rax")
+        this.e("  call *%rax")
+    }
+
+    /* 异常展开：%rax = handler 帧，[+8] 保存的 rbp，[+16] 目标地址 */
+    unwindJump(frame: int): void {
+        this.e("  movq " + (string)frame + "(%rbp), %rax")
+        this.e("  movq 8(%rax), %rbp")
+        this.e("  jmp *16(%rax)")
     }
 
     vcallSlot(slot: int): void {

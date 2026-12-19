@@ -13,10 +13,13 @@
 class TypeRef {
     var name: string = ""
     var args: Array<TypeRef>
+    /* 固定长度数组 T[N] 的 N（0 表示不是固定长度数组） */
+    var count: int = 0
 
     init(name: string) {
         this.name = name
         this.args = []
+        this.count = 0
     }
 
     isArray(): bool {
@@ -32,6 +35,8 @@ class Node {
     var ival: int = 0
     var fval: float = 0.0
     var flag: bool = false
+    /* inline 标记：函数调用点由优化器展开（见 compiler/opt.y） */
+    var inline_hint: bool = false
     var line: int = 0
     var col: int = 0
     /* 声明所属包（modules/<目录名>，runtime 与普通工程文件为空） */
@@ -52,6 +57,13 @@ class Node {
     /* 泛型：类型参数名（class 声明）与调用点实参类型（方法调用） */
     var tparams: Array<string>
     var ptys: Array<T>
+    /* 泛型约束 where T: I（与 tparams 按下标对齐；无约束为空串） */
+    var where_tps: Array<string>
+    var where_ifs: Array<string>
+    /* 固定长度数组的长度（T[N] 表达式级使用） */
+    var count: int = 0
+    /* 成员是否带 override 修饰符 */
+    var ovr: bool = false
 
     init(kind: string, line: int, col: int) {
         this.kind = kind
@@ -68,6 +80,10 @@ class Node {
         this.sym = nil
         this.tparams = []
         this.ptys = []
+        this.where_tps = nil
+        this.where_ifs = nil
+        this.count = 0
+        this.inline_hint = false
     }
 }
 
@@ -220,6 +236,13 @@ class Parser {
 
     parseType(): TypeRef {
         var text = ""
+        /* 引用/指针类型 &T 等价于 Ptr<T> */
+        if this.isOp("&") {
+            this.i += 1
+            var pt = new TypeRef("Ptr")
+            pt.args.add(this.parseType())
+            return pt
+        }
         if this.isName() || this.isWord("void") {
             text = this.advance().text
         } else {
@@ -237,16 +260,16 @@ class Parser {
             }
             this.acceptOp(">")
         }
-        /* 指针/数组后缀（仅解析，语义阶段报未支持） */
+        /* 指针/固定长度数组后缀：T[] 为动态数组，T[N] 为定长数组 */
         while this.isOp("[") {
             this.i += 1
             if this.isOp("]") {
                 this.i += 1
                 tr.name = tr.name + "[]"
             } else if this.cur().kind == TokenKind.INT {
-                this.advance()
+                var cnt = this.parseIntLiteral(this.advance().text)
                 this.acceptOp("]")
-                tr.name = tr.name + "[]"
+                tr.count = cnt
             } else {
                 this.acceptOp("]")
             }
@@ -286,6 +309,19 @@ class Parser {
             var fn = this.parseFunction()
             fn.flag = exported
             return fn
+        }
+        /* inline function f(...)：调用点由优化器展开 */
+        if this.isWord("inline") {
+            this.i += 1
+            if this.isWord("function") {
+                var fn2 = this.parseFunction()
+                fn2.flag = exported
+                fn2.inline_hint = true
+                return fn2
+            }
+            var bad = new Node("function", t.line, t.col)
+            this.errHere("inline 只能用于 function 声明")
+            return bad
         }
         if this.isWord("class") {
             return this.parseClass("class")
@@ -336,6 +372,10 @@ class Parser {
         this.expectOp("(", "参数列表")
         while !this.atEnd() && !this.isOp(")") {
             var p = new Node("param", this.cur().line, this.cur().col)
+            /* 可变参数：...rest: T（必须是最后一个形参，调用点收集为 Array<T>） */
+            if this.acceptOp("...") {
+                p.op = "..."
+            }
             p.name = this.expectName("参数名")
             if this.acceptOp(":") {
                 p.tref = this.parseType()
@@ -353,19 +393,44 @@ class Parser {
         return ps
     }
 
+    /* 泛型约束：where T: I, U: J */
+    parseWhere(n: Node): void {
+        if !this.isWord("where") {
+            return
+        }
+        this.i += 1
+        n.where_tps = []
+        n.where_ifs = []
+        while this.isName() {
+            n.where_tps.add(this.advance().text)
+            this.expectOp(":", "泛型约束")
+            n.where_ifs.add(this.expectName("约束接口名"))
+            if !this.acceptOp(",") {
+                break
+            }
+        }
+    }
+
     parseFunction(): Node {
         var kw = this.advance()   /* function */
         this.acceptWord("async")
         var fn = new Node("function", kw.line, kw.col)
-        if this.isOp("<") {
-            this.unsupported("泛型函数")
-            this.skipBalanced("<", ">")
-        }
         fn.name = this.expectName("函数名")
+        /* 类型参数：function first<T>(a: Array<T>): T */
+        if this.acceptOp("<") {
+            while !this.atEnd() && !this.isOp(">") {
+                fn.tparams.add(this.expectName("类型参数名"))
+                if !this.acceptOp(",") {
+                    break
+                }
+            }
+            this.expectOp(">", "类型参数列表结束")
+        }
         fn.params = this.parseParams()
         if this.acceptOp(":") {
             fn.tref = this.parseType()
         }
+        this.parseWhere(fn)
         fn.a = this.parseBlock()
         return fn
     }
@@ -379,6 +444,7 @@ class Parser {
         if this.acceptOp(":") {
             fn.tref = this.parseType()
         }
+        this.parseWhere(fn)
         this.acceptOp(";")
         return fn
     }
@@ -401,8 +467,15 @@ class Parser {
             var base = new Node("base", this.cur().line, this.cur().col)
             base.name = this.expectName("父类型名")
             c.a = base
+            /* 接口聚合：interface A extends B, C —— 额外的父接口记在 kids 里 */
+            while this.acceptOp(",") {
+                var ex = new Node("extends", this.cur().line, this.cur().col)
+                ex.name = this.expectName("父接口名")
+                c.kids.add(ex)
+            }
         }
-        while this.isName() {
+        this.parseWhere(c)
+        while this.isName() && this.cur().text != "where" {
             if this.cur().text == "implements" {
                 this.i += 1
                 continue
@@ -414,6 +487,7 @@ class Parser {
                 break
             }
         }
+        this.parseWhere(c)
         this.expectOp("{", kind + "体")
         if kind == "interface" {
             while !this.atEnd() && !this.isOp("}") {
@@ -451,6 +525,7 @@ class Parser {
     parseMember(): Node {
         var modified = true
         var isStatic = false
+        var isOverride = false
         while modified {
             modified = false
             if this.isWord("private") || this.isWord("protected") || this.isWord("public") {
@@ -468,6 +543,7 @@ class Parser {
             }
             if this.isWord("override") {
                 this.i += 1
+                isOverride = true
                 modified = true
             }
         }
@@ -529,6 +605,7 @@ class Parser {
                 m.tref = this.parseType()
             }
             m.flag = isStatic
+            m.ovr = isOverride
             if this.isOp("{") {
                 m.a = this.parseBlock()
             } else {
@@ -712,9 +789,27 @@ class Parser {
         v.op = kw.text
         v.flag = kw.text == "const"
         if this.isOp("(") {
-            /* 解构：var (a, b) = ... —— 暂不支持 */
-            this.unsupported("解构声明")
-            this.skipBalanced("(", ")")
+            /* 解构声明：var (a, b) = 表达式 */
+            this.i += 1
+            var names: Array<Node> = []
+            while !this.atEnd() && !this.isOp(")") {
+                var dv = new Node("var", this.cur().line, this.cur().col)
+                dv.op = kw.text
+                dv.name = this.expectName("变量名")
+                if this.acceptOp(":") {
+                    dv.tref = this.parseType()
+                }
+                names.add(dv)
+                if !this.acceptOp(",") {
+                    break
+                }
+            }
+            this.expectOp(")", "解构变量列表结束")
+            v.op = "destructure"
+            v.kids = names
+            if this.acceptOp("=") {
+                v.a = this.parseExpr()
+            }
             return v
         }
         v.name = this.expectName("变量名")
@@ -780,17 +875,33 @@ class Parser {
             return this.parseSwitch()
         }
         if this.isWord("try") {
-            this.unsupported("try/catch 语句")
+            var tr = new Node("try", t.line, t.col)
             this.i += 1
-            this.skipBalanced("{", "}")
-            while this.isWord("catch") || this.isWord("finally") {
+            tr.a = this.parseBlock()
+            while this.isWord("catch") {
                 this.i += 1
-                if this.isOp("(") {
-                    this.skipBalanced("(", ")")
+                var ce = new Node("catch", this.cur().line, this.cur().col)
+                if this.acceptOp("(") {
+                    ce.name = this.expectName("异常变量名")
+                    if this.acceptOp(":") {
+                        ce.tref = this.parseType()
+                    }
+                    this.expectOp(")", "catch 参数")
                 }
-                this.skipBalanced("{", "}")
+                ce.a = this.parseBlock()
+                tr.kids.add(ce)
             }
-            return nil
+            if this.isWord("finally") {
+                this.i += 1
+                tr.b = this.parseBlock()
+            }
+            return tr
+        }
+        if this.isWord("unsafe") {
+            var uf = new Node("unsafe", t.line, t.col)
+            this.i += 1
+            uf.a = this.parseBlock()
+            return uf
         }
         if this.isWord("throw") {
             var th = new Node("throw", t.line, t.col)
@@ -1061,6 +1172,19 @@ class Parser {
             n.a = this.parseUnary()
             return n
         }
+        /* 取地址 &x / 解引用 *p（unsafe 语义，语义阶段检查） */
+        if this.isOp("&") {
+            this.i += 1
+            var ad = new Node("addrof", t.line, t.col)
+            ad.a = this.parseUnary()
+            return ad
+        }
+        if this.isOp("*") {
+            this.i += 1
+            var dr = new Node("deref", t.line, t.col)
+            dr.a = this.parseUnary()
+            return dr
+        }
         if this.isOp("++") || this.isOp("--") {
             this.i += 1
             var inc = new Node("preinc", t.line, t.col)
@@ -1199,13 +1323,24 @@ class Parser {
             return this.parseNew()
         }
         if this.isWord("function") {
-            this.unsupported("匿名函数")
-            this.i += 1
-            if this.isOp("(") {
-                this.skipBalanced("(", ")")
+            /* 匿名函数 / 闭包：function (a: int): int { ... } 或 function (a: int): int => expr */
+            var lkw = this.advance()
+            var lam = new Node("lambda", lkw.line, lkw.col)
+            lam.params = this.parseParams()
+            if this.acceptOp(":") {
+                lam.tref = this.parseType()
             }
-            this.skipBalanced("{", "}")
-            return new Node("nil", t.line, t.col)
+            if this.isOp("=>") {
+                this.i += 1
+                var lb = new Node("block", lkw.line, lkw.col)
+                var lr = new Node("return", lkw.line, lkw.col)
+                lr.a = this.parseExpr()
+                lb.kids.add(lr)
+                lam.a = lb
+            } else {
+                lam.a = this.parseBlock()
+            }
+            return lam
         }
         if this.isOp("(") {
             /* 强转 (T)expr */

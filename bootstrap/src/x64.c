@@ -629,7 +629,18 @@ static void emit_func(X64 *X, YirFunc *f) {
     of(X, "\n  .globl %s\n", f->name);
     if (f->is_export) of(X, "  .globl %s\n", f->name);
     of(X, "%s:\n", f->name);
-    of(X, "  pushq %%rbp\n  movq %%rsp, %%rbp\n  subq $%d, %%rsp\n", frame);
+    of(X, "  pushq %%rbp\n  movq %%rsp, %%rbp\n");
+    /* 大栈帧逐页触碰：系统按页扩展栈，一次 sub 跨过栈保护页会访问未提交页
+     * （相当于手写 __chkstk），否则深递归时会随机崩溃。 */
+    {
+        int32_t pages = frame / 4096;
+        for (int32_t i = 0; i < pages; i++) {
+            of(X, "  subq $4096, %%rsp\n  movq %%rax, (%%rsp)\n");
+        }
+        if (frame - pages * 4096 > 0) {
+            of(X, "  subq $%d, %%rsp\n", frame - pages * 4096);
+        }
+    }
     /* 参数落槽 */
     for (int32_t i = 0; i < f->params.len; i++) {
         YirParam *p = (YirParam *)vec_at(&f->params, i);

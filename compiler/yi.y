@@ -36,6 +36,10 @@ class Options {
     var wantInfo: bool = false
     var noCache: bool = false
     var noOpt: bool = false
+    /* 不依赖 ABI/CRT（裸机）：等价 --platform none */
+    var noAbi: bool = false
+    /* 优化等级：0=关闭 1=基础 2=默认 3=激进 4=体积优先（-Os/-Oz） */
+    var optLevel: int = 2
     var cacheDir: string = "build/cache"
 
     init() {
@@ -50,13 +54,16 @@ function usage(): void {
     print("选项:")
     print("  -o <文件>          指定输出文件")
     print("  --arch <架构>      目标架构：x64 / x86 / arm64 / arm / riscv（默认 x64）")
-    print("  --platform <平台>  目标平台：windows / linux / darwin（默认本机平台）")
+    print("  --platform <平台>  目标平台：windows / linux / darwin / none（none=裸机）")
+    print("  --noabi            不依赖任何 ABI/CRT（等价 --platform none，产出裸机 ELF）")
     print("  --target <目标>    目标三元组或 arch-os 简写（等价于 --arch + --platform）")
     print("  --list-targets     打印目标矩阵")
     print("  --info             打印当前工程信息（yi.mod）")
     print("  --cache-dir <目录> 库缓存目录（默认 build/cache）")
     print("  --no-cache         关闭库缓存（每次都重新编译 runtime 与 modules）")
-    print("  --no-opt           关闭优化器（常量折叠/代数化简/常量分支）")
+    print("  --no-opt           关闭优化器（等价 -O0）")
+    print("  -O0/-O1/-O2/-O3    优化等级（默认 -O2：折叠+传播+死代码+强度削弱+内联）")
+    print("  -Os / -Oz          体积优先（只做折叠/死代码/浅内联，不做强度削弱）")
     print("  --emit=tokens      输出词法单元")
     print("  --emit=ast         输出语法树")
     print("  --emit=asm         只生成汇编文本")
@@ -132,6 +139,13 @@ function parseArgs(o: Options, bag: DiagBag): void {
             o.noCache = true
         } else if a == "--no-opt" {
             o.noOpt = true
+            o.optLevel = 0
+        } else if a == "-O0" || a == "-O1" || a == "-O2" || a == "-O3" {
+            o.optLevel = a.substring(2, 1).toInt()
+        } else if a == "-Os" || a == "-Oz" {
+            o.optLevel = 4
+        } else if a == "--noabi" {
+            o.noAbi = true
         } else if a == "--cache-dir" {
             i += 1
             if i < argc {
@@ -303,6 +317,9 @@ function suffixMatches(path: string, t: Target, testMode: bool): bool {
     if stem.endsWith("_unix") {
         return t.isUnix()
     }
+    if stem.endsWith("_none") || stem.endsWith("_bare") {
+        return t.isBare()
+    }
     if stem.endsWith("_test") {
         return testMode
     }
@@ -324,6 +341,9 @@ function addCompanions(files: Array<string>, path: string, t: Target, testMode: 
     }
     if t.isUnix() {
         sfx.add("_unix")
+    }
+    if t.isBare() {
+        sfx.add("_none")
     }
     if testMode {
         sfx.add("_test")
@@ -653,6 +673,7 @@ function buildUnits(sema: Sema, bag: DiagBag, o: Options, target: Target, selfHo
         var eld = new ElfLinker("")
         eld.objs = objs
         eld.verbose = o.verbose
+        eld.bare = target.isBare()
         okLink = eld.link(exePath)
     }
     if !okLink {
@@ -719,6 +740,11 @@ function main(): void {
         os.exit(2)
     }
 
+    /* --noabi：不依赖任何 ABI/CRT，等价于 --platform none（裸机目标） */
+    if o.noAbi {
+        o.platformName = "none"
+    }
+
     var target = resolveTarget(o, mod, table, bag)
     if target == nil {
         finish(bag)
@@ -738,7 +764,8 @@ function main(): void {
     /* 自研运行时：x86-64 目标把 runtime/ 的 YI 实现并入编译单元，
      * 因此链接阶段不再需要 bootstrap/libyirt.a。
      * 平台相关部分按目标系统选择：plat_<os>.y 与 sys_<os>.y。 */
-    var selfHosted = target.arch == "x64" && (target.os == "windows" || target.os == "linux")
+    var selfHosted = target.arch == "x64" &&
+                     (target.os == "windows" || target.os == "linux" || target.os == "none")
     if selfHosted {
         var hasRt = false
         for f0 in files {
@@ -856,12 +883,16 @@ function main(): void {
         return
     }
 
-    /* 优化：AST 级常量折叠 / 代数化简 / 常量分支消除（--no-opt 关闭） */
-    if !o.noOpt {
-        var opt = new Opt(sema)
+    /* 优化：多 pass 管线（-O 等级控制，--no-opt 等价 -O0） */
+    if o.optLevel > 0 {
+        var opt = new Opt(sema, o.optLevel)
         opt.optimize()
         if o.verbose {
-            print("[优化] " + opt.stats())
+            var lvName = "O" + (string)o.optLevel
+            if o.optLevel == 4 {
+                lvName = "Os"
+            }
+            print("[优化] -" + lvName + "：" + opt.stats())
         }
     }
 
@@ -881,7 +912,8 @@ function main(): void {
     /* 自研工具链：x86-64 由 YI 自己汇编成 COFF 并链接
      *   Windows → PE32+（pe.y）
      *   Linux   → ELF64 静态可执行（elf.y） */
-    var nativeX64 = target.arch == "x64" && (target.os == "windows" || target.os == "linux")
+    var nativeX64 = target.arch == "x64" &&
+                    (target.os == "windows" || target.os == "linux" || target.os == "none")
     var outBase = o.output
     if outBase.length == 0 {
         outBase = files[0]
@@ -959,6 +991,7 @@ function main(): void {
         } else {
             var eld = new ElfLinker(objPath)
             eld.verbose = o.verbose
+            eld.bare = target.isBare()
             okLink = eld.link(exePath)
         }
         if !okLink {

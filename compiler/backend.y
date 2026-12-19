@@ -60,6 +60,11 @@ interface AsmBackend {
     syscall(offs: Array<int>): void
     endArgs(): void
     call(sym: string): void
+    /* 间接调用：调用槽 off 里存放的函数地址（用于函数指针/线程入口，无实参） */
+    callPtr(off: int): void
+    /* 异常展开：槽 frame 指向 [prev, 保存的帧指针, 目标地址]，
+     * 恢复帧指针后跳到目标地址（try/catch 用） */
+    unwindJump(frame: int): void
     vcallSlot(slot: int): void
     callSlotOfTab(tabOff: int, slot: int): void
     takeRet(dst: int, isFloat: bool): void

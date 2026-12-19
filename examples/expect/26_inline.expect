@@ -1,0 +1,6 @@
+add1 42
+square 49
+x 9 平方 81 加一 82
+lerp 50
+lerp 70
+clamp 0 / 8

@@ -334,6 +334,20 @@ class ArmBackend implements AsmBackend {
         this.e("  bl " + sym)
     }
 
+    callPtr(off: int): void {
+        this.ldSlot(off, "r12")
+        this.e("  blx r12")
+    }
+
+    /* 异常展开：r12 = handler 帧，[+8] 保存的 fp，[+16] 目标地址 */
+    unwindJump(frame: int): void {
+        this.ldSlot(frame, "r12")
+        this.e("  ldr r3, [r12, #8]")
+        this.e("  mov fp, r3")
+        this.e("  ldr r3, [r12, #16]")
+        this.e("  bx r3")
+    }
+
     vcallSlot(slot: int): void {
         this.e("  ldr r12, [r0]")
         this.e("  ldr r12, [r12]")

@@ -545,15 +545,15 @@ int main(int argc, char **argv) {
         return 0;
     }
 
-    /* 链接 */
+    /* 链接：编译器前端是递归下降 + 大栈帧，给足栈空间（默认 2MiB 会溢出） */
     char *exedir = yi_exe_dir();
     char *rtlib = yi_path_join(exedir, "libyirt.a");
     char *q_exe = quote_arg(exe_path);
     char *q_rt = quote_arg(rtlib);
     if (o.ldflags) {
-        snprintf(cmd, sizeof(cmd), "gcc -o %s %s %s %s", q_exe, q_obj, q_rt, o.ldflags);
+        snprintf(cmd, sizeof(cmd), "gcc -Wl,--stack,67108864 -o %s %s %s %s", q_exe, q_obj, q_rt, o.ldflags);
     } else {
-        snprintf(cmd, sizeof(cmd), "gcc -o %s %s %s", q_exe, q_obj, q_rt);
+        snprintf(cmd, sizeof(cmd), "gcc -Wl,--stack,67108864 -o %s %s %s", q_exe, q_obj, q_rt);
     }
     if (run_cmd(cmd, o.verbose) != 0) {
         fprintf(stderr, "bs-yi: 链接失败\n");

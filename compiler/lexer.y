@@ -220,6 +220,9 @@ function isKeywordText(w: string): bool {
     if w == "async" {
         return true
     }
+    if w == "inline" {
+        return true
+    }
     if w == "await" {
         return true
     }
@@ -259,6 +262,9 @@ function isKeywordText(w: string): bool {
     if w == "unsafe" {
         return true
     }
+    if w == "where" {
+        return true
+    }
     if w == "test" {
         return true
     }
@@ -294,7 +300,7 @@ class Lexer {
         this.src = src
         this.bag = bag
         this.toks = []
-        this.ops3 = ["..="]
+        this.ops3 = ["..=", "..."]
         this.ops2 = ["==", "!=", "<=", ">=", "&&", "||", "++", "--", "+=", "-=", "*=", "/=",
                      "%=", "=>", "..", "->", "::", "&=", "|=", "^="]
         this.ops1 = ["+", "-", "*", "/", "%", "=", "<", ">", "!", "&", "|", "^", "~", "?", ":",

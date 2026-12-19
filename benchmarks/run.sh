@@ -4,7 +4,7 @@
 #
 #   用法：bash benchmarks/run.sh
 #   环境变量：REPS（重复次数，默认 3）、SCALE（规模倍数，默认 1）、
-#             BENCHES（默认 "loop fib array map string sort"）
+#             BENCHES（默认 "loop fib array map string sort matrix obj float bytes sieve hashstr"）
 #
 #   输出：终端对比表 + benchmarks/RESULTS.md
 # ============================================================================
@@ -15,7 +15,7 @@ YI="$ROOT/build/yi.exe"
 OUT=out
 REPS=${REPS:-3}
 SCALE=${SCALE:-1}
-BENCHES=${BENCHES:-"loop fib array map string sort"}
+BENCHES=${BENCHES:-"loop fib array map string sort matrix obj float bytes sieve hashstr"}
 
 mkdir -p "$OUT"
 
@@ -23,13 +23,19 @@ now_ns() { date +%s%N; }
 
 size_of() {
     case "$1" in
-        loop)   echo $((80000000 * SCALE)) ;;
-        fib)    echo $((36 + (SCALE - 1))) ;;
-        array)  echo $((12000000 * SCALE)) ;;
-        map)    echo $((1500000 * SCALE)) ;;
-        string) echo $((1200000 * SCALE)) ;;
-        sort)   echo $((1200000 * SCALE)) ;;
-        *)      echo 1 ;;
+        loop)    echo $((80000000 * SCALE)) ;;
+        fib)     echo $((36 + (SCALE - 1))) ;;
+        array)   echo $((12000000 * SCALE)) ;;
+        map)     echo $((1500000 * SCALE)) ;;
+        string)  echo $((1200000 * SCALE)) ;;
+        sort)    echo $((1200000 * SCALE)) ;;
+        matrix)  echo $((450 * SCALE)) ;;
+        obj)     echo $((8000000 * SCALE)) ;;
+        float)   echo $((20000000 * SCALE)) ;;
+        bytes)   echo $((28000000 * SCALE)) ;;
+        sieve)   echo $((20000000 * SCALE)) ;;
+        hashstr) echo $((800000 * SCALE)) ;;
+        *)       echo 1 ;;
     esac
 }
 
@@ -249,7 +255,7 @@ fi
     echo "- OS：$(uname -srm)"
     if [ $GCC_OK -eq 1 ]; then echo "- gcc：$(gcc --version | head -1)"; fi
     if [ $GO_OK -eq 1 ]; then echo "- go：$(go version)"; fi
-    if [ $YI_OK -eq 1 ]; then echo "- yi：$("$YI" --version)（自举编译器，无优化器）"; fi
+    if [ $YI_OK -eq 1 ]; then echo "- yi：$("$YI" --version)（自举编译器，默认 -O2 优化器）"; fi
     echo "- SCALE=$SCALE，REPS=$REPS（每项热身 1 次，取最小值）"
     echo
     echo "## 运行耗时"

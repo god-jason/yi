@@ -334,6 +334,20 @@ class RiscvBackend implements AsmBackend {
         this.e("  call " + sym)
     }
 
+    callPtr(off: int): void {
+        this.ldSlot(off, "t0")
+        this.e("  jalr ra, t0, 0")
+    }
+
+    /* 异常展开：t0 = handler 帧，[+8] 保存的 s0，[+16] 目标地址 */
+    unwindJump(frame: int): void {
+        this.ldSlot(frame, "t0")
+        this.e("  ld t1, 8(t0)")
+        this.e("  mv s0, t1")
+        this.e("  ld t1, 16(t0)")
+        this.e("  jr t1")
+    }
+
     vcallSlot(slot: int): void {
         this.e("  ld t0, 0(a0)")
         this.e("  ld t0, 0(t0)")

@@ -98,6 +98,8 @@ x86-64 的 Windows 与 Linux 目标**不再调用 `gcc`**：汇编与链接都�
 | [runtime/sys_windows.y](runtime/sys_windows.y) | 系统实现（Windows）：fopen 文件、time、rand、数学（msvcrt/kernel32 导入） |
 | [runtime/plat_linux.y](runtime/plat_linux.y) | 平台层（Linux）：mmap 分配器、write、exit_group、nanosleep、getpid、YI 版 memcpy/memset |
 | [runtime/sys_linux.y](runtime/sys_linux.y) | 系统实现（Linux）：open/read/lseek 文件、clock_gettime、LCG 随机数、YI 自实现数学函数 |
+| [runtime/plat_none.y](runtime/plat_none.y) | 平台层（无操作系统）：静态区间 bump 堆、内存输出缓冲、停机循环、纯 YI 内存原语 |
+| [runtime/sys_none.y](runtime/sys_none.y) | 系统实现（无操作系统）：文件/目录/环境/时间返回不支持或 0，随机数与数学函数为纯 YI 实现 |
 | [compiler/target.y](compiler/target.y) | 目标矩阵与 ABI 描述（架构 × 系统），`--arch` / `--platform` 的名字规范化 |
 | [compiler/mod.y](compiler/mod.y) | `yi.mod`（YAML 子集）解析：工程名/版本/默认目标/入口/源文件/模块 |
 | [compiler/cache.y](compiler/cache.y) | 库编译缓存 `.yar`：源文件指纹、COFF 对象读写（runtime 与 modules 免重编译） |
@@ -187,6 +189,8 @@ interface Platform {              // 目标文件格式与工具链
 ./build/yi.exe -v --keep examples/calc.y -o build/calc.exe
 ./build/yi.exe --no-cache examples/calc.y -o build/calc.exe          # 关闭库缓存
 ./build/yi.exe --no-opt  examples/calc.y -o build/calc.exe          # 关闭优化器
+./build/yi.exe -O2 examples/calc.y -o build/calc.exe                # -O0/-O1/-O2/-O3/-Os
+./build/yi.exe --noabi examples/hello.y -o build/hello.elf          # 裸机 ELF（无 CRT/系统调用）
 ./build/yi.exe --cache-dir=build/mycache examples/calc.y -o build/calc.exe
 
 # 示例全量测试（编译 + 运行 + 与期望输出比对）
@@ -224,9 +228,20 @@ bash examples/run_all.sh --update   # 重新生成 examples/expect/*.expect
   接口 id、虚表槽位、类布局都由同一遍语义分析给出，因此跨单元一致；
 - `--emit=asm/obj`、`--lib` 仍走单单元路径（便于查看完整汇编/目标文件），不参与缓存。
 
-### 优化器（AST 级，`compiler/opt.y`）
+### 优化器（AST 级多 pass 管线，`compiler/opt.y`）
 
-位置在"语义分析之后、代码生成之前"：此时类型、符号、槽位都已确定，只做保语义的局部变换。
+位置在"语义分析之后、代码生成之前"：此时类型、符号、栈槽都已确定，只做保语义的局部变换。
+`optimize()` 按 pass 顺序执行，每个 pass 只做一类变换，可被优化等级单独开关：
+
+| pass | 内容 | -O1 | -O2 | -O3 | -Os |
+| --- | --- | :--: | :--: | :--: | :--: |
+| 折叠 `visitAll` | 常量折叠、代数化简、字面量拼接、常量分支折叠 | ✓ | ✓ | ✓ | ✓ |
+| 传播 `passProp` | 局部常量传播（只传播"本函数内只写一次 + 初值是整型/布尔字面量"的局部变量） | | ✓ | ✓ | ✓ |
+| 死代码 `passDead` | 未被读取的局部变量声明、纯表达式语句、两分支皆空的 `if` | ✓ | ✓ | ✓ | ✓ |
+| 强度削弱 | `x*2^k`→`x<<k`；`x/2^k`、`x%2^k`→移位+符号修正（免 `idiv`） | | ✓ | ✓ | |
+| 内联 | `inline function` 调用点展开（展开后继续折叠） | | ✓ | ✓(深 12) | ✓(深 1) |
+
+具体规则：
 
 | 类别 | 规则 |
 | --- | --- |
@@ -234,20 +249,43 @@ bash examples/run_all.sh --update   # 重新生成 examples/expect/*.expect
 | 字面量拼接 | `"a" + "b"` → `"ab"`（省一次运行期分配） |
 | 代数化简 | `x+0`、`x-0`、`x*1`、`x/1`、`x&0`、`x\|0`、`x^0`、`x<<0`、`!(!x)`、`-(-x)`；`x*0` 仅在 `x` 无副作用时化简 |
 | 常量分支 | `if` 常量条件只保留被选分支；`while false` 整段删除；三元常量条件只保留被选表达式 |
+| 常量传播 | 变量在函数内"只声明不重写"且初值是常量时，后续读取直接替换成该常量（循环内声明也安全：每次迭代重新初始化） |
+| 死代码 | 未读取且初值无副作用的局部变量、纯表达式语句、空分支 `if` |
+| 强度削弱 | 2 的幂乘法/除法/取模：`q = (x + ((x >> 63) & (d-1))) >> k`，`r = x - (q << k)`，负数仍为截断语义 |
+| 内联 | 见下方条件表 |
 
-安全边界（宁可不折叠，也不改变语义）：
+安全边界（宁可不优化，也不改变语义）：
 
 - 除数为 `0` / `-1`、移位量不在 `[0,64)`、以及可能越过 64 位范围的加减乘，一律不折叠；
 - 只删除"无副作用"的子表达式（`pure`）：字面量、变量、`this`、成员读取、纯算术；
   函数调用、赋值、下标写入、`new` 都不会被删；
+- 常量传播只认"写次数 = 0（声明即初始化）"的局部变量，`x = 5` 之后再读 `x` 不会被替换成旧初值；
+- 除法/取模的强度削弱要求被除数"可重复求值"（变量/字面量/`this`）；
 - 浮点不参与折叠（十进制文本会损失精度，交给运行期 `rt_string_from_f64` 处理）。
 
+`inline` 的展开条件（不满足就退回普通调用，语义不变）：
+
+| 条件 | 说明 |
+| --- | --- |
+| 顶层函数 + `inline` 标记 | 方法上的 `inline` 暂不展开（`this` 语义需要额外处理） |
+| 函数体只有一条 `return <表达式>` | 没有语句级结构，因此不需要新栈槽、也不用改写 `return` |
+| 实参与形参静态类型同类 | 避免隐式转换（如 `float → int`）在替换后语义变化 |
+| 形参重复出现时实参须简单 | 重复引用的实参只能是字面量/变量/`this`，否则可能被求值多次，放弃内联 |
+| 体内不含 `this`/`super` | 顶层函数本来就没有；含则放弃 |
+| 嵌套深度 ≤ 6（`-O3` 12，`-Os` 1） | 递归/互相调用的 `inline` 不会无限展开 |
+
 ```bash
-./build/yi.exe -v examples/hello.y -o build/hello.exe   # 打印各类化简次数
-./build/yi.exe --no-opt examples/hello.y -o build/hello.exe
+./build/yi.exe -v examples/hello.y -o build/hello.exe   # 打印各 pass 的命中次数
+./build/yi.exe -O0 examples/hello.y -o build/hello.exe  # 关闭优化（等价 --no-opt）
+./build/yi.exe -O1/-O2/-O3/-Os examples/hello.y -o build/hello.exe
 ```
 
-`-v` 输出示例：`[优化] 折叠 67 处，化简 6 处，常量分支 4 处，字面量拼接 2 处`。
+`-v` 输出示例：`[优化] -O2：折叠 91 处，化简 0 处，常量分支 1 处，字面量拼接 0 处，常量传播 19 处，死代码 8 处，强度削弱 94 处，内联 0 处`。
+
+> 关于 IR/SSA：当前编译器的后端是"AST → 五套汇编后端（x64/x86/arm64/arm/riscv）→ 自研汇编器/COFF/PE/ELF 链接器"，
+> 没有中间表示。上表这些优化都是 AST 上可判定安全的局部变换。
+> 若要做 SSA 级优化（GVN/CSE、完整 DCE、LICM、循环展开、寄存器分配），需要在 `Cg` 之前插入
+> 一个与目标无关的 IR 层，并重写五个后端的指令选择；这是一次结构性改造，暂未进行。
 
 ### 中文输出与代码页
 
@@ -261,7 +299,8 @@ Windows 执行 `SetConsoleOutputCP(65001)` / `SetConsoleCP(65001)`，Linux 为�
 `--target`（完整三元组或 `arch-os` 简写）> `--arch` + `--platform` > `yi.mod` 的
 `arch:` / `platform:` > 本机默认（Windows 上默认 `x64/windows`）。
 `--arch` 接受 `x64 / x86 / arm64 / arm / riscv`（也接受 `x86_64 / amd64 / i686 / aarch64 / armv7 / riscv64`），
-`--platform` 接受 `windows / linux / darwin`（也接受 `win / win32 / macos / mac / osx`）。
+`--platform` 接受 `windows / linux / darwin / none`（也接受 `win / win32 / macos / mac / osx / bare / noos / freestanding`）。
+`--noabi` 等价于 `--platform none`（裸机：无 CRT、无系统调用、无导入表）。
 
 ### `yi.mod`（工程模块说明，YAML 子集）
 
@@ -292,13 +331,36 @@ sources:
 
 ## 四、目标矩阵与验证程度
 
-| 架构 | 后端 + 汇编器 | windows | linux | darwin |
-| --- | --- | --- | --- | --- |
-| x64 | `X64Backend`（Win64 / SysV）+ `asm_x64.y` | **汇编 + PE 链接，实测运行** | **汇编 + ELF64 链接，产物结构校验** | 仅汇编文本 |
-| x86 | `X86Backend`（i386 cdecl）+ `asm_x86.y` | **汇编出 COFF i386**（缺 32 位运行时不链接） | 汇编文本 | 不适用（无 i386 macOS） |
-| arm64 | `Arm64Backend`（AAPCS64）+ `asm_arm64.y` | 汇编出 COFF ARM64 | 汇编出 COFF ARM64 | 汇编文本 |
-| arm | `ArmBackend`（AAPCS + VFP）+ `asm_arm.y` | 汇编出 COFF ARM | 汇编出 COFF ARM | 汇编文本 |
-| riscv | `RiscvBackend`（RV64GC / LP64）+ `asm_riscv.y` | 汇编出 COFF RV64 | 汇编出 COFF RV64 | 汇编文本 |
+| 架构 | 后端 + 汇编器 | windows | linux | darwin | none（裸机） |
+| --- | --- | --- | --- | --- | --- |
+| x64 | `X64Backend`（Win64 / SysV）+ `asm_x64.y` | **汇编 + PE 链接，实测运行** | **汇编 + ELF64 链接，产物结构校验** | 仅汇编文本 | **汇编 + ELF64 链接（裸机入口桩）** |
+| x86 | `X86Backend`（i386 cdecl）+ `asm_x86.y` | **汇编出 COFF i386**（缺 32 位运行时不链接） | 汇编文本 | 不适用（无 i386 macOS） | 汇编出 COFF i386 |
+| arm64 | `Arm64Backend`（AAPCS64）+ `asm_arm64.y` | 汇编出 COFF ARM64 | 汇编出 COFF ARM64 | 汇编文本 | 汇编出 COFF ARM64 |
+| arm | `ArmBackend`（AAPCS + VFP）+ `asm_arm.y` | 汇编出 COFF ARM | 汇编出 COFF ARM | 汇编文本 | 汇编出 COFF ARM |
+| riscv | `RiscvBackend`（RV64GC / LP64）+ `asm_riscv.y` | 汇编出 COFF RV64 | 汇编出 COFF RV64 | 汇编文本 | 汇编出 COFF RV64 |
+
+### 裸机 / `--noabi`（noos）
+
+`--noabi` 等价于 `--platform none`（别名 `bare` / `noos` / `freestanding`），产出**不依赖任何 ABI、CRT 与操作系统**的程序：
+
+| 项 | 行为 |
+| --- | --- |
+| 入口 | 链接器生成 `_start`：`xor edi,edi; xor esi,esi`（无 argc/argv）→ `call main` → `cli; hlt; jmp $`（停机自旋） |
+| 系统调用 | 一条都没有（反汇编里 `syscall` 计数为 0），也不生成导入表 / `.interp` |
+| 运行时 | `runtime/plat_none.y`（堆 = 静态区间 bump 分配，输出 = 内存缓冲）+ `runtime/sys_none.y`（文件/目录/环境/时间返回"不支持"或 0，数学函数仍是纯 YI 实现） |
+| 堆 | 默认 `[8 MiB, 64 MiB)`，可在 `main` 最早处 `rt_none_set_heap(start, end)` 覆盖 |
+| 输出 | `print` 写入内存缓冲；`rt_none_out_addr()` / `rt_none_out_size()` 取地址与长度（调试器或引导程序可直接读） |
+| 退出 | `os.exit` / 运行时错误 → 记录 `rt_none_exit_code()` 后进入停机循环 |
+
+```bash
+./build/yi.exe --noabi examples/hello.y -o build/hello.elf      # 裸机 ELF64（入口 0x4000b0）
+./build/yi.exe --platform none --arch x86 --emit=obj examples/hello.y -o build/hello32.o
+readelf -h -l build/hello.elf   # 2 个 PT_LOAD、无 INTERP、Entry = 0x4000b0
+```
+
+> 镜像基址固定 `0x400000`（非 PIE）；把 ELF 交给支持 ELF 的引导器（Limine/GRUB/multiboot2 等）
+> 或 `objcopy -O binary` 成 flat image 后自行加载均可。裸机下没有 RTC/串口驱动，
+> 需要输出的项目请自备驱动并改写 `rt_plat_write`。
 
 
 - **本机实测可运行**：`x86_64-windows-gnu`（完全不调用 gcc：自带汇编器出 COFF、自带链接器出 PE，
@@ -319,6 +381,7 @@ sources:
 | `xxx_linux.y` | 目标 OS = linux |
 | `xxx_darwin.y` | 目标 OS = darwin |
 | `xxx_unix.y` | 目标 OS = linux 或 darwin |
+| `xxx_none.y` | 目标 OS = none（裸机 / `--noabi`） |
 | `xxx_test.y` | 仅 `--test` |
 
 规则对入口文件与每个显式列出的源文件都生效，所以 `modules/fs/path.y` 会自动带上
@@ -352,6 +415,9 @@ sources:
 | `json/json.y` | `json_escape/quote/number/numberF/bool/object/array/get/getInt/getFloat/getBool/has/keys`（扁平对象解析） |
 | `encoding/base64.y` | `base64_encode/decode`、`hex_encode/decode` |
 | `testing/testing.y` | `TestRun`：`expectTrue/False/Int/Str/Float/ArrayInt/Contains/section/report` |
+| `thread/thread.y` | `Thread`：`start(body)/join(h)/sleep(ms)/currentId()/exit(code)`；平台实现 `thread_windows.y / thread_linux.y / thread_none.y` |
+| `sync/sync.y` | `Mutex`（`lock/unlock/dispose`）、`Semaphore`（`wait/post(n)`）、`SyncEvent`（`set/reset/wait(ms)`）；平台实现 `sync_windows.y / sync_linux.y / sync_none.y` |
+| `net/net.y` | `Net`：`startup/connect/listen/accept/send/recv/close`（阻塞式 TCP）；平台实现 `net_windows.y / net_linux.y / net_none.y` |
 | `runtime/core.y` | 运行时核心：`rt_alloc`、输出、字符串全套、装箱、对象模型、`print`、`panic/assert`、测试运行器、`rt_init` |
 | `runtime/array.y` `list.y` `map.y` `set.y` | 泛型容器类：`Array<T>` / `List<T>` / `Map<K,V>` / `Set<T>` |
 | `runtime/buffer.y` `bytes.y` `error.y` `event.y` | `Buffer` / `Bytes` / `Error` / `Event` |
@@ -384,20 +450,65 @@ sources:
 - 平台层契约：`rt_plat_alloc/free/write/exit/sleep/getpid/args` + `rt_mem{cpy,set,cmp}`、
   `rt_strlen`；Windows 转发 libc/kernel32，Linux 用 mmap 与系统调用自实现。
 
+### 并发与网络：`thread` / `sync` / `net`
+
+三个包都是用 YI 写的薄封装，底层只依赖 `extern function`（Windows：kernel32 / ws2_32）
+或 `Sys.call` 系统调用原语（Linux），不引入任何 C 运行时代码。
+
+```yi
+// 线程：线程体是无参函数，函数名当值即为入口地址
+function worker(): void { ... }
+var h = Thread.start(worker)     // 0 表示创建失败
+Thread.join(h)
+Thread.sleep(50)
+
+// 锁 / 信号量 / 事件
+var m = new Mutex()              // m.lock(); ...; m.unlock(); m.dispose()
+var s = new Semaphore(0, 8)      // s.wait(); s.post(1); s.dispose()
+var e = new SyncEvent(true, false)  // e.set(); e.reset(); e.wait(ms) → 0 超时 / 非 0 已置位
+
+// TCP（阻塞式）
+Net.startup()
+var srv = Net.listen(8899, 4)    // 失败返回负数
+var c = Net.accept(srv)
+Net.send(c, "hello")
+var got = Net.recv(c, 256)
+Net.close(c)
+Net.close(srv)
+```
+
+| 目标 | thread | sync | net |
+| --- | --- | --- | --- |
+| windows | `CreateThread` / `WaitForSingleObject`，**实测** | `CRITICAL_SECTION` / `Semaphore` / `Event`，**实测** | `ws2_32`（`socket/bind/listen/accept/connect/send/recv`），**实测（回环 8899）** |
+| linux | 不支持（`start` 返回 0；线程需要 TLS/futex 原子），`sleep/currentId/exit` 可用 | 无保护降级（`lock/unlock` 空操作） | `Sys.call`（41/42/43/49/50/44/45/3），仅编译校验 |
+| none（裸机） | 不支持 | 不支持 | 全部返回失败 |
+
+线程入口靠"函数名当作值 = 函数地址"加内建 `Call(addr)` 间接调用实现
+（`AsmBackend.callPtr`：x64/x86/arm64/arm/riscv 各一套指令），因此不需要函数指针类型系统。
+
+```bash
+# 综合测试（4 线程 × 20000 次加锁累加 + 信号量 + 事件 + TCP 回环）
+./build/yi.exe modules/thread/thread.y modules/sync/sync.y modules/net/net.y \
+               examples/apps/51_thread_net.y -o build/t51.exe && ./build/t51.exe
+# counter 80000 / event 0 1 0 / echo echo:hello / done
+```
+
+> `sync` 的事件类名是 `SyncEvent`：根目录 `runtime/event.y` 已有 `Event`，同名会被覆盖。
+
 ## 七、示例 `examples/`
 
 全部示例都用 `bash examples/run_all.sh` 编译 + 运行，并与 `examples/expect/*.expect`
-逐行比对（54 个示例，全部通过）。目录按用途分组：
+逐行比对（58 个示例跨平台示例全部通过；`51_thread_net` 依赖 Windows 线程/套接字，单独测试）。目录按用途分组：
 
 | 目录 | 内容 |
 | --- | --- |
 | `examples/*.y` | 早期综合示例：`hello` / `calc`（表达式求值）/ `collections` / `stdlib_demo` / `platform`（平台后缀 + `--test`）/ `unixdemo` |
-| `examples/basics/` | 语法逐项覆盖（01-23）：变量与类型、运算符、控制流、`switch`、函数、默认与命名实参、字符串、数组、Map/Set、类、继承、接口、泛型、枚举、`alias/is/as`、`defer/using`、`struct`、嵌套集合、循环模式、位运算、字符串拼装、浮点 |
+| `examples/basics/` | 语法逐项覆盖（01-27）：变量与类型、运算符、控制流、`switch`、函数、默认与命名实参、字符串、数组、Map/Set、类、继承、接口、泛型、枚举、`alias/is/as`、`defer/using`、`struct`、嵌套集合、循环模式、位运算、字符串拼装、浮点、属性访问器、泛型函数、inline、优化器语义 |
 | `examples/stdlib/` | 标准库逐模块覆盖（20-31）：`string_ext` / `array_ext` / `math` / `time` / `file` / `path` / `json` / `base64` / `log` / `testing` / 运行时容器（Buffer/Bytes/Event/Error） |
-| `examples/apps/` | 综合应用（32-50）：词频统计、矩阵、埃氏筛、逆波兰计算器、栈与队列、链表、CSV 报表、银行账户、库存、JSON 配置、五种排序、图形面积、文本统计、迷宫 BFS、表达式求值、质因数分解、统计量、微基准、待办清单 |
+| `examples/apps/` | 综合应用（32-51）：词频统计、矩阵、埃氏筛、逆波兰计算器、栈与队列、链表、CSV 报表、银行账户、库存、JSON 配置、五种排序、图形面积、文本统计、迷宫 BFS、表达式求值、质因数分解、统计量、微基准、待办清单、**多线程 + 锁 + 信号量 + 事件 + TCP 回环（`51_thread_net`）** |
 
 ```bash
-bash examples/run_all.sh            # 全量校验（54 个）
+bash examples/run_all.sh            # 全量校验（58 个）
 bash examples/run_all.sh --update   # 生成/更新期望输出
 ```
 
@@ -431,6 +542,11 @@ Array/Set/Map/string）、`break/continue/return`、**`switch`（整数/字符�
 | `using` | `using f = open(...) { ... }` | 块结束调用 `dispose()`（其次 `close()`） |
 | `throw` | `throw "消息"` / `throw errObj` | 走运行时 `panic`（错误对象取 `message()`），进程退出码 2 |
 | `struct` | `struct Point { var x: int = 0 ... }` | 与 class 同一套语义（引用语义；值语义见限制） |
+| 属性访问器 | `get fahrenheit(): int { ... }` / `set fahrenheit(v: int) { ... }` + `t.fahrenheit` | `obj.prop` 读走 `get_prop()`，`obj.prop = v` 与 `+=` 等复合赋值走 `set_prop(v)`（先 get 再 set）；只读/只写访问会报 S0022/S0021 |
+| 泛型函数 | `function firstOf<T>(a: Array<T>): T` | 调用点按实参类型推断 `T`（也支持 `Array<T>` 一层解构）；擦除实现，函数体只生成一份 |
+| `inline` | `inline function add1(x: int): int { return x + 1 }` | 优化器在调用点展开（限"函数体只有一条 `return <表达式>`"的顶层函数，见第十二节优化器） |
+| 函数名作值 | `var fp = hello` | 顶层函数名在表达式位置求值为**函数地址**（`int`），可存变量/传参 |
+| `Call` | `Call(fp)` | 按函数地址间接调用（无参、返回 `int`），后端对应 `callPtr`；线程入口桩用 |
 | 包名 | 文件位于 `modules/<包>/` | 声明符号带包名前缀（见第六节） |
 
 > `Array/Map/Set/List/Buffer/Bytes/Error/Event` 不是编译器内建类型，而是
@@ -450,16 +566,17 @@ Array/Set/Map/string）、`break/continue/return`、**`switch`（整数/字符�
 尚未实现（对照 `docs/YI语言设计文档v1.0.md`；标注"诊断"的会给出明确报错）：
 
 - 语句：`try/catch/finally`（诊断）、解构声明（诊断）
-- 函数：泛型函数与泛型约束 `where T: I`（诊断）、Lambda/捕获闭包（诊断）、
+- 函数：泛型约束 `where T: I`（诊断）、Lambda/捕获闭包（诊断）、
   `Callback` 类型的函数指针调用、函数重载（同名后者覆盖）、可变参数 `...`
+  （泛型函数本体已支持：`function f<T>(...)`，擦除实现，`T` 不能直接参与算术/比较）
 - 类型：`Ptr<T>`/`&`/`*`/`unsafe`、固定长度数组 `T[N]`（按动态数组处理）、
   `Object` 根类型（现按 `any` 处理）、`int8/16/32`、`float32` 的独立宽度
   （现统一为 64 位存储）
-- 类与接口：属性访问器接线（`get/set` 只生成 `get_x/set_x` 方法，`obj.prop` 仍按字段/
-  无参方法解析）、泛型 Interface、接口聚合（接口嵌入其它接口）、可见性与 `weak`
+- 类与接口：泛型 Interface、接口聚合（接口嵌入其它接口）、可见性与 `weak`
   检查、`override` 校验、`deinit/dispose` 与 ARC（现为无操作，`using` 显式调用 `dispose`）
-- 并发与事件：`async/await/run`、`Task`、并发同步原语、事件总线
-  （`Event` 类只有 `set/reset/isSet/wait/waitTimeout`）
+  （属性访问器已接线：见第八节语法表）
+- 并发与事件：`async/await/run`、`Task`、事件总线（多线程与锁见第六节的
+  `thread` / `sync` / `net`；`runtime/event.y` 的 `Event` 只有 `set/reset/isSet/wait/waitTimeout`）
 - 模块与互操作：真正的 `import/export`（现为多文件合并 + `yi.mod` 描述工程，
   `export` 仅记标志）、导出为 C ABI、Struct/Ptr 的 C 映射、Callback→C 函数指针、
   链接外部静态库
@@ -481,11 +598,23 @@ xmake -P bootstrap                             # 构建初代编译器
 bash bootstrap/tests/e2e/run_tests.sh          # 端到端（bs-yi）：4 个用例
 ```
 
-`yi` 的回归：`bash examples/run_all.sh` 覆盖 54 个示例（语法逐项 + 每个标准库模块 +
-综合应用），全部编译运行通过并与 `examples/expect/*.expect` 输出一致；`--test` 用例
+没有 xmake 时可直接用 gcc（与 xmake 的 release 配置等价）：
+
+```bash
+cd bootstrap && gcc -O2 -std=c11 -D_CRT_SECURE_NO_WARNINGS -DYI_VERSION='"0.2.0"' \
+  -Isrc -Iruntime src/*.c -o bs-yi.exe -L. -lyirt
+```
+
+> `bs-yi.exe` 不进版本库（`.gitignore` 里的 `*.exe`），首次构建请先按上面的命令生成。
+> `gen.c` 的 `node_has_defer` 用单遍线性遍历（旧实现对兄弟链重复递归，深层 `else-if`
+> 链会指数级放大导致卡死）。
+
+`yi` 的回归：`bash examples/run_all.sh` 覆盖 58 个示例（语法逐项 + 每个标准库模块 +
+综合应用），全部编译运行通过并与 `examples/expect/*.expect` 输出一致（另有
+`51_thread_net` 依赖平台线程/套接字，不进入跨平台回归，见第六节）；`--test` 用例
 通过；自举 stage-2/stage-3 字节一致；`bootstrap/tests/e2e/t01_basic` 与
 `t02_string_collections` 用 `yi` 编译后输出与 `.expect` 完全一致（`t03/t04` 用到
-泛型函数、Lambda 等 `yi` 尚未实现的语法，由 `bs-yi` 覆盖）。
+Lambda/闭包等 `yi` 尚未实现的语法，由 `bs-yi` 覆盖）。
 
 内置类型运行时（`runtime/`）随每个程序一起编译：Windows 产物的导入表只含
 `msvcrt.dll` / `kernel32.dll`，不含任何 `yirt` 符号（`objdump -p` 可核对）；
@@ -538,17 +667,40 @@ Linux x64 产物是静态 ELF64（两个 PT_LOAD、无 `.interp`、无动态依�
 
 ## 十二、性能基准
 
-`benchmarks/` 用同一套算法分别实现 C / Go / YI 六个典型基准（整数循环、递归、
-动态数组、哈希表、字符串、快排），一键编译、运行并生成对比报告：
+`benchmarks/` 用同一套算法分别实现 C / Go / YI 十二个基准，覆盖整数运算、递归、
+动态数组、哈希表、字符串、排序、矩阵、对象派发、浮点、字节缓冲、筛法与字符串键哈希：
+
+| 基准 | 主要压力 | 默认规模 |
+| --- | --- | --- |
+| `loop` | 64 位整数乘加、取模 | 80,000,000 |
+| `fib` | 递归调用（栈帧、调用约定） | fib(36) |
+| `array` | 动态数组扩容、遍历、随机下标读写 | 12,000,000 |
+| `map` | 整型键哈希表插入与查找 | 1,500,000 |
+| `string` | 短字符串构造与字符访问 | 1,200,000 |
+| `sort` | 快排递归 + 大量数组读写 | 1,200,000 |
+| `matrix` | N×N 三重循环乘加 + 索引计算 | 450（约 9100 万次乘加） |
+| `obj` | 对象分配 + 接口/虚表派发 | 8,000,000 |
+| `float` | 双精度 `sqrt`、乘加、浮点转整数 | 20,000,000 |
+| `bytes` | 字节缓冲写入 + 小端 32 位批量读取 | 28,000,000 |
+| `sieve` | 埃氏筛字节标记表 + 素数求和 | 20,000,000 |
+| `hashstr` | 字符串键构造、哈希、插入与查找 | 800,000 |
 
 ```bash
-bash benchmarks/run.sh                 # 默认规模，3 次取最小值
+bash benchmarks/run.sh                 # 运行时基准，3 次取最小值
 REPS=5 SCALE=2 bash benchmarks/run.sh  # 调整重复次数与规模
+BENCHES="matrix bytes" bash benchmarks/run.sh   # 只跑指定项
+bash benchmarks/compile.sh             # 编译器自身吞吐（缓存冷热 / -O0..-O3/-Os）
 ```
 
-输出 `benchmarks/RESULTS.md`：相对 C 的运行耗时倍率、构建耗时、校验值一致性。
-当前机器（gcc 10.3 -O2 / go 1.27 / 自举 yi 无寄存器分配）实测：整数循环 1.9 倍、递归 1.9 倍、
-哈希表 1.9 倍、动态数组 4.3 倍、字符串构造 2.7 倍、快排 2.2 倍。
+输出 `benchmarks/RESULTS.md`（运行耗时、构建耗时、相对 C 倍率、三语言校验值一致性）
+与 `benchmarks/RESULTS_COMPILE.md`（编译耗时、词法单元数、万词法/秒）。
+
+当前机器（gcc 10.3 `-O2` / go 1.27 / 自举 `yi` 默认 `-O2`）相对 C 的倍率：整数循环 1.8x、
+递归 1.6x、排序 2.0x、整型哈希表 2.1x、字符串键哈希表 2.0x、埃氏筛 2.7x、对象派发 1.1x、
+动态数组 4.2x、字符串构造 3.2x、浮点 4.4x、字节缓冲 4.6x、矩阵 5.4x。
+编译器自身：`hello` 冷/热缓存 254/136 ms，13 个模块库的输入 395/204 ms，
+自编译整份编译器（13 万词法单元）前端 451 ms、全流程 `-O0` 2.96 s / `-O2` 3.60 s
+（优化器约占 18%），前端吞吐约 28.7 万词法/秒。
 
 ### 已做的运行时/代码生成优化
 
@@ -561,7 +713,7 @@ REPS=5 SCALE=2 bash benchmarks/run.sh  # 调整重复次数与规模
 | 下标读写内联 | `compiler/codegen.y` `inlineArrGet/inlineArrSet` | 静态类型为 `Array` 时，`a[i]` / `a[i] = v` 直接展开为"取长度 + 越界分支 + 元素地址"，省掉一次方法调用 |
 | `length` 内联 | `compiler/codegen.y` `genMember` | `a.length`（Array）与 `s.length`（string）直接读对象头偏移 32 |
 | 更大的临时区与栈 | `compiler/codegen.y` `genFunc`、`compiler/pe.y` | 表达式临时槽 64 → 128，PE 栈保留 1 MiB → 8 MiB（编译器自身递归更深） |
-| AST 优化器 | `compiler/opt.y` | 常量折叠、代数化简、常量分支消除、字面量拼接（详见"优化器"一节） |
+| AST 优化器 | `compiler/opt.y` | 多 pass 管线：常量折叠/代数化简/常量分支/字面量拼接、局部常量传播、死代码消除、2 的幂强度削弱、`inline` 展开；`-O0/-O1/-O2/-O3/-Os` 分级（详见"优化器"一节） |
 
-与最初基线相比（同一台机器、`REPS=5`）：字符串 5.1x → 2.7x、快排 3.3x → 2.2x、
-动态数组 5.6x → 4.3x、哈希表 2.0x → 1.9x；编译器自举一次（含 runtime）约 3.0s。
+与最初基线相比（同一台机器）：字符串 5.1x → 3.2x、快排 3.3x → 2.0x、
+动态数组 5.6x → 4.2x、整型哈希表 2.0x → 2.1x；编译器自举一次（含 runtime）约 3.0s。
