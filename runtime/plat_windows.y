@@ -24,6 +24,16 @@ extern function GetCommandLineA(): int
 extern function GetCurrentProcessId(): int
 extern function ExitProcess(code: int): void
 extern function Sleep(ms: int): void
+extern function SetConsoleOutputCP(cp: int): int
+extern function SetConsoleCP(cp: int): int
+extern function GetConsoleOutputCP(): int
+
+/* 启动初始化：把控制台输入/输出代码页切到 UTF-8（65001）。
+ * 程序内部字符串一律 UTF-8，Windows 控制台默认 GBK，不切换就会乱码。 */
+function rt_plat_init(): void {
+    SetConsoleOutputCP(65001)
+    SetConsoleCP(65001)
+}
 
 function rt_plat_alloc(n: int): int {
     return malloc(n)

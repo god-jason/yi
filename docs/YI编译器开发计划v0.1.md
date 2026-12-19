@@ -21,7 +21,7 @@
 > **进展（M7 已落地，x86-64 Windows）**：正式编译器 `yi` 不再调用任何外部工具链 ——
 > `compiler/asm_x64.y` 把汇编编码成机器码，`compiler/coff.y` 写出 COFF 目标文件，
 > `compiler/pe.y` 应用重定位、生成导入表并输出 PE32+ 可执行文件。
-> 内置类型运行时改由 `modules/runtime/*.y`（YI 实现）与用户程序一起编译，
+> 内置类型运行时改由根目录 `runtime/*.y`（YI 实现）与用户程序一起编译，
 > **不再链接 `bootstrap/libyirt.a`**；产物导入表只有 msvcrt/kernel32。
 > 全部示例、`--test` 与自举不动点均在该路径上验证。ELF / Mach-O 写入器仍待实现。
 
@@ -29,7 +29,7 @@
 > （`backend_x64/x86/arm64/arm/riscv.y` 与 `x64asm/x86asm/arm64asm/armasm/asm_riscv.y`），
 > 汇编器都直出机器码；`compiler/elf.y` 把 COFF 目标文件链接成 **静态 ELF64**
 > （2 个 PT_LOAD、`_start` 桩、无解释器/无动态依赖），因此 `--target=x64-linux`
-> 能直接产出可执行文件。Linux 侧运行时（`rt_plat_linux.y` / `rt_sys_linux.y`）
+> 能直接产出可执行文件。Linux 侧运行时（`plat_linux.y` / `sys_linux.y`）
 > 不依赖 libc：全部经 `Sys.call` 系统调用原语，自带 mmap 分配器与数学实现。
 > 其余架构（x86-32 / arm64 / arm / riscv）的链接器（PE/ELF 入口桩与架构重定位）
 > 尚未实现，目前产出 `.o`。Mach-O 写入器仍待实现。
@@ -56,7 +56,7 @@
 | `yi_sema` / `yi_hir` | static | 类型系统、符号表、单态化、ARC 插入 |
 | `yi_yir` / `yi_lir` / `yi_codegen_x64` | static | IR 构建、校验、优化、降级、指令选择 |
 | `yi_driver` | static | 选项解析、管线编排、链接调用 |
-| `yirt` | static | C 运行时库（仅 stage-0 `bs-yi` 使用；正式编译器改用 `modules/runtime` 的 YI 实现） |
+| `yirt` | static | C 运行时库（仅 stage-0 `bs-yi` 使用；正式编译器改用根目录 `runtime` 的 YI 实现） |
 | `ac` | binary | 编译器主程序（`tools/ac`） |
 | `alink` / `adump` | binary | 链接驱动、IR/目标文件查看器 |
 | `tests` | binary | 单元测试 + 黄金测试驱动 |
@@ -193,8 +193,9 @@ yi/
 落地形态分两层：
 
 - **stage-0（`bootstrap/runtime/yi_rt.c`，C + `libyirt.a`）**：只用于构建初代编译器 `bs-yi`。
-- **正式（`modules/runtime/*.y`，YI）**：`rt_core.y`（分配/输出/字符串/装箱/对象模型/打印/测试运行器/启动）、
-  `rt_coll.y`（Array/Map/Set/Buffer/Bytes/Error/Event）、`rt_sys.y`（File/os/time/math/number）。
+- **正式（根目录 `runtime/*.y`，YI）**：`core.y`（分配/输出/字符串/装箱/对象模型/打印/测试运行器/启动）、
+  `array.y`/`list.y`/`map.y`/`set.y`/`buffer.y`/`bytes.y`/`error.y`/`event.y`（容器与对象类型）、
+  `sys.y`（File/os/time/math/number）与 `plat_<os>.y`/`sys_<os>.y`。
   `yi` 编译任何程序时自动并入这三个文件，符号前缀 `_YI_F_rt_`，不链接任何运行时静态库；
   统一对象头 `kind/len/cap/data/aux/aux2` + 16 字节装箱值 `{tag,payload}`。
 

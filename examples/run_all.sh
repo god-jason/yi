@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# ============================================================================
+# YI 示例全量测试：编译并运行 examples 下的全部示例，逐一对比期望输出。
+#
+# 用法：
+#   bash examples/run_all.sh            编译 + 运行 + 与 expect/<名字>.expect 比对
+#   bash examples/run_all.sh --update   重新生成期望输出（首次或有意变更时使用）
+#   bash examples/run_all.sh --keep     保留中间产物（默认保留在 build/examples）
+#
+# 说明：
+#   * 只收录跨平台可运行的示例（examples/ 根目录下带平台后缀的示例单独测试）；
+#   * 每个示例都在仓库根目录编译（运行时按相对路径找 modules/）；
+#   * 失败时打印编译日志或输出差异的前若干行。
+# ============================================================================
+set -u
+cd "$(dirname "$0")/.." || exit 1
+
+YI=./build/yi.exe
+if [ ! -x "$YI" ]; then
+    echo "缺少 $YI：请先构建编译器（见 README 的自举步骤）"
+    exit 1
+fi
+
+LIB="modules/core/array_ext.y \
+modules/core/string_ext.y \
+modules/fs/file_ext.y \
+modules/fs/path.y \
+modules/fs/path_windows.y \
+modules/log/log.y \
+modules/math/math_ext.y \
+modules/os/os_info.y \
+modules/os/os_info_windows.y \
+modules/testing/testing.y \
+modules/time/time_ext.y \
+modules/json/json.y \
+modules/encoding/base64.y"
+
+UPDATE=0
+for arg in "$@"; do
+    case "$arg" in
+        --update) UPDATE=1 ;;
+        --keep)   ;;
+        *) echo "未知参数 $arg"; exit 2 ;;
+    esac
+done
+
+TMP=build/examples
+EXPECT=examples/expect
+mkdir -p "$TMP" "$EXPECT" "$TMP/tmp"
+
+pass=0
+fail=0
+skip=0
+failed_list=""
+
+run_one() {
+    local src="$1"
+    local base
+    base=$(basename "$src" .y)
+    local exe="$TMP/$base.exe"
+    local log="$TMP/$base.compile.log"
+    local out="$TMP/$base.out"
+
+    if ! $YI "$src" $LIB -o "$exe" > "$log" 2>&1; then
+        echo "COMPILE FAIL: $base"
+        sed -n '1,8p' "$log" | sed 's/^/    /'
+        fail=$((fail + 1))
+        failed_list="$failed_list $base(compile)"
+        return
+    fi
+    if ! "$exe" > "$out" 2> "$TMP/$base.err"; then
+        echo "RUN FAIL: $base (退出码 $?)"
+        sed -n '1,8p' "$TMP/$base.err" | sed 's/^/    /'
+        fail=$((fail + 1))
+        failed_list="$failed_list $base(run)"
+        return
+    fi
+
+    local exp="$EXPECT/$base.expect"
+    if [ "$UPDATE" = "1" ]; then
+        cp "$out" "$exp"
+        pass=$((pass + 1))
+        echo "UPDATE: $base"
+        return
+    fi
+    if [ ! -f "$exp" ]; then
+        skip=$((skip + 1))
+        echo "NO EXPECT: $base（用 --update 生成期望输出）"
+        return
+    fi
+    if diff -u --strip-trailing-cr "$exp" "$out" > "$TMP/$base.diff" 2>&1; then
+        pass=$((pass + 1))
+        echo "PASS: $base"
+    else
+        echo "DIFF FAIL: $base"
+        sed -n '1,12p' "$TMP/$base.diff" | sed 's/^/    /'
+        fail=$((fail + 1))
+        failed_list="$failed_list $base(diff)"
+    fi
+}
+
+for group in basics stdlib apps; do
+    for src in examples/$group/*.y; do
+        [ -f "$src" ] || continue
+        run_one "$src"
+    done
+done
+
+echo ""
+echo "通过 $pass，失败 $fail，跳过 $skip"
+if [ "$fail" -ne 0 ]; then
+    echo "失败项：$failed_list"
+    exit 1
+fi
+echo "全部示例通过"

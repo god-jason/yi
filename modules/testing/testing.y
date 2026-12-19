@@ -4,6 +4,20 @@
 // 配合 xxx_test.y 与 --test 使用：test "名字" { ... } 块由测试运行器调用。
 // ============================================================================
 
+/* 整数数组 -> "a,b,c"（断言失败信息用，本模块自包含） */
+function test_joinInts(xs: Array<int>): string {
+    var out = ""
+    var i = 0
+    while i < xs.length {
+        if i > 0 {
+            out = out + ","
+        }
+        out = out + (string)xs[i]
+        i += 1
+    }
+    return out
+}
+
 class TestRun {
     var passed: int = 0
     var failed: int = 0
@@ -59,6 +73,42 @@ class TestRun {
         } else {
             this.bad(what + "（'" + text + "' 不含 '" + needle + "'）")
         }
+    }
+
+    expectFloat(actual: float, expected: float, eps: float, what: string): void {
+        var d = actual - expected
+        if d < 0.0 {
+            d = -d
+        }
+        if d <= eps {
+            this.ok(what)
+        } else {
+            this.bad(what + "（期望 " + (string)expected + "，实际 " + (string)actual + "）")
+        }
+    }
+
+    expectArrayInt(actual: Array<int>, expected: Array<int>, what: string): void {
+        var same = actual.length == expected.length
+        if same {
+            var i = 0
+            while i < actual.length {
+                if actual[i] != expected[i] {
+                    same = false
+                    break
+                }
+                i += 1
+            }
+        }
+        if same {
+            this.ok(what)
+        } else {
+            this.bad(what + "（期望 " + test_joinInts(expected) + "，实际 " +
+                     test_joinInts(actual) + "）")
+        }
+    }
+
+    section(title: string): void {
+        print("== " + title + " ==")
     }
 
     total(): int {

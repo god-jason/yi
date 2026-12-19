@@ -1,0 +1,21 @@
+原始 [  Hello, YI World  ]
+长度 19
+去掉两端 [Hello, YI World]
+大写   HELLO, YI WORLD  
+小写   hello, yi world  
+包含 YI 1
+找 World 12
+子串 YI
+切分 2 段
+  段 [Hello]
+  段 [YI World]
+替换 Hello, YI 语言
+前缀 1
+后缀 1
+空串 1
+反转 cba
+首字符码 65
+逐码输出 89,73
+解析整数 2048
+解析浮点 3.5
+数字转字符串 42 1.25

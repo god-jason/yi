@@ -103,3 +103,65 @@ function file_ensureDir(path: string): bool {
     }
     return File.exists(path)
 }
+
+/* 追加一行（自动补换行） */
+function file_appendLine(path: string, line: string): void {
+    File.appendText(path, line + "\n")
+}
+
+/* 文本读写别名（更贴近常用命名） */
+function file_readText(path: string): string {
+    return File.readAll(path)
+}
+
+function file_writeText(path: string, text: string): void {
+    File.writeText(path, text)
+}
+
+function file_size(path: string): int {
+    if !File.exists(path) {
+        return 0
+    }
+    return File.size(path)
+}
+
+/* 移动文件：复制后删除源 */
+function file_move(src: string, dst: string): bool {
+    if !file_copy(src, dst) {
+        return false
+    }
+    return File.remove(src)
+}
+
+/* 只保留前 n 行重写文件 */
+function file_head(path: string, n: int): int {
+    var lines = file_readLines(path)
+    var out: Array<string> = []
+    var i = 0
+    while i < lines.length && i < n {
+        out.add(lines[i])
+        i += 1
+    }
+    file_writeLines(path, out)
+    return out.length
+}
+
+/* 统计文件中某子串出现次数 */
+function file_countIn(path: string, needle: string): int {
+    var text = file_readOr(path, "")
+    if text.length == 0 || needle.length == 0 {
+        return 0
+    }
+    var n = 0
+    var i = 0
+    while i + needle.length <= text.length {
+        if text.substring(i, needle.length) == needle {
+            n += 1
+            i += needle.length
+        } else {
+            i += 1
+        }
+    }
+    return n
+}
+

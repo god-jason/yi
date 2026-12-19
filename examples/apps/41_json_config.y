@@ -1,0 +1,71 @@
+// 41 JSON 配置文件：读默认值、合并、写回、再读校验
+class AppConfig {
+    var name: string = ""
+    var port: int = 8080
+    var workers: int = 4
+    var verbose: bool = false
+
+    init(name: string) {
+        this.name = name
+    }
+
+    toJson(): string {
+        var pairs: Array<string> = []
+        pairs.add("name")
+        pairs.add(json_quote(this.name))
+        pairs.add("port")
+        pairs.add(json_number(this.port))
+        pairs.add("workers")
+        pairs.add(json_number(this.workers))
+        pairs.add("verbose")
+        pairs.add(json_bool(this.verbose))
+        return json_object(pairs)
+    }
+
+    /* 从 JSON 合并到当前配置（缺字段保留默认值） */
+    merge(text: string): void {
+        if json_has(text, "name") {
+            this.name = json_get(text, "name")
+        }
+        this.port = json_getInt(text, "port", this.port)
+        this.workers = json_getInt(text, "workers", this.workers)
+        this.verbose = json_getBool(text, "verbose", this.verbose)
+    }
+
+    show(): string {
+        var v = "false"
+        if this.verbose {
+            v = "true"
+        }
+        return this.name + " port=" + (string)this.port + " workers=" + (string)this.workers +
+               " verbose=" + v
+    }
+}
+
+function main(): void {
+    var cfg = new AppConfig("默认")
+    print("默认 " + cfg.show())
+
+    var partial = json_object(["name", json_quote("服务"), "port", json_number(9000)])
+    cfg.merge(partial)
+    print("合并 " + cfg.show())
+
+    cfg.workers = 8
+    cfg.verbose = true
+    var text = cfg.toJson()
+    print("导出 " + text)
+
+    var dir = "build/examples/tmp"
+    file_ensureDir(dir)
+    var path = path_join(dir, "app.json")
+    file_writeText(path, text)
+    print("写入长度 " + (string)file_size(path))
+
+    var loaded = new AppConfig("空")
+    loaded.merge(file_readOr(path, "{}"))
+    print("重新加载 " + loaded.show())
+
+    print("键 " + str_join(json_keys(text), "/"))
+    print("端口 " + (string)json_getInt(text, "port", -1))
+    print("未知键默认 " + (string)json_getInt(text, "timeout", 30))
+}

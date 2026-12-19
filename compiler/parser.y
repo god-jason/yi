@@ -34,6 +34,8 @@ class Node {
     var flag: bool = false
     var line: int = 0
     var col: int = 0
+    /* 声明所属包（modules/<目录名>，runtime 与普通工程文件为空） */
+    var pkg: string = ""
 
     var a: Node
     var b: Node
@@ -292,17 +294,16 @@ class Parser {
             return this.parseClass("interface")
         }
         if this.isWord("struct") {
-            this.unsupported("struct 声明")
-            this.skipBalanced("{", "}")
-            return nil
+            /* struct 作为"字段公开的类"处理（与 class 同一套布局与语义） */
+            var st = this.parseClass("class")
+            st.flag = true
+            return st
         }
         if this.isWord("enum") {
             return this.parseEnum()
         }
         if this.isWord("alias") {
-            this.unsupported("alias 声明")
-            this.skipToLineEnd()
-            return nil
+            return this.parseAlias()
         }
         if this.isWord("test") {
             return this.parseTest()
@@ -540,8 +541,82 @@ class Parser {
         return nil
     }
 
-    parseEnum(): Node {
+    /* 类型别名：alias DeviceId uint32 / alias cb function(int): void
+     * 别名不创建新的运行时类型，语义阶段直接解析为被别名类型。 */
+    parseAlias(): Node {
         var kw = this.advance()
+        var a = new Node("alias", kw.line, kw.col)
+        a.name = this.expectName("别名")
+        this.acceptOp("=")
+        if this.isWord("function") {
+            this.i += 1
+            var ft = new TypeRef("function")
+            this.expectOp("(", "回调参数列表")
+            while !this.atEnd() && !this.isOp(")") {
+                ft.args.add(this.parseType())
+                if !this.acceptOp(",") {
+                    break
+                }
+            }
+            this.expectOp(")", "回调参数列表结束")
+            if this.acceptOp(":") {
+                ft.args.add(this.parseType())
+            }
+            a.tref = ft
+        } else {
+            a.tref = this.parseType()
+        }
+        this.acceptOp(";")
+        return a
+    }
+
+    /* switch value { case 1, 2: ... break; default: ... } */
+    parseSwitch(): Node {
+        var kw = this.advance()
+        var n = new Node("switch", kw.line, kw.col)
+        n.a = this.parseExpr()
+        this.expectOp("{", "switch 体")
+        while !this.atEnd() && !this.isOp("}") && !this.isEof() {
+            if this.isWord("case") {
+                var c = new Node("case", this.cur().line, this.cur().col)
+                this.i += 1
+                c.kids.add(this.parseExpr())
+                while this.acceptOp(",") {
+                    c.kids.add(this.parseExpr())
+                }
+                this.expectOp(":", "case 分隔")
+                while !this.atEnd() && !this.isOp("}") && !this.isWord("case") &&
+                      !this.isWord("default") {
+                    var s = this.parseStmt()
+                    if s != nil {
+                        c.params.add(s)
+                    }
+                }
+                n.kids.add(c)
+            } else if this.isWord("default") {
+                var d = new Node("default", this.cur().line, this.cur().col)
+                this.i += 1
+                this.acceptOp(":")
+                while !this.atEnd() && !this.isOp("}") && !this.isWord("case") &&
+                      !this.isWord("default") {
+                    var s2 = this.parseStmt()
+                    if s2 != nil {
+                        d.params.add(s2)
+                    }
+                }
+                n.kids.add(d)
+            } else if this.isOp(";") {
+                this.i += 1
+            } else {
+                this.errHere("switch 体中只允许 case / default")
+                this.skipToLineEnd()
+            }
+        }
+        this.expectOp("}", "switch 体结束")
+        return n
+    }
+
+    parseEnum(): Node {        var kw = this.advance()
         var e = new Node("enum", kw.line, kw.col)
         e.name = this.expectName("枚举名")
         if this.acceptOp(":") {
@@ -702,11 +777,7 @@ class Parser {
             return co
         }
         if this.isWord("switch") {
-            this.unsupported("switch 语句")
-            this.i += 1
-            this.parseExpr()
-            this.skipBalanced("{", "}")
-            return nil
+            return this.parseSwitch()
         }
         if this.isWord("try") {
             this.unsupported("try/catch 语句")
@@ -722,22 +793,33 @@ class Parser {
             return nil
         }
         if this.isWord("throw") {
-            this.unsupported("throw 语句")
+            var th = new Node("throw", t.line, t.col)
             this.i += 1
-            this.parseExpr()
-            return nil
+            th.a = this.parseExpr()
+            return th
         }
         if this.isWord("defer") {
-            this.unsupported("defer 语句")
+            var df = new Node("defer", t.line, t.col)
             this.i += 1
-            this.parseExpr()
-            return nil
+            if this.isOp("{") {
+                df.a = this.parseBlock()
+            } else {
+                df.a = this.parseExpr()
+            }
+            return df
         }
         if this.isWord("using") {
-            this.unsupported("using 语句")
+            /* using name = 表达式 { 语句块 }：块结束时调用 name.dispose()（若有） */
+            var us = new Node("using", t.line, t.col)
             this.i += 1
-            this.skipToLineEnd()
-            return nil
+            us.name = this.expectName("资源名")
+            if this.acceptOp(":") {
+                us.tref = this.parseType()
+            }
+            this.expectOp("=", "using 初始化")
+            us.a = this.parseExpr()
+            us.b = this.parseBlock()
+            return us
         }
         if this.isWord("test") {
             var td = this.parseTest()
@@ -819,6 +901,14 @@ class Parser {
             f.a = this.parseVarDecl()
         } else if !this.isOp(";") {
             var e0 = this.parseExpr()
+            if this.isAssignOp() {
+                var op0 = this.advance().text
+                var an0 = new Node("assign", t.line, t.col)
+                an0.op = op0
+                an0.a = e0
+                an0.b = this.parseExpr()
+                e0 = an0
+            }
             var es = new Node("exprstmt", t.line, t.col)
             es.a = e0
             f.a = es
@@ -830,6 +920,14 @@ class Parser {
         this.expectOp(";", "for 头部")
         if !this.isOp("{") {
             f.c = this.parseExpr()
+            if this.isAssignOp() {
+                var op2 = this.advance().text
+                var an2 = new Node("assign", t.line, t.col)
+                an2.op = op2
+                an2.a = f.c
+                an2.b = this.parseExpr()
+                f.c = an2
+            }
         }
         f.d = this.parseBlock()
         return f
@@ -926,6 +1024,15 @@ class Parser {
     parseBinary(minPrec: int): Node {
         var left = this.parseUnary()
         while true {
+            /* 类型判定 / 受检转换：x is T / x as T（与相等运算同优先级） */
+            if minPrec <= 6 && (this.isWord("is") || this.isWord("as")) {
+                var kw = this.advance()
+                var tn = new Node(kw.text, kw.line, kw.col)
+                tn.a = left
+                tn.tref = this.parseType()
+                left = tn
+                continue
+            }
             var op = this.binOpAt()
             var prec = this.precOf(op)
             if prec == 0 || prec < minPrec {
@@ -968,8 +1075,16 @@ class Parser {
         var args: Array<Node> = []
         this.expectOp("(", "实参列表")
         while !this.atEnd() && !this.isOp(")") {
-            /* 命名实参 name: value 暂按位置处理 */
-            args.add(this.parseExpr())
+            /* 命名实参 name: value（语义阶段按形参名重排） */
+            if this.isName() && this.peekTok(1).isOp(":") {
+                var na = new Node("namedarg", this.cur().line, this.cur().col)
+                na.name = this.advance().text
+                this.i += 1
+                na.a = this.parseExpr()
+                args.add(na)
+            } else {
+                args.add(this.parseExpr())
+            }
             if !this.acceptOp(",") {
                 break
             }

@@ -1,0 +1,19 @@
+buffer len 9
+u8 65
+u16 16963
+u32 287454020
+textAt YI
+text len 9
+patched 66
+resized 3
+cleared 0
+bytes len 2
+byte0 89 byte1 73
+after set 74
+isSet 0
+after set 1
+after reset 0
+waitTimeout 1
+error message 示例错误
+nested buffers 1
+nested text abc

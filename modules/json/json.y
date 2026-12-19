@@ -1,0 +1,269 @@
+// ============================================================================
+// YI 标准库 —— json/json
+//
+// 轻量 JSON 支持（无异常、无第三方依赖）：
+//   json_escape(s)        转义字符串内容
+//   json_quote(s)         加引号并转义
+//   json_object(pairs)    由 "键/值" 交替数组构造对象文本
+//   json_array(items)     由条目数组构造数组文本
+//   json_number(v)        数字文本（int/float）
+//   json_bool(b)          true / false
+//   json_get(text, key)   扁平对象里取字段的原始文本（字符串已反转义）
+//   json_getInt / json_getStr / json_getBool
+//   json_has(text, key)   扁平对象里是否存在字段
+//   json_keys(text)       扁平对象的键列表
+//
+// 说明：解析器面向"一层对象 + 一维数组"的常见配置场景，不做完整语法树，
+// 但正确处理转义、空白、嵌套引号。
+// ============================================================================
+
+/* 字符串内容转义 */
+function json_escape(s: string): string {
+    var out = ""
+    var i = 0
+    while i < s.length {
+        var c = s.charCodeAt(i)
+        if c == 34 {
+            out = out + "\\\""
+        } else if c == 92 {
+            out = out + "\\\\"
+        } else if c == 10 {
+            out = out + "\\n"
+        } else if c == 13 {
+            out = out + "\\r"
+        } else if c == 9 {
+            out = out + "\\t"
+        } else {
+            out = out + s.substring(i, 1)
+        }
+        i += 1
+    }
+    return out
+}
+
+function json_quote(s: string): string {
+    return "\"" + json_escape(s) + "\""
+}
+
+function json_number(v: int): string {
+    return (string)v
+}
+
+function json_numberF(v: float): string {
+    return (string)v
+}
+
+function json_bool(b: bool): string {
+    if b {
+        return "true"
+    }
+    return "false"
+}
+
+/* pairs 形如 ["a", "1", "b", "2"]：键值交替 */
+function json_object(pairs: Array<string>): string {
+    var out = "{"
+    var i = 0
+    while i + 1 < pairs.length {
+        if i > 0 {
+            out = out + ","
+        }
+        out = out + json_quote(pairs[i]) + ":" + pairs[i + 1]
+        i += 2
+    }
+    return out + "}"
+}
+
+/* items 为已格式化好的 JSON 片段 */
+function json_array(items: Array<string>): string {
+    var out = "["
+    var i = 0
+    while i < items.length {
+        if i > 0 {
+            out = out + ","
+        }
+        out = out + items[i]
+        i += 1
+    }
+    return out + "]"
+}
+
+/* ---------------------------------------------------------------- 解析 */
+
+function json_skipSpace(text: string, i: int): int {
+    var k = i
+    while k < text.length {
+        var c = text.charCodeAt(k)
+        if c == 32 || c == 9 || c == 10 || c == 13 {
+            k += 1
+        } else {
+            break
+        }
+    }
+    return k
+}
+
+/* 从 i（指向引号）读取一个 JSON 字符串，返回结束后的下标；内容写入 buf */
+function json_readString(text: string, i: int, buf: Buffer): int {
+    var k = i
+    if k < text.length && text.charCodeAt(k) == 34 {
+        k += 1
+    }
+    while k < text.length {
+        var c = text.charCodeAt(k)
+        if c == 34 {
+            return k + 1
+        }
+        if c == 92 && k + 1 < text.length {
+            var e = text.charCodeAt(k + 1)
+            if e == 110 {
+                buf.writeUint8(10)
+            } else if e == 114 {
+                buf.writeUint8(13)
+            } else if e == 116 {
+                buf.writeUint8(9)
+            } else {
+                buf.writeUint8(e)
+            }
+            k += 2
+        } else {
+            buf.writeUint8(c)
+            k += 1
+        }
+    }
+    return k
+}
+
+/* 读取一段原始值（数字/true/false/null），返回结束位置；文本写入 buf */
+function json_readRaw(text: string, i: int, buf: Buffer): int {
+    var k = i
+    while k < text.length {
+        var c = text.charCodeAt(k)
+        if c == 44 || c == 125 || c == 93 || c == 32 || c == 10 || c == 13 || c == 9 {
+            break
+        }
+        buf.writeUint8(c)
+        k += 1
+    }
+    return k
+}
+
+/* 在扁平对象里查找键，返回值的原始文本；不存在返回 nil */
+function json_getRaw(text: string, key: string): string {
+    var i = 1
+    while i < text.length {
+        i = json_skipSpace(text, i)
+        if i >= text.length {
+            return nil
+        }
+        if text.charCodeAt(i) == 125 {
+            return nil
+        }
+        if text.charCodeAt(i) == 44 {
+            i += 1
+            continue
+        }
+        if text.charCodeAt(i) != 34 {
+            i += 1
+            continue
+        }
+        var kb = new Buffer()
+        i = json_readString(text, i, kb)
+        var name = kb.text()
+        i = json_skipSpace(text, i)
+        if i < text.length && text.charCodeAt(i) == 58 {
+            i = json_skipSpace(text, i + 1)
+        }
+        if i < text.length && (text.charCodeAt(i) == 34) {
+            var vb = new Buffer()
+            i = json_readString(text, i, vb)
+            if name == key {
+                return vb.text()
+            }
+        } else {
+            var rb = new Buffer()
+            i = json_readRaw(text, i, rb)
+            if name == key {
+                return rb.text()
+            }
+        }
+    }
+    return nil
+}
+
+function json_get(text: string, key: string): string {
+    var v = json_getRaw(text, key)
+    if v == nil {
+        return ""
+    }
+    return v
+}
+
+function json_has(text: string, key: string): bool {
+    return json_getRaw(text, key) != nil
+}
+
+function json_getInt(text: string, key: string, fallback: int): int {
+    var v = json_getRaw(text, key)
+    if v == nil || v.length == 0 {
+        return fallback
+    }
+    if v == "null" {
+        return fallback
+    }
+    return Number.parseInt(v)
+}
+
+function json_getFloat(text: string, key: string, fallback: float): float {
+    var v = json_getRaw(text, key)
+    if v == nil || v.length == 0 || v == "null" {
+        return fallback
+    }
+    return Number.parseFloat(v)
+}
+
+function json_getBool(text: string, key: string, fallback: bool): bool {
+    var v = json_getRaw(text, key)
+    if v == "true" {
+        return true
+    }
+    if v == "false" {
+        return false
+    }
+    return fallback
+}
+
+/* 扁平对象的全部键 */
+function json_keys(text: string): Array<string> {
+    var out: Array<string> = []
+    var i = 1
+    while i < text.length {
+        i = json_skipSpace(text, i)
+        if i >= text.length || text.charCodeAt(i) == 125 {
+            break
+        }
+        if text.charCodeAt(i) == 44 {
+            i += 1
+            continue
+        }
+        if text.charCodeAt(i) != 34 {
+            i += 1
+            continue
+        }
+        var kb = new Buffer()
+        i = json_readString(text, i, kb)
+        out.add(kb.text())
+        i = json_skipSpace(text, i)
+        if i < text.length && text.charCodeAt(i) == 58 {
+            i = json_skipSpace(text, i + 1)
+        }
+        if i < text.length && text.charCodeAt(i) == 34 {
+            var vb = new Buffer()
+            i = json_readString(text, i, vb)
+        } else {
+            var rb = new Buffer()
+            i = json_readRaw(text, i, rb)
+        }
+    }
+    return out
+}

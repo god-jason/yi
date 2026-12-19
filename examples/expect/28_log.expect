@@ -1,0 +1,10 @@
+[DEBUG] 演示: 调试信息
+[INFO] 演示: 普通信息
+[WARN] 演示: 警告信息
+[ERROR] 演示: 错误信息
+[WARN] 演示: 这条会显示
+记录条数 5
+最后一行 [WARN] 演示: 这条会显示
+级别名(INFO) INFO
+级别名(DEBUG) DEBUG
+级别名(ERROR) ERROR

@@ -13,6 +13,13 @@
 var g_arena_cur: int = 0
 var g_arena_end: int = 0
 
+/* 启动初始化：Linux 终端本身按字节流处理 UTF-8，无需切换代码页 */
+function rt_plat_init(): void {
+    if g_arena_cur < 0 {
+        g_arena_cur = 0
+    }
+}
+
 /* mmap 一块 RW 匿名内存；失败返回 0 */
 function rt_linux_mmap(n: int): int {
     var len = n

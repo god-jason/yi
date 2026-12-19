@@ -79,6 +79,8 @@ class T {
 class Sym {
     var name: string = ""
     var kind: string = ""
+    /* 所属包（modules/<目录名>；runtime 与普通工程文件为空） */
+    var pkg: string = ""
     var ty: T
     var ret: T
     var ptypes: Array<T>
@@ -110,6 +112,8 @@ class Sym {
 class KClass {
     var name: string = ""
     var kind: string = ""
+    /* 所属包（modules/<目录名>；runtime 与普通工程文件为空） */
+    var pkg: string = ""
     var node: Node
     var parent: KClass
     var fields: Array<Sym>
@@ -175,6 +179,9 @@ class Sema {
     var classes: Array<KClass>
     var class_map: Map<string, KClass>
     var globals: Map<string, Sym>
+    /* 类型别名（alias）：声明处的 TypeRef 与已解析结果 */
+    var alias_trefs: Map<string, TypeRef>
+    var alias_map: Map<string, T>
     var funcs: Array<Sym>
     var scopes: Array<Map<string, Sym>>
     var cur_class: KClass
@@ -208,6 +215,8 @@ class Sema {
         this.classes = []
         this.class_map = new Map<string, KClass>()
         this.globals = new Map<string, Sym>()
+        this.alias_trefs = new Map<string, TypeRef>()
+        this.alias_map = new Map<string, T>()
         this.funcs = []
         this.scopes = []
         this.cur_class = nil
@@ -481,8 +490,18 @@ class Sema {
         if this.isTParam(n) {
             return this.paramType(n)
         }
+        /* 类型别名 */
+        var at = this.aliasOf(n)
+        if at != nil {
+            return at
+        }
+        /* 固定/动态数组后缀：T[] / T[N] */
+        if n.endsWith("[]") {
+            var el = this.resolveType(new TypeRef(n.substring(0, n.length - 2)))
+            return this.makeContainer("array", "Array", el, nil)
+        }
         /* 用户/运行时定义的类优先（泛型容器 Array/Map/Set/Buffer 亦由
-         * modules/runtime/rt_coll.y 以类形式提供） */
+         * runtime/ 以类形式提供） */
         if this.class_map.has(n) {
             return this.classTypeWith(this.class_map[n], tr)
         }
@@ -530,6 +549,28 @@ class Sema {
         }
         this.err(nil, "S0001", "未知类型 '" + n + "'")
         return this.t_err
+    }
+
+    /* 类型别名解析（惰性、防循环） */
+    aliasOf(name: string): T {
+        if this.alias_map.has(name) {
+            return this.alias_map[name]
+        }
+        if !this.alias_trefs.has(name) {
+            return nil
+        }
+        var tr = this.alias_trefs[name]
+        /* 占位，防止 alias A B / alias B A 这类循环 */
+        this.alias_map[name] = this.t_any
+        var t: T = nil
+        if tr.name == "function" {
+            /* 回调类型别名：暂以 callback 类型承载（无函数指针调用能力） */
+            t = new T("callback", name)
+        } else {
+            t = this.resolveType(tr)
+        }
+        this.alias_map[name] = t
+        return t
     }
 
     /* -------------------------------------------------------- 内置解析 */
@@ -612,7 +653,7 @@ class Sema {
             }
             if name == "split" {
                 s.cname = "yi_string_split"
-                s.ret = this.t_any
+                s.ret = this.makeContainer("array", "Array", this.t_string, nil)
                 return s
             }
             if name == "toInt" {
@@ -1047,7 +1088,12 @@ class Sema {
             }
             if name == "readBytes" {
                 s.cname = "yi_file_read_bytes"
-                s.ret = new T("buffer", "Buffer")
+                /* 自举运行时用类实现 Buffer；C 运行时用内置类型 */
+                if this.class_map.has("Buffer") {
+                    s.ret = this.classType(this.class_map["Buffer"])
+                } else {
+                    s.ret = new T("buffer", "Buffer")
+                }
                 return s
             }
             if name == "writeBytes" {
@@ -1058,7 +1104,7 @@ class Sema {
             return nil
         }
         if module == "Memory" {
-            /* 裸内存原语：实现 modules/runtime 的内置类型用 */
+            /* 裸内存原语：实现 runtime/ 的内置类型用 */
             if name == "load" {
                 s.cname = "yi_mem_load"
                 s.ret = this.t_int
@@ -1129,43 +1175,58 @@ class Sema {
     /* ------------------------------------------------------------ 登记 */
 
     declareTop(): void {
+        /* 第零遍：类型别名先登记（不立即解析，支持别名互相引用/前向引用） */
+        for d in this.prog.kids {
+            if d.kind == "alias" && d.tref != nil {
+                this.alias_trefs[d.name] = d.tref
+            }
+        }
         /* 第一遍：先登记全部类型与枚举，支持前向引用 */
         for d in this.prog.kids {
             if d.kind == "class" || d.kind == "interface" {
-                if this.class_map.has(d.name) {
+                if this.class_map.has(d.name) && this.class_map[d.name].pkg == d.pkg {
                     this.err(d, "S0002", "重复的类型声明 '" + d.name + "'")
                 } else {
                     var kc = new KClass(d.name, d.kind)
+                    kc.pkg = d.pkg
                     kc.node = d
                     kc.tparams = d.tparams
                     this.classes.add(kc)
                     this.class_map[d.name] = kc
+                    if d.pkg.length > 0 {
+                        this.class_map[d.pkg + "." + d.name] = kc
+                    }
                 }
             } else if d.kind == "enum" {
                 var et = new T("enum", d.name)
                 for item in d.kids {
                     var esym = new Sym(item.name, "enumitem")
                     esym.ty = et
+                    esym.pkg = d.pkg
                     esym.enum_val = item.ival
                     this.globals[d.name + "." + item.name] = esym
                 }
                 var etype = new Sym(d.name, "enumtype")
                 etype.ty = et
+                etype.pkg = d.pkg
                 this.globals[d.name] = etype
             }
         }
-        /* 第二遍：函数与全局变量 */
+        /* 第二遍：函数与全局变量。包内名字同时登记为 "包名.名字"，
+         * 裸名字只在该名字尚未被占用时登记（工程自身代码优先解析裸名字）。 */
         for d in this.prog.kids {
             if d.kind == "function" {
                 var fs = new Sym(d.name, "func")
+                fs.pkg = d.pkg
                 fs.decl = d
                 fs.ptypes = this.paramTypes(d)
                 fs.ret = this.resolveType(d.tref)
                 this.funcs.add(fs)
-                this.globals[d.name] = fs
+                this.declareGlobalName(d.pkg, d.name, fs)
             } else if d.kind == "extern" {
                 /* 外部（C ABI）函数：直接按名字调用，不生成函数体 */
                 var es = new Sym(d.name, "extern")
+                es.pkg = d.pkg
                 es.decl = d
                 es.cname = d.name
                 es.ptypes = this.paramTypes(d)
@@ -1173,9 +1234,22 @@ class Sema {
                 this.globals[d.name] = es
             } else if d.kind == "global" {
                 var gs = new Sym(d.name, "global")
+                gs.pkg = d.pkg
                 gs.ty = this.resolveType(d.tref)
-                this.globals[d.name] = gs
+                this.declareGlobalName(d.pkg, d.name, gs)
             }
+        }
+    }
+
+    /* 包内符号登记：pkg.name 一定登记；裸名字仅在未被其它包占用时登记 */
+    declareGlobalName(pkg: string, name: string, s: Sym): void {
+        if pkg.length == 0 {
+            this.globals[name] = s
+            return
+        }
+        this.globals[pkg + "." + name] = s
+        if !this.globals.has(name) {
+            this.globals[name] = s
         }
     }
 
@@ -1220,6 +1294,7 @@ class Sema {
             for m in kc.node.kids {
                 if m.kind == "imethod" {
                     var ms = new Sym(m.name, "imethod")
+                    ms.pkg = kc.pkg
                     ms.decl = m
                     ms.ptypes = this.paramTypes(m)
                     ms.ret = this.resolveType(m.tref)
@@ -1262,6 +1337,9 @@ class Sema {
                     f.off = kc.size
                     if f.ty != nil && f.ty.kind == "float" {
                         kc.size += 8
+                    } else if f.ty != nil && (f.ty.kind == "tparam" || f.ty.kind == "gen") {
+                        /* 泛型擦除字段：存 16 字节装箱值（tag + payload） */
+                        kc.size += 16
                     } else {
                         kc.size += this.word
                     }
@@ -1274,6 +1352,7 @@ class Sema {
             if mem.kind == "method" || mem.kind == "init" || mem.kind == "getter" ||
                mem.kind == "setter" {
                 var m = new Sym(mem.name, "method")
+                m.pkg = kc.pkg
                 if mem.kind == "init" {
                     m.kind = "init"
                 }
@@ -1435,6 +1514,22 @@ class Sema {
             } else {
                 n.ty = this.t_any
             }
+            return n.ty
+        }
+        if k == "is" {
+            /* 运行期类型判定：x is T */
+            this.semaExpr(n.a)
+            var tt = this.resolveType(n.tref)
+            n.ty = this.t_bool
+            n.sym = new Sym(tt.name, "typecheck")
+            n.sym.ty = tt
+            return n.ty
+        }
+        if k == "as" {
+            /* 受检转换：x as T（失败时 panic） */
+            this.semaExpr(n.a)
+            var ct = this.resolveType(n.tref)
+            n.ty = ct
             return n.ty
         }
         if k == "member" {
@@ -1653,13 +1748,22 @@ class Sema {
             var f = kc.findField(n.name)
             if f != nil {
                 n.sym = f
-                n.ty = this.subst(f.ty, bt)
+                if f.ty != nil && f.ty.kind == "tparam" {
+                    /* 泛型字段：运行期是 16 字节装箱值的地址 */
+                    n.ty = this.boxedOf(this.subst(f.ty, bt))
+                } else {
+                    n.ty = this.subst(f.ty, bt)
+                }
                 return n.ty
             }
             var m = kc.findMethod(n.name)
             if m != nil {
                 n.sym = m
-                n.ty = this.subst(m.ret, bt)
+                if m.ret != nil && m.ret.kind == "tparam" {
+                    n.ty = this.boxedOf(this.subst(m.ret, bt))
+                } else {
+                    n.ty = this.subst(m.ret, bt)
+                }
                 return n.ty
             }
             if kc.parent != nil && kc.parent.kind == "interface" {
@@ -1686,8 +1790,115 @@ class Sema {
         return this.t_err
     }
 
+    /* 实参整理：
+     *   1) 命名实参 name: value 按形参名重排为位置实参；
+     *   2) 实参少于形参时，用形参的默认值表达式补齐。 */
+    arrangeArgs(n: Node, declParams: Array<Node>): void {
+        if declParams.length == 0 {
+            return
+        }
+        var hasNamed = false
+        for a in n.params {
+            if a.kind == "namedarg" {
+                hasNamed = true
+            }
+        }
+        if hasNamed {
+            var slots: Array<Node> = []
+            var k = 0
+            while k < declParams.length {
+                slots.add(nil)
+                k += 1
+            }
+            var nextPos = 0
+            for a in n.params {
+                if a.kind == "namedarg" {
+                    var idx = -1
+                    var j = 0
+                    while j < declParams.length {
+                        if declParams[j].name == a.name {
+                            idx = j
+                        }
+                        j += 1
+                    }
+                    if idx < 0 {
+                        this.err(a, "S0031", "没有名为 '" + a.name + "' 的形参")
+                    } else {
+                        slots[idx] = a.a
+                    }
+                } else {
+                    while nextPos < slots.length && slots[nextPos] != nil {
+                        nextPos += 1
+                    }
+                    if nextPos < slots.length {
+                        slots[nextPos] = a
+                    }
+                    nextPos += 1
+                }
+            }
+            var out: Array<Node> = []
+            var m = 0
+            while m < slots.length {
+                if slots[m] != nil {
+                    out.add(slots[m])
+                } else if declParams[m].a != nil {
+                    out.add(declParams[m].a)
+                } else {
+                    this.err(n, "S0032", "缺少实参 '" + declParams[m].name + "'")
+                    out.add(slots[0])
+                }
+                m += 1
+            }
+            n.params = out
+            return
+        }
+        if n.params.length >= declParams.length {
+            return
+        }
+        var padded: Array<Node> = []
+        for a2 in n.params {
+            padded.add(a2)
+        }
+        var q = n.params.length
+        while q < declParams.length {
+            if declParams[q].a != nil {
+                padded.add(declParams[q].a)
+            } else {
+                this.err(n, "S0032", "缺少实参 '" + declParams[q].name + "'")
+            }
+            q += 1
+        }
+        n.params = padded
+    }
+
     semaCall(n: Node): T {
         var callee = n.a
+        /* super(...)：调用父类构造（隐含 this 实参） */
+        if callee.kind == "super" {
+            if this.cur_class == nil || this.cur_class.parent == nil {
+                this.err(callee, "S0034", "super(...) 只能用于有父类的类构造/方法内")
+                n.ty = this.t_void
+                return this.t_void
+            }
+            var parent = this.cur_class.parent
+            this.resolveClass(parent)
+            var pinit = parent.findMethod("init")
+            if pinit == nil {
+                n.ty = this.t_void
+                return this.t_void
+            }
+            if pinit.decl != nil {
+                this.arrangeArgs(n, pinit.decl.params)
+            }
+            for a0 in n.params {
+                this.semaExpr(a0)
+            }
+            callee.sym = pinit
+            n.sym = pinit
+            n.flag = true
+            n.ty = this.t_void
+            return this.t_void
+        }
         /* 普通函数 / 方法 */
         if callee.kind == "ident" {
             if callee.name == "print" {
@@ -1729,6 +1940,9 @@ class Sema {
             callee.sym = s
             callee.ty = nil
             if s.kind == "func" || s.kind == "extern" {
+                if s.decl != nil {
+                    this.arrangeArgs(n, s.decl.params)
+                }
                 for a in n.params {
                     this.semaExpr(a)
                 }
@@ -1758,15 +1972,15 @@ class Sema {
                 kc = bt.cls
                 this.resolveClass(kc)
             }
-            for a in n.params {
-                this.semaExpr(a)
-            }
             if bt.kind == "module" {
                 var mb = this.moduleBuiltin(bt.name, callee.name)
                 if mb == nil {
                     this.err(callee, "S0017", "模块 '" + bt.name + "' 没有函数 '" + callee.name + "'")
                     n.ty = this.t_err
                     return n.ty
+                }
+                for a in n.params {
+                    this.semaExpr(a)
                 }
                 callee.sym = mb
                 n.sym = mb
@@ -1780,9 +1994,22 @@ class Sema {
                     n.ty = this.t_err
                     return n.ty
                 }
+                /* 形参名重排与默认值补齐（在实参语义分析之前完成） */
+                if m.decl != nil {
+                    this.arrangeArgs(n, m.decl.params)
+                }
+                for a3 in n.params {
+                    this.semaExpr(a3)
+                }
                 callee.sym = m
                 n.sym = m
-                n.ty = this.subst(m.ret, bt)
+                /* 返回类型是类型参数时，结果在运行期是装箱值指针，
+                 * 语义类型记为装箱元素，使用处再做拆箱 */
+                if m.ret != nil && m.ret.kind == "tparam" {
+                    n.ty = this.boxedOf(this.subst(m.ret, bt))
+                } else {
+                    n.ty = this.subst(m.ret, bt)
+                }
                 n.flag = is_super
                 /* 实参按形参（含泛型擦除后的装箱类型）转换 */
                 n.ptys = []
@@ -1805,6 +2032,9 @@ class Sema {
             }
             callee.sym = b2
             n.sym = b2
+            for a4 in n.params {
+                this.semaExpr(a4)
+            }
             n.ty = b2.ret
             return n.ty
         }
@@ -1910,6 +2140,10 @@ class Sema {
         if k == "foreach" {
             this.pushScope()
             var it = this.semaExpr(n.a)
+            /* 装箱元素（泛型擦除）先拆箱再判断可迭代性 */
+            if it != nil && it.kind == "gen" && it.elem != nil {
+                it = it.elem
+            }
             var vt = this.t_any
             if it.kind == "array" {
                 vt = it.elem
@@ -1957,6 +2191,69 @@ class Sema {
             this.loop_depth += 1
             this.semaBlock(n.b)
             this.loop_depth -= 1
+            this.popScope()
+            return
+        }
+        if k == "switch" {
+            var vt = this.semaExpr(n.a)
+            n.ty = vt
+            this.loop_depth += 1
+            for c in n.kids {
+                if c.kind == "case" {
+                    for v in c.kids {
+                        var ct = this.semaExpr(v)
+                        if vt != nil && ct != nil && ct.kind != vt.kind {
+                            this.err(v, "S0033", "case 值类型 '" + ct.describe() +
+                                     "' 与 switch 值类型 '" + vt.describe() + "' 不一致")
+                        }
+                    }
+                }
+                this.pushScope()
+                for s in c.params {
+                    this.semaStmt(s)
+                }
+                this.popScope()
+            }
+            this.loop_depth -= 1
+            return
+        }
+        if k == "defer" {
+            if n.a != nil {
+                if n.a.kind == "block" {
+                    this.pushScope()
+                    for s in n.a.kids {
+                        this.semaStmt(s)
+                    }
+                    this.popScope()
+                } else {
+                    this.semaExpr(n.a)
+                }
+            }
+            return
+        }
+        if k == "throw" {
+            if n.a != nil {
+                this.semaExpr(n.a)
+            }
+            return
+        }
+        if k == "using" {
+            this.pushScope()
+            var ut = this.resolveType(n.tref)
+            var it2 = this.semaExpr(n.a)
+            if n.tref == nil {
+                ut = it2
+            }
+            var us = new Sym(n.name, "var")
+            us.ty = ut
+            us.decl = n
+            this.allocLocal(us)
+            this.define(us)
+            n.sym = us
+            n.ty = ut
+            if n.b != nil {
+                this.semaBlock(n.b)
+            }
             this.popScope()
             return
         }

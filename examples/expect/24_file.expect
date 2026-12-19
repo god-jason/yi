@@ -1,0 +1,17 @@
+exists 1
+size > 0 1
+lines 3
+  line 0: 第一行
+  line 1: 第二行
+  line 2: 第三行
+after append lines 4
+countIn 行 4
+readOr * *
+copy 1
+copy lines 4
+move 1
+copy gone 1
+rewritten lines 2
+head 1 1
+final 重置
+removed 1

@@ -1,0 +1,27 @@
+repeat: ababab
+padLeft: 0007
+padRight: 7---
+padCenter: **中**
+trimLeft: [x]
+trimRight: [x]
+capitalize: Hello
+upper/lower: YI/yi
+count: 2
+countWords: 3
+reverse: cba
+slice: cde
+charAt: y
+hex: beef
+hexToInt: 48879
+isDigit: 1 0
+isAlpha: 1 0
+isUpper: 1 isLower: 1
+equalsIgnoreCase: 1
+stripZeros: 42
+splitTo: 3
+join: a+b+c
+indexOf: 2
+contains: 1
+startsWith/endsWith: 1/1
+replace: abc
+toInt: 1024 toFloat: 2.5

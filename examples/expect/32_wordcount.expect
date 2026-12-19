@@ -1,0 +1,15 @@
+不同单词 10
+排序输出（次数降序）
+  brown   1
+  fox     2
+  barks   1
+  the     4
+  lazy    1
+  quick   1
+  over    1
+  runs    1
+  jumps   1
+  dog     2
+the 出现 4 次
+dog 出现 2 次
+不存在 zzz 0

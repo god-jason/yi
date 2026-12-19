@@ -21,7 +21,9 @@
 
 class Options {
     var inputs: Array<string>
-    var targetName: string = "x86_64-windows-gnu"
+    var targetName: string = ""
+    var archName: string = ""
+    var platformName: string = ""
     var output: string = ""
     var emit: string = ""
     var lib: bool = false
@@ -31,6 +33,10 @@ class Options {
     var wantHelp: bool = false
     var wantVersion: bool = false
     var wantTargets: bool = false
+    var wantInfo: bool = false
+    var noCache: bool = false
+    var noOpt: bool = false
+    var cacheDir: string = "build/cache"
 
     init() {
         this.inputs = []
@@ -43,8 +49,14 @@ function usage(): void {
     print("")
     print("选项:")
     print("  -o <文件>          指定输出文件")
-    print("  --target <目标>    目标三元组或 arch-os 简写（默认 x86_64-windows-gnu）")
+    print("  --arch <架构>      目标架构：x64 / x86 / arm64 / arm / riscv（默认 x64）")
+    print("  --platform <平台>  目标平台：windows / linux / darwin（默认本机平台）")
+    print("  --target <目标>    目标三元组或 arch-os 简写（等价于 --arch + --platform）")
     print("  --list-targets     打印目标矩阵")
+    print("  --info             打印当前工程信息（yi.mod）")
+    print("  --cache-dir <目录> 库缓存目录（默认 build/cache）")
+    print("  --no-cache         关闭库缓存（每次都重新编译 runtime 与 modules）")
+    print("  --no-opt           关闭优化器（常量折叠/代数化简/常量分支）")
     print("  --emit=tokens      输出词法单元")
     print("  --emit=ast         输出语法树")
     print("  --emit=asm         只生成汇编文本")
@@ -96,6 +108,39 @@ function parseArgs(o: Options, bag: DiagBag): void {
             }
         } else if a.startsWith("--target=") {
             o.targetName = a.substring(9, a.length - 9)
+        } else if a == "--arch" {
+            i += 1
+            if i < argc {
+                o.archName = os.argv(i)
+            } else {
+                bag.error("yi", 0, 0, "C0001", "选项 --arch 需要架构名")
+            }
+        } else if a.startsWith("--arch=") {
+            o.archName = a.substring(7, a.length - 7)
+        } else if a == "--platform" {
+            i += 1
+            if i < argc {
+                o.platformName = os.argv(i)
+            } else {
+                bag.error("yi", 0, 0, "C0001", "选项 --platform 需要平台名")
+            }
+        } else if a.startsWith("--platform=") {
+            o.platformName = a.substring(11, a.length - 11)
+        } else if a == "--info" {
+            o.wantInfo = true
+        } else if a == "--no-cache" {
+            o.noCache = true
+        } else if a == "--no-opt" {
+            o.noOpt = true
+        } else if a == "--cache-dir" {
+            i += 1
+            if i < argc {
+                o.cacheDir = os.argv(i)
+            } else {
+                bag.error("yi", 0, 0, "C0001", "选项 --cache-dir 需要目录名")
+            }
+        } else if a.startsWith("--cache-dir=") {
+            o.cacheDir = a.substring(12, a.length - 12)
         } else if a.startsWith("--emit=") {
             o.emit = a.substring(7, a.length - 7)
         } else if a.startsWith("-") {
@@ -193,6 +238,44 @@ function quoteArg(s: string): string {
         return "\"" + p + "\""
     }
     return p
+}
+
+/* 文件所属包：
+ *   runtime/...        → "runtime"（运行时自身，位于仓库根目录，符号不加包名前缀）
+ *   modules/<目录名>/... → <目录名>（标准库，符号带包名前缀）
+ *   其它（工程自身与 compiler/）→ "" */
+function pkgOfPath(path: string): string {
+    var i = 0
+    var segStart = 0
+    while i <= path.length {
+        var c = 0
+        if i < path.length {
+            c = path.charCodeAt(i)
+        }
+        var isSep = i == path.length || c == 47 || c == 92
+        if isSep {
+            var seg = path.substring(segStart, i - segStart)
+            if seg == "modules" && i < path.length {
+                /* 下一个分隔符之间就是包名 */
+                var start = i + 1
+                var k = start
+                while k < path.length {
+                    var c2 = path.charCodeAt(k)
+                    if c2 == 47 || c2 == 92 {
+                        break
+                    }
+                    k += 1
+                }
+                return path.substring(start, k - start)
+            }
+            if seg == "runtime" {
+                return "runtime"
+            }
+            segStart = i + 1
+        }
+        i += 1
+    }
+    return ""
 }
 
 function containsStr(xs: Array<string>, s: string): bool {
@@ -365,6 +448,18 @@ function findRuntime(): string {
     return ""
 }
 
+/* 运行时源码根前缀：编译器可能在仓库根目录、compiler/ 或 examples/ 下运行。
+ * 运行时位于仓库根目录的 runtime/（不放在 modules/ 之下）。 */
+function findRtRoot(): string {
+    var cands: Array<string> = ["", "../", "../../"]
+    for c in cands {
+        if File.exists(c + "runtime/core.y") {
+            return c
+        }
+    }
+    return ""
+}
+
 function runCmd(cmd: string, verbose: bool): int {
     if verbose {
         print("[cmd] " + cmd)
@@ -373,6 +468,206 @@ function runCmd(cmd: string, verbose: bool): int {
 }
 
 /* ------------------------------------------------------------ 入口 */
+
+/* 本机平台（未显式指定 --platform / --target 时的默认值） */
+function hostOs(): string {
+    if os.getenv("OS") == "Windows_NT" {
+        return "windows"
+    }
+    return "linux"
+}
+
+/* 目标解析优先级：--target > --arch/--platform > yi.mod > 本机默认 */
+function resolveTarget(o: Options, mod: ModFile, table: TargetTable, bag: DiagBag): Target {
+    if o.targetName.length > 0 {
+        var exact = table.resolve(o.targetName)
+        if exact == nil {
+            bag.error("yi", 0, 0, "C0003",
+                      "未知目标 '" + o.targetName + "'，可用 --list-targets 查看")
+        }
+        return exact
+    }
+    var arch = "x64"
+    var archSrc = o.archName
+    if archSrc.length == 0 {
+        archSrc = mod.arch
+    }
+    if archSrc.length > 0 {
+        arch = table.normArch(archSrc)
+        if arch.length == 0 {
+            bag.error("yi", 0, 0, "C0003", "未知架构 '" + archSrc +
+                      "'（可选 x64 / x86 / arm64 / arm / riscv）")
+            return nil
+        }
+    }
+    var osName = hostOs()
+    var osSrc = o.platformName
+    if osSrc.length == 0 {
+        osSrc = mod.platform
+    }
+    if osSrc.length > 0 {
+        osName = table.normOs(osSrc)
+        if osName.length == 0 {
+            bag.error("yi", 0, 0, "C0003", "未知平台 '" + osSrc +
+                      "'（可选 windows / linux / darwin）")
+            return nil
+        }
+    }
+    var t = table.findByArchOs(arch, osName)
+    if t == nil {
+        bag.error("yi", 0, 0, "C0003", "目标组合不受支持：arch=" + arch + " platform=" + osName)
+    }
+    return t
+}
+
+/* ------------------------------------------------------- 分单元编译与缓存 */
+
+/* 编译一个单元（用户单元 unit=""，库单元 unit="runtime"/"fs"…），产出 .o */
+function buildOneUnit(sema: Sema, pf: Platform, bag: DiagBag, target: Target,
+                      selfHosted: bool, unit: string, emitMain: bool,
+                      outBase: string, tag: string, verbose: bool): string {
+    var out: Array<string> = []
+    var be = new BackendTable().create(target.arch, target.os, out)
+    var cg = new Cg(sema, emitMain, be, pf, out)
+    cg.selfHosted = selfHosted
+    cg.unitPkg = unit
+    cg.generate()
+    if cg.errors > 0 {
+        print("yi: 代码生成失败（" + tag + " 单元，" + (string)cg.errors + " 处）")
+        return ""
+    }
+    var asmPath = outBase + "." + tag + ".s"
+    cg.writeTo(asmPath)
+    var asm = new X64Asm(asmPath, out, bag)
+    if !asm.assemble() {
+        return ""
+    }
+    var objPath = outBase + "." + tag + ".o"
+    File.writeBytes(objPath, asm.objBytes())
+    if verbose {
+        print("[单元] " + tag + "：" + (string)out.length + " 行汇编 → " + objPath)
+    }
+    return objPath
+}
+
+/* 按包分单元编译并链接：runtime 与每个 modules/<包> 各自一个目标文件，
+ * 命中的 .yar 缓存直接复用（跳过代码生成与汇编）。 */
+function buildUnits(sema: Sema, bag: DiagBag, o: Options, target: Target, selfHosted: bool,
+                    files: Array<string>, wantMain: bool, outBase: string): void {
+    var pf = new PlatformTable().create(target.arch, target.os)
+
+    /* 分组："" 用户单元；"runtime" 运行时；其它为 modules 下的包名 */
+    var units: Array<string> = []
+    var groups: Map<string, Array<string>> = new Map<string, Array<string>>()
+    for f in files {
+        var pkg = pkgOfPath(f)
+        if !groups.has(pkg) {
+            groups[pkg] = []
+            units.add(pkg)
+        }
+        groups[pkg].add(f)
+    }
+
+    var cache = new YarCache(o.cacheDir)
+    if !o.noCache {
+        cache.prepare()
+    }
+    var buildId = File.size(os.argv(0)) & 4294967295
+
+    /* 中间产物统一放 build/tmp，避免污染源码目录 */
+    if !File.exists("build") {
+        os.mkdir("build")
+    }
+    if !File.exists("build/tmp") {
+        os.mkdir("build/tmp")
+    }
+    var tagBase = "build/tmp/" + fileOf(replaceExt(outBase, ""))
+
+    var objs: Array<string> = []
+    var locks: Array<string> = []
+
+    /* 用户单元（永不缓存） */
+    var userObj = buildOneUnit(sema, pf, bag, target, selfHosted, "", wantMain, tagBase, "user",
+                               o.verbose)
+    if userObj.length == 0 {
+        os.exit(1)
+    }
+    objs.add(userObj)
+    locks.add(userObj)
+    locks.add(tagBase + ".user.s")
+
+    /* 库单元顺序固定：runtime 先行，其余按首次出现顺序 */
+    var order: Array<string> = []
+    if groups.has("runtime") {
+        order.add("runtime")
+    }
+    for u in units {
+        if u != "" && u != "runtime" {
+            order.add(u)
+        }
+    }
+    for unit in order {
+        var srcs = groups[unit]
+        var hashes = yar_hashes(srcs)
+        var objPath = tagBase + "." + unit + ".o"
+        var hit = false
+        if !o.noCache {
+            var cached = cache.load(unit, target.triple, buildId, hashes)
+            if cached != nil {
+                File.writeBytes(objPath, cached)
+                hit = true
+                if o.verbose {
+                    print("[缓存] " + unit + " 命中（" + (string)cached.length() + " 字节，跳过编译）")
+                }
+            }
+        }
+        if !hit {
+            objPath = buildOneUnit(sema, pf, bag, target, selfHosted, unit, false, tagBase, unit,
+                                   o.verbose)
+            if objPath.length == 0 {
+                os.exit(1)
+            }
+            if !o.noCache {
+                cache.save(unit, target.triple, buildId, hashes, File.readBytes(objPath))
+                if o.verbose {
+                    print("[缓存] " + unit + " 已写入 " + cache.pathOf(unit, target.triple))
+                }
+            }
+        }
+        objs.add(objPath)
+        locks.add(objPath)
+        locks.add(tagBase + "." + unit + ".s")
+    }
+
+    var exePath = o.output
+    if exePath.length == 0 {
+        exePath = replaceExt(files[0], target.exeSuffix())
+    }
+    var okLink = false
+    if target.os == "windows" {
+        var ld = new PeLinker("")
+        ld.objs = objs
+        ld.verbose = o.verbose
+        okLink = ld.link(exePath)
+    } else {
+        var eld = new ElfLinker("")
+        eld.objs = objs
+        eld.verbose = o.verbose
+        okLink = eld.link(exePath)
+    }
+    if !okLink {
+        print("yi: 链接失败")
+        os.exit(1)
+    }
+    if !o.keep {
+        for p in locks {
+            if File.exists(p) {
+                File.remove(p)
+            }
+        }
+    }
+    print("yi: 生成 " + exePath)
+}
 
 function main(): void {
     var bag = new DiagBag()
@@ -396,14 +691,36 @@ function main(): void {
         finish(bag)
         return
     }
+
+    /* 工程说明：yi.mod（YAML 子集）提供默认目标、入口与源文件列表 */
+    var mod = ModFile.find()
+    if o.wantInfo {
+        mod.describe()
+        return
+    }
+    if o.inputs.length == 0 && mod.present && mod.entry.length > 0 {
+        o.inputs.add(mod_join(mod.dir, mod.entry))
+        for s in mod.sources {
+            var sp = mod_join(mod.dir, s)
+            if !containsStr(o.inputs, sp) {
+                o.inputs.add(sp)
+            }
+        }
+        if o.output.length == 0 {
+            o.output = mod_join(mod.dir, mod.output)
+        }
+        if o.verbose {
+            print("yi: 使用工程说明 " + mod.path + "（入口 " + mod.entry + "，" +
+                  (string)o.inputs.length + " 个源文件）")
+        }
+    }
     if o.inputs.length == 0 {
         usage()
         os.exit(2)
     }
 
-    var target = table.resolve(o.targetName)
+    var target = resolveTarget(o, mod, table, bag)
     if target == nil {
-        bag.error("yi", 0, 0, "C0003", "未知目标 '" + o.targetName + "'，可用 --list-targets 查看")
         finish(bag)
         return
     }
@@ -418,23 +735,31 @@ function main(): void {
         finish(bag)
         return
     }
-    /* 自研运行时：x86-64 目标把 modules/runtime 的 YI 实现并入编译单元，
+    /* 自研运行时：x86-64 目标把 runtime/ 的 YI 实现并入编译单元，
      * 因此链接阶段不再需要 bootstrap/libyirt.a。
-     * 平台相关部分按目标系统选择：rt_plat_<os>.y 与 rt_sys_<os>.y。 */
+     * 平台相关部分按目标系统选择：plat_<os>.y 与 sys_<os>.y。 */
     var selfHosted = target.arch == "x64" && (target.os == "windows" || target.os == "linux")
     if selfHosted {
         var hasRt = false
         for f0 in files {
-            if f0.indexOf("modules/runtime/") >= 0 || f0.indexOf("modules\\runtime\\") >= 0 {
+            if pkgOfPath(f0) == "runtime" {
                 hasRt = true
             }
         }
         if !hasRt {
-            var rtFiles: Array<string> = ["modules/runtime/rt_core.y",
-                                          "modules/runtime/rt_coll.y",
-                                          "modules/runtime/rt_sys.y",
-                                          "modules/runtime/rt_plat_" + target.os + ".y",
-                                          "modules/runtime/rt_sys_" + target.os + ".y"]
+            var rtRoot = findRtRoot()
+            var rtFiles: Array<string> = [rtRoot + "runtime/core.y",
+                                          rtRoot + "runtime/array.y",
+                                          rtRoot + "runtime/list.y",
+                                          rtRoot + "runtime/map.y",
+                                          rtRoot + "runtime/set.y",
+                                          rtRoot + "runtime/buffer.y",
+                                          rtRoot + "runtime/bytes.y",
+                                          rtRoot + "runtime/error.y",
+                                          rtRoot + "runtime/event.y",
+                                          rtRoot + "runtime/sys.y",
+                                          rtRoot + "runtime/plat_" + target.os + ".y",
+                                          rtRoot + "runtime/sys_" + target.os + ".y"]
             for rf in rtFiles {
                 if File.exists(rf) && !containsStr(files, rf) {
                     files.add(rf)
@@ -474,7 +799,9 @@ function main(): void {
         total_tokens += lx.toks.length
         var ps = new Parser(f, lx.toks, bag)
         var one = ps.parse()
+        var pkg = pkgOfPath(f)
         for d in one.kids {
+            d.pkg = pkg
             if d.kind == "function" && d.name == "main" {
                 has_main = true
             }
@@ -529,6 +856,15 @@ function main(): void {
         return
     }
 
+    /* 优化：AST 级常量折叠 / 代数化简 / 常量分支消除（--no-opt 关闭） */
+    if !o.noOpt {
+        var opt = new Opt(sema)
+        opt.optimize()
+        if o.verbose {
+            print("[优化] " + opt.stats())
+        }
+    }
+
     /* 代码生成 */
     var testCount = 0
     for d in prog.kids {
@@ -542,6 +878,21 @@ function main(): void {
         return
     }
     var wantMain = !o.lib && o.emit != "asm" && (has_main || testCount > 0)
+    /* 自研工具链：x86-64 由 YI 自己汇编成 COFF 并链接
+     *   Windows → PE32+（pe.y）
+     *   Linux   → ELF64 静态可执行（elf.y） */
+    var nativeX64 = target.arch == "x64" && (target.os == "windows" || target.os == "linux")
+    var outBase = o.output
+    if outBase.length == 0 {
+        outBase = files[0]
+    }
+    /* 正常可执行文件构建：runtime/ 与 modules/<包>/ 分单元编译并走 .yar 缓存；
+     * --emit=* / --lib 保持"单单元"行为（便于查看完整汇编/目标文件）。 */
+    if nativeX64 && o.emit == "" && !o.lib {
+        buildUnits(sema, bag, o, target, selfHosted, files, wantMain, outBase)
+        return
+    }
+
     /* 选择平台与指令后端：同一份 AST 走不同实现 */
     var pf = new PlatformTable().create(target.arch, target.os)
     var out: Array<string> = []
@@ -554,10 +905,6 @@ function main(): void {
         os.exit(1)
     }
 
-    var outBase = o.output
-    if outBase.length == 0 {
-        outBase = files[0]
-    }
     var asmPath = replaceExt(outBase, ".s")
     cg.writeTo(asmPath)
     if o.verbose {
@@ -569,10 +916,6 @@ function main(): void {
         return
     }
 
-    /* 自研工具链：x86-64 由 YI 自己汇编成 COFF 并链接
-     *   Windows → PE32+（pe.y）
-     *   Linux   → ELF64 静态可执行（elf.y） */
-    var nativeX64 = target.arch == "x64" && (target.os == "windows" || target.os == "linux")
     if nativeX64 {
         var asm = new X64Asm(files[0], out, bag)
         if !asm.assemble() {

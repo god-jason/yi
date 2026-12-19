@@ -1,0 +1,9 @@
+count=10
+name=YI
+ratio=0.75
+ready=1
+limit=100
+nothing=0
+f=3.5 截断=3
+bool=1 0
+拼接=1-2.5-文本

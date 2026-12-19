@@ -1,0 +1,8 @@
+http://localhost:8080
+http://localhost:9090
+https://example.com:443
+https://api.example.com:8080
+http://db.local:5432
++YI----------------+
++命名----+
++混合==+

@@ -74,3 +74,59 @@ function path_stem(p: string): string {
 function path_isRooted(p: string): bool {
     return path_isAbs(p)
 }
+
+/* 扩展名（不含点）：path_extName("a/b.c") == "c" */
+function path_extName(p: string): string {
+    var e = path_ext(p)
+    if e.length > 0 && e.charCodeAt(0) == 46 {
+        return e.substring(1, e.length - 1)
+    }
+    return e
+}
+
+/* 替换扩展名：path_withExt("a/b.txt", "md") == "a/b.md" */
+function path_withExt(p: string, ext: string): string {
+    var base = path_base(p)
+    var dir = path_dir(p)
+    var dot = base.indexOf(".")
+    var stem = base
+    if dot >= 0 {
+        stem = base.substring(0, dot)
+    }
+    var name = stem
+    if ext.length > 0 {
+        name = stem + "." + ext
+    }
+    if dir.length == 0 {
+        return name
+    }
+    return path_join(dir, name)
+}
+
+/* 去掉扩展名：path_removeExt("a/b.txt") == "a/b" */
+function path_removeExt(p: string): string {
+    return path_withExt(p, "")
+}
+
+/* 父目录（与 path_dir 同义，语义更直观） */
+function path_parent(p: string): string {
+    return path_dir(p)
+}
+
+/* 拆分：返回 [目录, 文件名] */
+function path_split(p: string): Array<string> {
+    var out: Array<string> = []
+    out.add(path_dir(p))
+    out.add(path_base(p))
+    return out
+}
+
+/* 逐级拼接（自动少一个分隔符） */
+function path_joinAll(parts: Array<string>): string {
+    var out = ""
+    for p in parts {
+        out = path_join(out, p)
+    }
+    return out
+}
+

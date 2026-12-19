@@ -10,7 +10,7 @@
 //
 // 帧布局（相对帧指针，每个槽 8 字节）：
 //   [fp-8 .. fp-8N]  局部变量（sema 分配）
-//   临时区           64 个表达式临时槽
+//   临时区           128 个表达式临时槽
 //   box0 / box1      各 16 字节（yi_value 装箱：tag + payload）
 //   zero             常量 0 槽（用于 ! 与返回值清零）
 //   栈实参区         96 字节（影子空间 + 最多 8 个栈上实参）
@@ -41,6 +41,12 @@ class Cg {
     var emit_main: bool = true
     var selfHosted: bool = false
     var tests: Array<Node>
+    /* 当前函数收集到的 defer 语句（函数出口逆序执行） */
+    var defers: Array<Node>
+    /* 当前函数是否属于 runtime 包：运行时代码允许把裸指针直接当泛型值传 */
+    var cur_rt: bool = false
+    /* 生成单元：见 inUnit（"*" 单单元；"" 用户；其它为包名） */
+    var unitPkg: string = "*"
 
     init(s: Sema, emit_main: bool, be: AsmBackend, pf: Platform, out: Array<string>) {
         this.sema = s
@@ -53,6 +59,7 @@ class Cg {
         this.breaks = []
         this.continues = []
         this.tests = []
+        this.defers = []
         this.emit_main = emit_main
     }
 
@@ -67,7 +74,7 @@ class Cg {
         return this.pf.sym(name)
     }
 
-    /* 运行时符号：自举模式下内置类型由 modules/runtime 的 YI 实现提供，
+    /* 运行时符号：自举模式下内置类型由 runtime/ 的 YI 实现提供，
      * yi_xxx 映射为 _YI_F_rt_xxx（yi_rt_xxx 已带 rt_ 前缀则直接 _YI_F_rt_xxx）；
      * 其它目标仍引用 C 实现的 yi_xxx。 */
     rt(name: string): string {
@@ -112,7 +119,7 @@ class Cg {
     allocTemp(): int {
         var off = this.temp_base - 8 * this.ntemp
         this.ntemp += 1
-        if this.ntemp > 62 {
+        if this.ntemp > 126 {
             this.errors += 1
             return this.temp_base
         }
@@ -172,6 +179,7 @@ class Cg {
          *   - 来源是类型参数：恒等（泛型体内一律按指针处理）
          *   - 来源是装箱元素：取出 payload（载荷） */
         if to.kind == "tparam" {
+            /* 泛型体内约定：类型参数的值一律是装箱指针，不做数值转换 */
             return off
         }
         if to.kind == "gen" {
@@ -186,7 +194,24 @@ class Cg {
             return bp
         }
         if from.kind == "tparam" {
-            return off
+            /* 类型参数的值是 16 字节装箱值的地址。
+             * 目标是字符串时按标签分派（数值也能正确转文本）；
+             * 目标是对象类（字符串除外）时取载荷；
+             * 目标是整数/浮点时保持恒等——运行时代码常把裸指针当泛型值传给 int 形参。 */
+            if to.kind == "string" {
+                var ts = this.allocTemp()
+                this.be.placeArgs([off], [false])
+                this.be.call(this.rt("yi_box_text"))
+                this.be.endArgs()
+                this.be.takeRet(ts, false)
+                return ts
+            }
+            if to.isInt() || to.kind == "bool" || to.kind == "float" || to.kind == "enum" {
+                return off
+            }
+            var pl1 = this.allocTemp()
+            this.be.loadFld(off, 8, pl1)
+            return pl1
         }
         if from.kind == "gen" {
             var pl = this.allocTemp()
@@ -251,14 +276,21 @@ class Cg {
             locals = fnNode.extra
         }
         this.temp_base = -(8 * locals + 8)
-        this.box0 = -(8 * locals + 8 * 64 + 16)
+        this.box0 = -(8 * locals + 8 * 128 + 16)
         this.box1 = this.box0 - 16
         this.zero = this.box1 - 8
-        this.frame = 8 * locals + 8 * 64 + 48 + 8 + 96
+        this.frame = 8 * locals + 8 * 128 + 48 + 8 + 96
         this.frame = (this.frame + 15) / 16 * 16
         this.end_label = ".Lret" + (string)this.fn_id
         this.cur_ret = sym.ret
         this.cur_cls = cls
+        this.cur_rt = false
+        if sym != nil && sym.pkg == "runtime" {
+            this.cur_rt = true
+        }
+        if cls != nil && cls.pkg == "runtime" {
+            this.cur_rt = true
+        }
 
         this.emit("")
         this.emit("  .globl " + symName)
@@ -286,6 +318,21 @@ class Cg {
 
         if fnNode != nil && fnNode.a != nil {
             this.genBlock(fnNode.a)
+        }
+
+        /* defer：按后进先出在函数出口执行（return 之前统一走这里） */
+        if this.defers.length > 0 {
+            var di = this.defers.length - 1
+            while di >= 0 {
+                var d = this.defers[di]
+                if d.kind == "block" {
+                    this.genBlock(d)
+                } else {
+                    this.genExpr(d)
+                }
+                di -= 1
+            }
+            this.defers = []
         }
 
         this.be.lbl(this.end_label)
@@ -330,6 +377,16 @@ class Cg {
             this.genFor(n)
         } else if k == "foreach" {
             this.genForeach(n)
+        } else if k == "switch" {
+            this.genSwitch(n)
+        } else if k == "defer" {
+            if n.a != nil {
+                this.defers.add(n.a)
+            }
+        } else if k == "using" {
+            this.genUsing(n)
+        } else if k == "throw" {
+            this.genThrow(n)
         } else if k == "return" {
             this.genReturn(n)
         } else if k == "break" {
@@ -359,6 +416,121 @@ class Cg {
         var v = this.genExpr(n.a)
         v = this.convert(v, n.a.ty, s.ty)
         this.be.copyW(v, off)
+    }
+
+    /* switch：整数/枚举按字比较，字符串按内容比较；每个分支自成一段，不贯穿 */
+    genSwitch(n: Node): void {
+        var vt = n.ty
+        if vt != nil && vt.kind == "gen" && vt.elem != nil {
+            vt = vt.elem
+        }
+        var isStr = vt != nil && vt.kind == "string"
+        var v = this.genExpr(n.a)
+        var endL = this.newLabel()
+        var labels: Array<string> = []
+        var defL = ""
+        for c in n.kids {
+            var l = this.newLabel()
+            labels.add(l)
+            if c.kind == "default" {
+                defL = l
+            }
+        }
+        var ci = 0
+        for c in n.kids {
+            if c.kind == "case" {
+                for val in c.kids {
+                    var cv = this.genExpr(val)
+                    if isStr {
+                        var r = this.allocTemp()
+                        this.be.placeArgs([v, cv], [false, false])
+                        this.be.call(this.rt("yi_string_eq"))
+                        this.be.endArgs()
+                        this.be.takeRet(r, false)
+                        this.be.brNonZero(r, labels[ci])
+                    } else {
+                        this.be.brCmpW("==", v, cv, labels[ci])
+                    }
+                }
+            }
+            ci += 1
+        }
+        if defL.length > 0 {
+            this.be.jmp(defL)
+        } else {
+            this.be.jmp(endL)
+        }
+        this.breaks.add(endL)
+        ci = 0
+        for c in n.kids {
+            this.be.lbl(labels[ci])
+            for s in c.params {
+                this.genStmt(s)
+            }
+            this.be.jmp(endL)
+            ci += 1
+        }
+        this.breaks.remove(this.breaks.length - 1)
+        this.be.lbl(endL)
+    }
+
+    /* using name = 表达式 { 块 }：块结束后调用 name.dispose()（若存在） */
+    genUsing(n: Node): void {
+        var s = n.sym
+        if s == nil {
+            return
+        }
+        var off = this.localOff(s.slot)
+        if n.a != nil {
+            var v = this.genExpr(n.a)
+            this.be.copyW(v, off)
+        }
+        if n.b != nil {
+            this.genBlock(n.b)
+        }
+        var kc = s.ty
+        if kc != nil && kc.cls != nil {
+            this.resolveDisposeCall(kc.cls, off)
+        }
+    }
+
+    /* 资源释放：优先 dispose()，其次 close() */
+    resolveDisposeCall(kc: KClass, objOff: int): void {
+        var m = kc.findMethod("dispose")
+        if m == nil {
+            m = kc.findMethod("close")
+        }
+        if m == nil {
+            return
+        }
+        this.be.placeArgs([objOff], [false])
+        this.be.call(this.sym(this.methodSymbol(m.owner, m.name)))
+        this.be.endArgs()
+    }
+
+    /* throw：运行时 panic（错误对象取 message()，其它值转字符串） */
+    genThrow(n: Node): void {
+        var v = this.zero
+        if n.a != nil {
+            v = this.genExpr(n.a)
+            var t = n.a.ty
+            if t != nil && t.cls != nil {
+                var mm = t.cls.findMethod("message")
+                if mm != nil {
+                    var r = this.allocTemp()
+                    this.be.placeArgs([v], [false])
+                    this.be.call(this.sym(this.methodSymbol(mm.owner, mm.name)))
+                    this.be.endArgs()
+                    this.be.takeRet(r, false)
+                    v = r
+                }
+            } else if t != nil && t.kind != "string" {
+                v = this.convert(v, t, this.sema.t_string)
+            }
+        }
+        this.be.placeArgs([v], [false])
+        this.be.call(this.rt("yi_panic"))
+        this.be.endArgs()
     }
 
     genIf(n: Node): void {
@@ -652,7 +824,7 @@ class Cg {
                 if target.sym.kind == "global" {
                     /* 全局变量：写入 _YI_G_<名字> 指向的 8 字节槽 */
                     var ga = this.allocTemp()
-                    this.be.addrSym(ga, this.sym("_YI_G_" + target.sym.name))
+                    this.be.addrSym(ga, this.sym(this.globSym(target.sym)))
                     this.be.storeFld(ga, 0, v)
                     return
                 }
@@ -662,6 +834,28 @@ class Cg {
         }
         if target.kind == "member" && target.sym != nil && target.sym.kind == "field" {
             var base = this.genExpr(target.a)
+            /* 泛型擦除字段：把 16 字节装箱值整块复制进字段区 */
+            if target.sym.ty != nil && (target.sym.ty.kind == "tparam" ||
+                                        target.sym.ty.kind == "gen") {
+                var offc = this.allocTemp()
+                this.be.immW(offc, target.sym.off)
+                var addr = this.allocTemp()
+                this.be.arithW("+", base, offc, addr)
+                var src = v
+                if n.b.ty != nil && !n.b.ty.isBoxed() && n.b.ty.kind != "any" {
+                    /* 具体值：先装箱再整块复制 */
+                    var btag2 = this.allocTemp()
+                    var bpay2 = this.allocTemp()
+                    this.boxInto(v, n.b.ty, bpay2)
+                    var baddr2 = this.allocTemp()
+                    this.be.addrOf(baddr2, bpay2)
+                    src = baddr2
+                }
+                this.be.placeArgs([addr, src], [false, false])
+                this.be.call(this.rt("yi_box_copy"))
+                this.be.endArgs()
+                return
+            }
             this.be.storeFld(base, target.sym.off, v)
             return
         }
@@ -692,6 +886,10 @@ class Cg {
             this.boxInto(v, tt, this.box1)
             this.be.addrOf(boxV, this.box1)
             if useClass {
+                if this.isArrayCls(ct) {
+                    this.inlineArrSet(coll, idx, boxV)
+                    return
+                }
                 this.callMethodDirect(coll, ct.cls.name, "set", [idx, boxV])
                 return
             }
@@ -753,7 +951,7 @@ class Cg {
             if n.sym.kind == "global" {
                 /* 全局变量：从 _YI_G_<名字> 读取 */
                 var gs = this.allocTemp()
-                this.be.addrSym(gs, this.sym("_YI_G_" + n.sym.name))
+                this.be.addrSym(gs, this.sym(this.globSym(n.sym)))
                 var gv = this.allocTemp()
                 this.be.loadFld(gs, 0, gv)
                 return gv
@@ -790,6 +988,85 @@ class Cg {
         if k == "cast" {
             var v = this.genExpr(n.a)
             return this.convert(v, n.a.ty, n.ty)
+        }
+        if k == "is" {
+            /* x is T：沿类型描述符的 parent 链比较 */
+            var o = this.unboxed(this.genExpr(n.a), n.a.ty)
+            var tgt: T = nil
+            if n.sym != nil {
+                tgt = n.sym.ty
+            }
+            var r = this.allocTemp()
+            if tgt == nil || tgt.cls == nil {
+                this.be.immW(r, 0)
+                return r
+            }
+            var desc = this.allocTemp()
+            if tgt.cls.kind == "interface" {
+                /* 接口判定：接口表里存在该接口即成立 */
+                this.be.immW(desc, tgt.cls.iface_id)
+                this.be.placeArgs([o, desc], [false, false])
+                this.be.call(this.rt("yi_itab"))
+                this.be.endArgs()
+                this.be.takeRet(r, false)
+                var zslot = this.allocTemp()
+                this.be.immW(zslot, 0)
+                var r2 = this.allocTemp()
+                this.be.setCmpW("!=", r, zslot, r2)
+                return r2
+            }
+            this.be.addrSym(desc, this.sym(this.typeSym(tgt.cls)))
+            this.be.placeArgs([o, desc], [false, false])
+            this.be.call(this.rt("yi_is_instance"))
+            this.be.endArgs()
+            this.be.takeRet(r, false)
+            return r
+        }
+        if k == "as" {
+            /* x as T：受检转换，失败即 panic */
+            var o2 = this.unboxed(this.genExpr(n.a), n.a.ty)
+            var tgt2 = n.ty
+            if tgt2 == nil || tgt2.cls == nil {
+                return o2
+            }
+            var d2 = this.allocTemp()
+            if tgt2.cls.kind == "interface" {
+                /* 接口转换：查接口表 */
+                this.be.immW(d2, tgt2.cls.iface_id)
+                var tab = this.allocTemp()
+                this.be.placeArgs([o2, d2], [false, false])
+                this.be.call(this.rt("yi_itab"))
+                this.be.endArgs()
+                this.be.takeRet(tab, false)
+                var okL2 = this.newLabel()
+                this.be.brNonZero(tab, okL2)
+                var msg2 = new Node("string", n.line, n.col)
+                msg2.text = "类型转换失败（as 接口）"
+                msg2.ty = this.sema.t_string
+                var m2 = this.genExpr(msg2)
+                this.be.placeArgs([m2], [false])
+                this.be.call(this.rt("yi_panic"))
+                this.be.endArgs()
+                this.be.lbl(okL2)
+                return o2
+            }
+            this.be.addrSym(d2, this.sym(this.typeSym(tgt2.cls)))
+            var ok = this.allocTemp()
+            this.be.placeArgs([o2, d2], [false, false])
+            this.be.call(this.rt("yi_is_instance"))
+            this.be.endArgs()
+            this.be.takeRet(ok, false)
+            var okL = this.newLabel()
+            this.be.brNonZero(ok, okL)
+            var msg = new Node("string", n.line, n.col)
+            msg.text = "类型转换失败（as）"
+            msg.ty = this.sema.t_string
+            var m = this.genExpr(msg)
+            this.be.placeArgs([m], [false])
+            this.be.call(this.rt("yi_panic"))
+            this.be.endArgs()
+            this.be.lbl(okL)
+            return o2
         }
         if k == "unary" {
             return this.genUnary(n)
@@ -829,11 +1106,25 @@ class Cg {
             base = this.convert(base, n.a.ty, n.a.ty.elem)
         }
         if s.kind == "field" {
+            /* 泛型擦除字段：字段里存的是 16 字节装箱值，读出其地址 */
+            if s.ty != nil && (s.ty.kind == "tparam" || s.ty.kind == "gen") {
+                var offc = this.allocTemp()
+                this.be.immW(offc, s.off)
+                var addr = this.allocTemp()
+                this.be.arithW("+", base, offc, addr)
+                return addr
+            }
             var off = this.allocTemp()
             this.be.loadFld(base, s.off, off)
             return off
         }
         if s.kind == "method" && s.owner != nil {
+            /* Array.length：直接读对象头里的 len（offset 32） */
+            if this.isArrayK(s.owner) && s.name == "length" {
+                var dl = this.allocTemp()
+                this.be.loadFld(base, 32, dl)
+                return dl
+            }
             /* 无参方法按属性读取：a.length / m.size */
             this.be.placeArgs([base], [false])
             this.be.call(this.sym(this.methodSymbol(s.owner, s.name)))
@@ -843,6 +1134,12 @@ class Cg {
             return dst
         }
         if s.kind == "builtin" {
+            /* 字符串长度：直接读对象头里的 len（offset 32） */
+            if s.cname == "yi_string_len" {
+                var dsl = this.allocTemp()
+                this.be.loadFld(base, 32, dsl)
+                return dsl
+            }
             var dst2 = this.allocTemp()
             this.be.placeArgs([base], [false])
             this.be.call(this.rt(s.cname))
@@ -887,6 +1184,9 @@ class Cg {
             return dst
         }
         if useClass {
+            if this.isArrayCls(ct) {
+                return this.inlineArrGet(coll, idx)
+            }
             return this.callMethodDirect(coll, ct.cls.name, "get", [idx])
         }
         this.be.placeArgs([coll, idx], [false, false])
@@ -937,14 +1237,14 @@ class Cg {
         return g
     }
 
-    /* 运行时容器由 modules/runtime/rt_coll.y 的泛型类实现：
+    /* 运行时容器由 runtime/ 的泛型类（Array/Map/Set 等）实现：
      * 代码生成不再调用 rt_array_* / rt_map_* / rt_set_* 之类的原语，
      * 而是构造类实例并直接调用其方法。 */
     containerObj(clsName: string): int {
         var kc = this.sema.class_map[clsName]
         var obj = this.allocTemp()
         var desc = this.allocTemp()
-        this.be.addrSym(desc, this.sym("_YI_T_" + clsName))
+        this.be.addrSym(desc, this.sym(this.typeSymOf(clsName)))
         this.be.placeArgs([desc], [false])
         this.be.call(this.rt("yi_new_object"))
         this.be.endArgs()
@@ -976,6 +1276,82 @@ class Cg {
         return d
     }
 
+    /* ------------------------------------------------------------ 内置容器内联
+     * 运行时 Array 的布局固定（kind 24 / len 32 / cap 40 / data 48，
+     * 元素为 16 字节装箱值），且 Array 没有子类：静态类型为 Array 时
+     * 下标读写与尾部追加都可以直接展开，省掉一次函数调用。 */
+
+    isArrayK(kc: KClass): bool {
+        if !this.selfHosted || kc == nil {
+            return false
+        }
+        return kc.name == "Array" && kc.kind != "interface"
+    }
+
+    isArrayCls(t: T): bool {
+        if !this.selfHosted || t == nil || t.cls == nil {
+            return false
+        }
+        if t.kind == "string" || t.kind == "map" || t.kind == "iface" {
+            return false
+        }
+        return this.isArrayK(t.cls)
+    }
+
+    /* 取元素箱地址：越界返回 rt_nil_box()（与 Array.get 语义一致） */
+    inlineArrGet(coll: int, idx: int): int {
+        var bad = this.newLabel()
+        var fin = this.newLabel()
+        var out = this.allocTemp()
+        var lenv = this.allocTemp()
+        this.be.loadFld(coll, 32, lenv)
+        var z = this.allocTemp()
+        this.be.immW(z, 0)
+        this.be.brCmpW("<", idx, z, bad)
+        this.be.brCmpW(">=", idx, lenv, bad)
+        var dv = this.allocTemp()
+        this.be.loadFld(coll, 48, dv)
+        var sixteenth = this.allocTemp()
+        this.be.immW(sixteenth, 16)
+        var off = this.allocTemp()
+        this.be.arithW("*", idx, sixteenth, off)
+        var addr = this.allocTemp()
+        this.be.arithW("+", dv, off, addr)
+        this.be.copyW(addr, out)
+        this.be.jmp(fin)
+        this.be.lbl(bad)
+        this.be.call(this.rt("yi_nil_box"))
+        this.be.takeRet(out, false)
+        this.be.lbl(fin)
+        return out
+    }
+
+    /* 写元素：越界直接忽略（与 Array.set 语义一致）；boxPtr 指向 16 字节箱 */
+    inlineArrSet(coll: int, idx: int, boxPtr: int): void {
+        var skip = this.newLabel()
+        var lenv = this.allocTemp()
+        this.be.loadFld(coll, 32, lenv)
+        var z = this.allocTemp()
+        this.be.immW(z, 0)
+        this.be.brCmpW("<", idx, z, skip)
+        this.be.brCmpW(">=", idx, lenv, skip)
+        var dv = this.allocTemp()
+        this.be.loadFld(coll, 48, dv)
+        var sixteenth = this.allocTemp()
+        this.be.immW(sixteenth, 16)
+        var off = this.allocTemp()
+        this.be.arithW("*", idx, sixteenth, off)
+        var addr = this.allocTemp()
+        this.be.arithW("+", dv, off, addr)
+        var t0 = this.allocTemp()
+        var t1 = this.allocTemp()
+        this.be.loadFld(boxPtr, 0, t0)
+        this.be.loadFld(boxPtr, 8, t1)
+        this.be.storeFld(addr, 0, t0)
+        this.be.storeFld(addr, 8, t1)
+        this.be.lbl(skip)
+    }
+
     genNew(n: Node): int {
         var cls_name = n.tref.name
         var obj = this.allocTemp()
@@ -987,7 +1363,7 @@ class Cg {
         }
         var kc = this.sema.class_map[cls_name]
         var desc = this.allocTemp()
-        this.be.addrSym(desc, this.sym("_YI_T_" + cls_name))
+        this.be.addrSym(desc, this.sym(this.typeSym(kc)))
         this.be.placeArgs([desc], [false])
         this.be.call(this.rt("yi_new_object"))
         this.be.endArgs()
@@ -1002,11 +1378,24 @@ class Cg {
             var ai = 0
             for a in n.params {
                 var v = this.genExpr(a)
+                var isF = a.ty != nil && a.ty.kind == "float"
                 if ai < initSym.ptypes.length {
-                    v = this.convert(v, a.ty, this.substAt(initSym.ptypes[ai], n.ty))
+                    var want = initSym.ptypes[ai]
+                    if want != nil && want.kind == "tparam" && a.ty != nil &&
+                       !a.ty.isBoxed() && a.ty.kind != "any" {
+                        var ntag = this.allocTemp()
+                        var npay = this.allocTemp()
+                        this.boxInto(v, a.ty, npay)
+                        var naddr = this.allocTemp()
+                        this.be.addrOf(naddr, npay)
+                        v = naddr
+                        isF = false
+                    } else {
+                        v = this.convert(v, a.ty, this.substAt(want, n.ty))
+                    }
                 }
                 offs.add(v)
-                floats.add(a.ty != nil && a.ty.kind == "float")
+                floats.add(isF)
                 ai += 1
             }
             this.be.placeArgs(offs, floats)
@@ -1027,8 +1416,26 @@ class Cg {
             }
             var mark = this.ntemp
             var v = this.genExpr(f.defNode)
-            v = this.convert(v, f.defNode.ty, f.ty)
-            this.be.storeFld(obj, f.off, v)
+            if f.ty != nil && (f.ty.kind == "tparam" || f.ty.kind == "gen") &&
+               f.defNode.ty != nil && !f.defNode.ty.isBoxed() &&
+               f.defNode.ty.kind != "any" {
+                /* 泛型字段的默认值：装箱后整块复制 */
+                var dt = this.allocTemp()
+                var dp = this.allocTemp()
+                var bxt = this.allocTemp()
+                this.boxInto(v, f.defNode.ty, dp)
+                this.be.addrOf(bxt, dp)
+                var fa = this.allocTemp()
+                var fo = this.allocTemp()
+                this.be.immW(fo, f.off)
+                this.be.arithW("+", obj, fo, fa)
+                this.be.placeArgs([fa, bxt], [false, false])
+                this.be.call(this.rt("yi_box_copy"))
+                this.be.endArgs()
+            } else {
+                v = this.convert(v, f.defNode.ty, f.ty)
+                this.be.storeFld(obj, f.off, v)
+            }
             this.ntemp = mark
         }
     }
@@ -1186,6 +1593,18 @@ class Cg {
             this.be.setCmpW(op, a, b, dst2)
             return dst2
         }
+        /* 字符串的大小比较按内容（rt_string_cmp） */
+        if lIsS && rIsS {
+            var cr = this.allocTemp()
+            this.be.placeArgs([a, b], [false, false])
+            this.be.call(this.rt("yi_string_cmp"))
+            this.be.endArgs()
+            this.be.takeRet(cr, false)
+            var zc = this.allocTemp()
+            this.be.immW(zc, 0)
+            this.be.setCmpW(op, cr, zc, dst2)
+            return dst2
+        }
         var isF2 = (lt != nil && lt.kind == "float") || (rt != nil && rt.kind == "float")
         if isF2 {
             var fa2 = this.convert(a, lt, this.sema.t_float)
@@ -1319,11 +1738,70 @@ class Cg {
         return m
     }
 
+    /* ------------------------------------------------------------ 符号命名
+     * 规则（pkg 为 modules/<目录名>，runtime 与工程自身代码为空）：
+     *   函数  _YI_F_<pkg>_<name>        方法  _YI_M_<pkg>_<cls>_<name>
+     *   类型  _YI_T_<pkg>_<cls>         虚表  _YI_VT_<pkg>_<cls>
+     *   接口  _YI_IF_<pkg>_<cls>        接口表 _YI_ITAB_<pkg>_<cls>_<pkg>_<iface>
+     *   全局  _YI_G_<pkg>_<name>
+     * pkg 为空时保持无前缀形式，runtime 与编译器自身符号不变。 */
+
+    pkgPrefix(pkg: string): string {
+        /* runtime 包（运行时自身实现）不加前缀：符号保持 _YI_F_rt_xxx 形式 */
+        if pkg.length == 0 || pkg == "runtime" {
+            return ""
+        }
+        return pkg + "_"
+    }
+
+    funcSym(pkg: string, name: string): string {
+        return "_YI_F_" + this.pkgPrefix(pkg) + name
+    }
+
+    typeSym(kc: KClass): string {
+        return "_YI_T_" + this.pkgPrefix(kc.pkg) + kc.name
+    }
+
+    /* 按类名取类型描述符符号（类型名不含包时按工程全局类查找） */
+    typeSymOf(name: string): string {
+        var kc = this.sema.class_map[name]
+        if kc != nil {
+            return this.typeSym(kc)
+        }
+        return "_YI_T_" + name
+    }
+
+    vtSym(kc: KClass): string {
+        return "_YI_VT_" + this.pkgPrefix(kc.pkg) + kc.name
+    }
+
+    ifSym(kc: KClass): string {
+        return "_YI_IF_" + this.pkgPrefix(kc.pkg) + kc.name
+    }
+
+    itabSym(kc: KClass, iface: KClass): string {
+        return "_YI_ITAB_" + this.pkgPrefix(kc.pkg) + kc.name + "_" +
+               this.pkgPrefix(iface.pkg) + iface.name
+    }
+
+    clsNameLabel(kc: KClass): string {
+        return ".Lclsnm_" + this.pkgPrefix(kc.pkg) + kc.name
+    }
+
+    globSym(s: Sym): string {
+        return "_YI_G_" + this.pkgPrefix(s.pkg) + s.name
+    }
+
+    /* 全局变量声明节点（sema 尚未回填 Sym 时使用） */
+    globSymOf(n: Node): string {
+        return "_YI_G_" + this.pkgPrefix(n.pkg) + n.name
+    }
+
     methodSymbol(kc: KClass, name: string): string {
         if name == "init" {
-            return "_YI_M_" + kc.name + "_init"
+            return "_YI_M_" + this.pkgPrefix(kc.pkg) + kc.name + "_init"
         }
-        return "_YI_M_" + kc.name + "_" + name
+        return "_YI_M_" + this.pkgPrefix(kc.pkg) + kc.name + "_" + name
     }
 
     /* ------------------------------------------------------------ 调用 */
@@ -1346,7 +1824,7 @@ class Cg {
                 floats.add(a.ty != nil && a.ty.kind == "float")
             }
             this.be.placeArgs(offs, floats)
-            this.be.call(this.sym("_YI_F_" + sym.name))
+            this.be.call(this.sym(this.funcSym(sym.pkg, sym.name)))
             this.be.endArgs()
             var dst = this.allocTemp()
             this.be.takeRet(dst, sym.ret != nil && sym.ret.kind == "float")
@@ -1369,6 +1847,26 @@ class Cg {
             return edst
         }
         if callee.kind != "member" {
+            /* super(...)：构造父类部分，隐含 this 作为第 0 个实参 */
+            if sym != nil && sym.kind == "init" {
+                var so: Array<int> = []
+                var sf: Array<bool> = []
+                so.add(this.localOff(1))
+                sf.add(false)
+                for a2 in n.params {
+                    var v2 = this.genExpr(a2)
+                    v2 = this.unboxed(v2, a2.ty)
+                    so.add(v2)
+                    sf.add(a2.ty != nil && a2.ty.kind == "float")
+                }
+                var owner2 = sym.owner
+                if owner2 == nil {
+                    owner2 = this.cur_cls
+                }
+                this.be.placeArgs(so, sf)
+                this.be.call(this.sym(this.methodSymbol(owner2, "init")))
+                this.be.endArgs()
+            }
             return this.zero
         }
         var recv = this.genExpr(callee.a)
@@ -1377,6 +1875,9 @@ class Cg {
             recv = this.convert(recv, recvT, recvT.elem)
             recvT = recvT.elem
         }
+        /* 注：Array.add 的内联曾在 genCall 侧尝试，但运行时代码把裸指针当泛型值传，
+         * 内联装箱语义与调用点约定难以统一，改为在 runtime/array.y 里直接消除
+         * 内部 rt_box_copy 调用（见 Array.add）。 */
         var offs2: Array<int> = []
         var floats2: Array<bool> = []
         offs2.add(recv)
@@ -1384,11 +1885,32 @@ class Cg {
         var ai = 0
         for a in n.params {
             var v = this.genExpr(a)
-            if ai < n.ptys.length && n.ptys[ai] != nil {
-                v = this.convert(v, a.ty, n.ptys[ai])
+            /* 形参是类型参数时必须传装箱指针；否则按实参替换后的类型转换 */
+            var want: T = nil
+            if ai < sym.ptypes.length {
+                want = sym.ptypes[ai]
+            }
+            if want == nil || want.kind != "tparam" {
+                if ai < n.ptys.length && n.ptys[ai] != nil {
+                    want = n.ptys[ai]
+                }
+            }
+            var isF = a.ty != nil && a.ty.kind == "float"
+            if want != nil && want.kind == "tparam" && !this.cur_rt && a.ty != nil &&
+               !a.ty.isBoxed() && a.ty.kind != "any" {
+                /* 形参是类型参数：把具体值装箱后传地址（被调方复制进字段/元素） */
+                var btag = this.allocTemp()
+                var bpay = this.allocTemp()
+                this.boxInto(v, a.ty, bpay)
+                var baddr = this.allocTemp()
+                this.be.addrOf(baddr, bpay)
+                v = baddr
+                isF = false
+            } else if want != nil {
+                v = this.convert(v, a.ty, want)
             }
             offs2.add(v)
-            floats2.add(a.ty != nil && a.ty.kind == "float")
+            floats2.add(isF)
             ai += 1
         }
         if sym.kind == "init" || sym.is_static {
@@ -1600,17 +2122,20 @@ class Cg {
             i += 1
         }
 
-        this.emitErrorDesc("RuntimeError")
-        this.emitErrorDesc("RangeError")
-        this.emitErrorDesc("TypeError")
-        this.emitErrorDesc("AssertionError")
-        this.emitErrorDesc("IOError")
-        this.emitErrorDesc("OverflowError")
+        /* 错误描述符属于 runtime 单元（单单元模式下也在这里生成） */
+        if this.unitPkg == "*" || this.unitPkg == "runtime" {
+            this.emitErrorDesc("RuntimeError")
+            this.emitErrorDesc("RangeError")
+            this.emitErrorDesc("TypeError")
+            this.emitErrorDesc("AssertionError")
+            this.emitErrorDesc("IOError")
+            this.emitErrorDesc("OverflowError")
+        }
 
         /* 全局变量：每个占 8 字节，零初始化（模块级状态用） */
         var gcount = 0
         for gd in this.sema.prog.kids {
-            if gd.kind == "global" {
+            if gd.kind == "global" && this.inUnit(gd.pkg) {
                 gcount += 1
             }
         }
@@ -1619,47 +2144,49 @@ class Cg {
             this.be.sData()
             this.be.alignTo(3)
             for gd2 in this.sema.prog.kids {
-                if gd2.kind != "global" {
+                if gd2.kind != "global" || !this.inUnit(gd2.pkg) {
                     continue
                 }
-                this.emit(this.sym("_YI_G_" + gd2.name) + ":")
+                this.emit("  .globl " + this.sym(this.globSymOf(gd2)))
+                this.emit(this.sym(this.globSymOf(gd2)) + ":")
                 this.be.emitWord("0")
             }
         }
 
         for kc in this.sema.classes {
-            if kc.kind != "class" {
+            if kc.kind != "class" || !this.inUnit(kc.pkg) {
                 continue
             }
             this.emit("")
             this.be.sData()
             this.be.alignTo(3)
-            this.emit(this.sym("_YI_T_" + kc.name) + ":")
+            this.emit("  .globl " + this.sym(this.typeSym(kc)))
+            this.emit(this.sym(this.typeSym(kc)) + ":")
             if kc.vt_count > 0 {
-                this.be.emitWord(this.sym("_YI_VT_" + kc.name))
+                this.be.emitWord(this.sym(this.vtSym(kc)))
             } else {
                 this.be.emitWord("0")
             }
             this.be.emitWord("0")
             if kc.parent != nil {
-                this.be.emitWord(this.sym("_YI_T_" + kc.parent.name))
+                this.be.emitWord(this.sym(this.typeSym(kc.parent)))
             } else {
                 this.be.emitWord("0")
             }
             this.be.emitWord((string)kc.size)
-            this.be.emitWord(".Lclsnm_" + kc.name)
+            this.be.emitWord(this.clsNameLabel(kc))
             this.be.emitWord((string)kc.ifaces.length)
             if kc.ifaces.length > 0 {
-                this.be.emitWord(this.sym("_YI_IF_" + kc.name))
+                this.be.emitWord(this.sym(this.ifSym(kc)))
             } else {
                 this.be.emitWord("0")
             }
             this.be.emitWord("2")
-            this.be.emitStr(".Lclsnm_" + kc.name, kc.name)
+            this.be.emitStr(this.clsNameLabel(kc), kc.name)
 
             if kc.vt_count > 0 {
                 this.be.alignTo(3)
-                this.emit(this.sym("_YI_VT_" + kc.name) + ":")
+                this.emit(this.sym(this.vtSym(kc)) + ":")
                 var slot = 0
                 while slot < kc.vt_count {
                     this.be.emitWord(this.vtableTarget(kc, slot))
@@ -1668,14 +2195,14 @@ class Cg {
             }
             if kc.ifaces.length > 0 {
                 this.be.alignTo(3)
-                this.emit(this.sym("_YI_IF_" + kc.name) + ":")
+                this.emit(this.sym(this.ifSym(kc)) + ":")
                 for iface in kc.ifaces {
                     this.be.emitWord((string)iface.iface_id)
-                    this.be.emitWord(this.sym("_YI_ITAB_" + kc.name + "_" + iface.name))
+                    this.be.emitWord(this.sym(this.itabSym(kc, iface)))
                 }
                 for iface2 in kc.ifaces {
                     this.be.alignTo(3)
-                    this.emit(this.sym("_YI_ITAB_" + kc.name + "_" + iface2.name) + ":")
+                    this.emit(this.sym(this.itabSym(kc, iface2)) + ":")
                     for im in iface2.methods {
                         var impl = kc.findMethod(im.name)
                         if impl != nil {
@@ -1725,6 +2252,7 @@ class Cg {
         this.emit("")
         this.be.sData()
         this.be.alignTo(3)
+        this.emit("  .globl " + this.sym("_YI_T_" + name))
         this.emit(this.sym("_YI_T_" + name) + ":")
         this.be.emitWord("0")
         this.be.emitWord("0")
@@ -1767,8 +2295,14 @@ class Cg {
         this.emit("  .globl " + this.sym("main"))
         this.emit(this.sym("main") + ":")
         this.be.prologue(128)
+        /* 先保存入参（argc/argv 在 RCX/RDX），再做任何调用，避免被覆盖 */
         this.be.spillArg(0, -8, false)
         this.be.spillArg(1, -16, false)
+        /* 运行时初始化（Windows 控制台代码页切 UTF-8） */
+        if this.selfHosted {
+            this.be.call(this.rt("yi_rt_init"))
+            this.be.endArgs()
+        }
         this.be.addrSym(-24, this.sym("_YI_T_RuntimeError"))
         this.be.addrSym(-32, this.sym("_YI_T_RangeError"))
         this.be.addrSym(-40, this.sym("_YI_T_TypeError"))
@@ -1798,6 +2332,10 @@ class Cg {
         this.be.prologue(128)
         this.be.spillArg(0, -8, false)
         this.be.spillArg(1, -16, false)
+        if this.selfHosted {
+            this.be.call(this.rt("yi_rt_init"))
+            this.be.endArgs()
+        }
         this.be.addrSym(-24, this.sym("_YI_T_RuntimeError"))
         this.be.addrSym(-32, this.sym("_YI_T_RangeError"))
         this.be.addrSym(-40, this.sym("_YI_T_TypeError"))
@@ -1835,10 +2373,13 @@ class Cg {
     generate(): void {
         this.be.sText()
         for f in this.sema.funcs {
-            this.genFunc(f.decl, f, nil, this.sym("_YI_F_" + f.name))
+            if !this.inUnit(f.pkg) {
+                continue
+            }
+            this.genFunc(f.decl, f, nil, this.sym(this.funcSym(f.pkg, f.name)))
         }
         for kc in this.sema.classes {
-            if kc.kind != "class" {
+            if kc.kind != "class" || !this.inUnit(kc.pkg) {
                 continue
             }
             for m in kc.methods {
@@ -1866,6 +2407,20 @@ class Cg {
         } else if this.emit_main {
             this.genEntry()
         }
+    }
+
+    /* 当前编译单元是否包含该包：
+     *   "*"      → 单单元模式（所有声明一起生成，--emit=asm/obj 与库编译用）
+     *   ""       → 用户单元
+     *   "runtime"/"fs"… → 对应库单元 */
+    inUnit(pkg: string): bool {
+        if this.unitPkg == "*" {
+            return true
+        }
+        if this.unitPkg == "" {
+            return pkg == ""
+        }
+        return pkg == this.unitPkg
     }
 
     writeTo(path: string): void {

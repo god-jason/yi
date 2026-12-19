@@ -52,6 +52,8 @@ class ElfPlace {
 
 class ElfLinker {
     var objPath: string = ""
+    /* 参与链接的目标文件（用户单元 + 各库单元） */
+    var objs: Array<string>
     var images: Array<CoffImage>
     var places: Array<ElfPlace>
     var text: ElfSec
@@ -67,6 +69,10 @@ class ElfLinker {
 
     init(objPath: string) {
         this.objPath = objPath
+        this.objs = []
+        if objPath.length > 0 {
+            this.objs.add(objPath)
+        }
         this.images = []
         this.places = []
         this.text = new ElfSec(".text", 16)
@@ -464,13 +470,19 @@ class ElfLinker {
     /* ------------------------------------------------------------ 主流程 */
 
     link(exePath: string): bool {
-        var bytes: Buffer = File.readBytes(this.objPath)
-        var main = new CoffImage()
-        if !main.parse(bytes) {
-            this.err("无法解析目标文件 " + this.objPath)
+        for p in this.objs {
+            var bytes: Buffer = File.readBytes(p)
+            var img = new CoffImage()
+            if !img.parse(bytes) {
+                this.err("无法解析目标文件 " + p)
+                return false
+            }
+            this.images.add(img)
+        }
+        if this.images.length == 0 {
+            this.err("没有输入目标文件")
             return false
         }
-        this.images.add(main)
 
         var need = this.neededOrder()
         for nm in need {

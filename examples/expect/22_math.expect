@@ -1,0 +1,22 @@
+isEven(10) 1 isOdd(7) 1
+abs(-9) 9
+gcd(48,18) 6 lcm(6,8) 24
+ipow(2,10) 1024
+clamp(15,0,10) 10
+scale(50,0,100,0,10) 5
+roundTo(3.14159,2) 3
+isPrime(97) 1 isPrime(99) 0
+factorial(6) 720
+fib(15) 610
+sqrtInt(99) 9
+isPerfectSquare(144) 1
+hypot(3,4) 5
+digitSum(9875) 29
+digitCount(9875) 4
+reverseInt(1230) 321
+near(1.0001,1.0) 1
+内置 sqrt 1.41421
+内置 pow 1
+内置 floor/ceil 2/3
+内置 abs/min/max 3 2 9
+2..30 素数 2,3,5,7,11,13,17,19,23,29

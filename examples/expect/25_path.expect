@@ -1,0 +1,18 @@
+input C:\work\yi\examples\hello.y
+sep [\]
+base hello.y
+dir C:\work\yi\examples
+ext [.y]
+extName [y]
+stem hello
+withExt C:\work\yi\examples\hello.md
+removeExt C:\work\yi\examples\hello
+parent C:\work\yi\examples
+isAbs(build/x) 0
+isRooted 1
+split dir C:\work\yi\examples
+split base hello.y
+join a\b
+join trailing a/b
+joinAll root\sub\file.y
+lastSep 19

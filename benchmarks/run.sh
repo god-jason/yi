@@ -70,7 +70,7 @@ build_lang() { # $1=lang $2=bench
         c)  gcc -O2 -o "$exe" "src/$b.c" >"$log" 2>&1 || return 1 ;;
         go) go build -o "$exe" "src/$b.go" >"$log" 2>&1 || return 1 ;;
         yi)
-            # yi 需要相对仓库根目录的运行时路径（自动并入 modules/runtime）
+            # yi 需要相对仓库根目录的运行时路径（自动并入 runtime/）
             ( cd "$ROOT" && ./build/yi.exe "benchmarks/src/$b.y" \
                 -o "benchmarks/$OUT/${b}_yi.exe" ) >"$log" 2>&1 || return 1
             ;;

@@ -86,3 +86,104 @@ function math_isPrime(n: int): bool {
     }
     return true
 }
+
+function math_factorial(n: int): int {
+    var r = 1
+    var i = 2
+    while i <= n {
+        r = r * i
+        i += 1
+    }
+    return r
+}
+
+/* 斐波那契（迭代） */
+function math_fib(n: int): int {
+    if n <= 1 {
+        return n
+    }
+    var a = 0
+    var b = 1
+    var i = 2
+    while i <= n {
+        var t = a + b
+        a = b
+        b = t
+        i += 1
+    }
+    return b
+}
+
+/* 整数平方根（向下取整） */
+function math_sqrtInt(n: int): int {
+    if n <= 0 {
+        return 0
+    }
+    var x = n
+    var y = (x + 1) / 2
+    while y < x {
+        x = y
+        y = (x + n / x) / 2
+    }
+    return x
+}
+
+function math_isPerfectSquare(n: int): bool {
+    if n < 0 {
+        return false
+    }
+    var r = math_sqrtInt(n)
+    return r * r == n
+}
+
+/* 直角三角形斜边 */
+function math_hypot(a: float, b: float): float {
+    return Math.sqrt(a * a + b * b)
+}
+
+/* 整数各位之和 */
+function math_digitSum(n: int): int {
+    var v = math_absInt(n)
+    var s = 0
+    while v > 0 {
+        s += v % 10
+        v = v / 10
+    }
+    return s
+}
+
+/* 整数位数 */
+function math_digitCount(n: int): int {
+    var v = math_absInt(n)
+    var c = 1
+    while v >= 10 {
+        v = v / 10
+        c += 1
+    }
+    return c
+}
+
+/* 数字反转（123 -> 321） */
+function math_reverseInt(n: int): int {
+    var neg = n < 0
+    var v = math_absInt(n)
+    var r = 0
+    while v > 0 {
+        r = r * 10 + v % 10
+        v = v / 10
+    }
+    if neg {
+        return -r
+    }
+    return r
+}
+
+/* 浮点近似相等（相对误差） */
+function math_near(a: float, b: float, eps: float): bool {
+    var d = a - b
+    if d < 0.0 {
+        d = -d
+    }
+    return d <= eps
+}
+

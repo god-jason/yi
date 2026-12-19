@@ -186,3 +186,183 @@ function str_hex(value: int, digits: int): string {
     }
     return out
 }
+
+/* 十六进制字符串转整数（支持前导 0x，非法字符停止） */
+function str_hexToInt(s: string): int {
+    var text = s
+    if text.startsWith("0x") || text.startsWith("0X") {
+        text = text.substring(2, text.length - 2)
+    }
+    var v = 0
+    var i = 0
+    while i < text.length {
+        var c = text.charCodeAt(i)
+        var d = -1
+        if c >= 48 && c <= 57 {
+            d = c - 48
+        } else if c >= 97 && c <= 102 {
+            d = c - 87
+        } else if c >= 65 && c <= 70 {
+            d = c - 55
+        }
+        if d < 0 {
+            break
+        }
+        v = v * 16 + d
+        i += 1
+    }
+    return v
+}
+
+function str_indexOf(s: string, sub: string): int {
+    return s.indexOf(sub)
+}
+
+function str_contains(s: string, sub: string): bool {
+    return s.contains(sub)
+}
+
+function str_startsWith(s: string, pre: string): bool {
+    return s.startsWith(pre)
+}
+
+function str_endsWith(s: string, suf: string): bool {
+    return s.endsWith(suf)
+}
+
+/* 子串：从 start 起 cnt 个字符（越界裁剪） */
+function str_slice(s: string, start: int, cnt: int): string {
+    var st = start
+    var n = cnt
+    if st < 0 {
+        st = 0
+    }
+    if n < 0 {
+        n = 0
+    }
+    if st + n > s.length {
+        n = s.length - st
+    }
+    return s.substring(st, n)
+}
+
+function str_replace(s: string, from: string, to: string): string {
+    return s.replace(from, to)
+}
+
+function str_upper(s: string): string {
+    return s.toUpperCase()
+}
+
+function str_lower(s: string): string {
+    return s.toLowerCase()
+}
+
+function str_toInt(s: string): int {
+    return Number.parseInt(s)
+}
+
+function str_toFloat(s: string): float {
+    return Number.parseFloat(s)
+}
+
+function str_charAt(s: string, i: int): string {
+    if i < 0 || i >= s.length {
+        return ""
+    }
+    return s.substring(i, 1)
+}
+
+/* 居中补齐（左右加 pad，总宽 width） */
+function str_padCenter(s: string, width: int, pad: string): string {
+    var out = s
+    if pad.length == 0 {
+        return out
+    }
+    var left = true
+    while out.length < width {
+        if left {
+            out = pad + out
+        } else {
+            out = out + pad
+        }
+        left = !left
+    }
+    return out
+}
+
+/* 首字母大写，其余不变 */
+function str_capitalize(s: string): string {
+    if s.length == 0 {
+        return s
+    }
+    var c = s.charCodeAt(0)
+    if c < 97 || c > 122 {
+        return s
+    }
+    var head = s.substring(0, 1).toUpperCase()
+    return head + s.substring(1, s.length - 1)
+}
+
+function str_isUpper(s: string): bool {
+    if s.length == 0 {
+        return false
+    }
+    var i = 0
+    while i < s.length {
+        var c = s.charCodeAt(i)
+        if c >= 97 && c <= 122 {
+            return false
+        }
+        i += 1
+    }
+    return true
+}
+
+function str_isLower(s: string): bool {
+    if s.length == 0 {
+        return false
+    }
+    var i = 0
+    while i < s.length {
+        var c = s.charCodeAt(i)
+        if c >= 65 && c <= 90 {
+            return false
+        }
+        i += 1
+    }
+    return true
+}
+
+/* 单词计数：以空白分隔 */
+function str_countWords(s: string): int {
+    var n = 0
+    var inWord = false
+    var i = 0
+    while i < s.length {
+        var c = s.charCodeAt(i)
+        if str_isSpaceChar(c) {
+            inWord = false
+        } else if !inWord {
+            inWord = true
+            n += 1
+        }
+        i += 1
+    }
+    return n
+}
+
+/* 比较忽略大小写 */
+function str_equalsIgnoreCase(a: string, b: string): bool {
+    return a.toLowerCase() == b.toLowerCase()
+}
+
+/* 左侧去零（"0007" -> "7"） */
+function str_stripLeadingZeros(s: string): string {
+    var i = 0
+    while i < s.length - 1 && s.charCodeAt(i) == 48 {
+        i += 1
+    }
+    return s.substring(i, s.length - i)
+}
+

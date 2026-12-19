@@ -67,6 +67,7 @@ class TargetTable {
         this.add("armv7-linux-gnueabihf", "arm", "linux", false)
         this.add("riscv64-linux-gnu", "riscv", "linux", false)
         this.add("x86_64-darwin", "x64", "darwin", false)
+        this.add("i686-darwin", "x86", "darwin", false)
         this.add("aarch64-darwin", "arm64", "darwin", false)
         this.add("armv7-darwin", "arm", "darwin", false)
         this.add("riscv64-darwin", "riscv", "darwin", false)
@@ -83,6 +84,50 @@ class TargetTable {
     find(triple: string): Target {
         for t in this.items {
             if t.triple == triple {
+                return t
+            }
+        }
+        return nil
+    }
+
+    /* 架构名规范化：接受 x86_64 / amd64 / aarch64 / i686 / armv7 / riscv64 等 */
+    normArch(name: string): string {
+        if name == "x86_64" || name == "amd64" || name == "x64" {
+            return "x64"
+        }
+        if name == "i386" || name == "i686" || name == "x86" {
+            return "x86"
+        }
+        if name == "aarch64" || name == "arm64" {
+            return "arm64"
+        }
+        if name == "armv7" || name == "armv6" || name == "arm" {
+            return "arm"
+        }
+        if name == "riscv64" || name == "riscv" {
+            return "riscv"
+        }
+        return ""
+    }
+
+    /* 系统名规范化：接受 win32 / win / windows、gnu-linux / linux、macos / darwin 等 */
+    normOs(name: string): string {
+        if name == "windows" || name == "win" || name == "win32" || name == "win64" {
+            return "windows"
+        }
+        if name == "linux" || name == "gnu" || name == "gnu-linux" || name == "unix" {
+            return "linux"
+        }
+        if name == "darwin" || name == "macos" || name == "mac" || name == "osx" {
+            return "darwin"
+        }
+        return ""
+    }
+
+    /* 按 (arch, os) 精确查找目标 */
+    findByArchOs(arch: string, osName: string): Target {
+        for t in this.items {
+            if t.arch == arch && t.os == osName {
                 return t
             }
         }

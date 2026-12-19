@@ -209,7 +209,7 @@ function rt_localtime(t: int): int {
     var tv = rt_alloc(8)
     Memory.store(tv, 0, t)
     var tm = _localtime64(tv)
-    rt_plat_free(tv)
+    rt_free(tv)
     return tm
 }
 

@@ -1,0 +1,17 @@
+flags 41 hex 29
+第 3 位 1
+第 2 位 0
+清除第 3 位后 33 hex 21
+翻转第 5 位后 1
+置位判断 has bit3 0
+置位判断 has bit0 1
+0xF0 = 240
+左移 1 480
+右移 4 15
+按位取反 -241
+与 0x0F 0
+或 0x0F 255
+popcount(255) 8
+popcount(1024) 1
+popcount(0xAAAAAAAA) 低 16 位 8
+37 的 8 位二进制 00100101

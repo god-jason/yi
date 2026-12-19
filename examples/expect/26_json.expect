@@ -1,0 +1,11 @@
+json {"host":"api.example.com","port":8080,"debug":true}
+length > 0 1
+parsed api.example.com:8080 调试开启
+has port 1
+missing key 0
+default fallback 30
+keys host,port,debug
+array [1,2,"三"]
+nested {"name":"YI","tags":[1,2,"三"]}
+escape "a\"b\nc"
+float 1.5

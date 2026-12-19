@@ -37,6 +37,8 @@ class RtObj {
 /* 模块级状态（顶层全局变量：编译器为每个 var 生成 8 字节 .data 槽） */
 var g_heap_lo: int = 0
 var g_heap_hi: int = 0
+var g_bump: int = 0
+var g_bump_end: int = 0
 var g_argc: int = 0
 var g_argv: int = 0
 var g_nilbox: int = 0
@@ -52,24 +54,50 @@ var g_rand_seeded: int = 0
 
 /* ---------------------------------------------------------------- 内存分配 */
 
-/* 统一分配入口：记录堆区间，供装箱时判断"值是否为对象指针" */
+/* 启动初始化：由 codegen 生成的入口桩调用一次。
+ * 具体动作在平台层（Windows 切 UTF-8 控制台代码页，Linux 为空操作）。 */
+function rt_init(): void {
+    rt_plat_init()
+}
+
+/* 统一分配入口：bump 分配器（16 字节对齐）。
+ *
+ * 从平台层按 1MiB 整块取内存，块内只做"指针上移"，单次分配约 6 条指令；
+ * 块用尽再取新块。YI 没有 GC，运行时的旧缓冲区不再归还（rt_free 为空操作），
+ * 进程退出时由系统统一回收。这样把每次 malloc 的链锁/簿记开销降到零，
+ * 是字符串/装箱密集程序的主要提速点。 */
 function rt_alloc(n: int): int {
-    var sz = n
-    if sz < 8 {
-        sz = 8
+    var sz = (n + 15) & (0 - 16)
+    if sz < 16 {
+        sz = 16
     }
-    var p = rt_plat_alloc(sz)
-    if p == 0 {
-        rt_write_out("yi: out of memory\n")
-        rt_plat_exit(2)
+    var p = g_bump
+    if p == 0 || p + sz > g_bump_end {
+        var blk = 1048576
+        if sz > blk {
+            blk = sz
+        }
+        p = rt_plat_alloc(blk)
+        if p == 0 {
+            rt_write_out("yi: out of memory\n")
+            rt_plat_exit(2)
+        }
+        g_bump = p
+        g_bump_end = p + blk
+        /* 记录堆区间，供装箱时判断"值是否为对象指针" */
+        if g_heap_lo == 0 || p < g_heap_lo {
+            g_heap_lo = p
+        }
+        if p + blk > g_heap_hi {
+            g_heap_hi = p + blk
+        }
     }
-    if g_heap_lo == 0 || p < g_heap_lo {
-        g_heap_lo = p
-    }
-    if p + sz > g_heap_hi {
-        g_heap_hi = p + sz
-    }
+    g_bump = p + sz
     return p
+}
+
+/* 释放：bump 分配器不回收内存，保持为空操作（接口保留给上层代码） */
+function rt_free(p: int): void {
 }
 
 /* ---------------------------------------------------------------- 输出 */
@@ -110,7 +138,7 @@ function rt_str_alloc(n: int): string {
     return o
 }
 
-function rt_str_from_cstr(p: int, n: int): int {
+function rt_str_from_cstr(p: int, n: int): string {
     var o = rt_str_alloc(n)
     if n > 0 {
         rt_memcpy(Memory.load(o, 48), p, n)
@@ -118,58 +146,55 @@ function rt_str_from_cstr(p: int, n: int): int {
     return o
 }
 
-function rt_string_new_static(cstr: int): int {
+function rt_string_new_static(cstr: int): string {
     return rt_str_from_cstr(cstr, rt_strlen(cstr))
 }
 
-function rt_string_new(cstr: int): int {
+function rt_string_new(cstr: int): string {
     return rt_str_from_cstr(cstr, rt_strlen(cstr))
 }
 
-function rt_string_from_bool(v: int): int {
+function rt_string_from_bool(v: int): string {
     if v != 0 {
         return "true"
     }
     return "false"
 }
 
-/* 十进制整数格式化（不依赖 printf 的 %lld） */
-function rt_string_from_i64(v: int): int {
-    var buf = rt_alloc(32)
-    var tmp = rt_alloc(32)
+/* 十进制整数格式化（不依赖 printf）：一次分配字符串对象，
+ * 数字从缓冲区尾部向前写，最后把数据指针前移到位（不再复制）。 */
+function rt_string_from_i64(v: int): string {
+    var cap = 24
+    var o = rt_str_alloc(cap)
+    var d = Memory.load(o, 48)
     var neg = 0
     var x = v
     if x < 0 {
         neg = 1
         x = 0 - x
     }
-    var i = 0
+    var pos = cap
     if x == 0 {
-        Memory.store8(buf, 0, 48)
-        i = 1
+        pos -= 1
+        Memory.store8(d, pos, 48)
     } else {
-        var k = 0
         while x > 0 {
-            var d = x - (x / 10) * 10
-            Memory.store8(tmp, k, 48 + d)
-            k += 1
+            pos -= 1
+            Memory.store8(d, pos, 48 + (x - (x / 10) * 10))
             x = x / 10
         }
         if neg == 1 {
-            Memory.store8(buf, i, 45)
-            i += 1
-        }
-        while k > 0 {
-            k -= 1
-            Memory.store8(buf, i, Memory.load8(tmp, k))
-            i += 1
+            pos -= 1
+            Memory.store8(d, pos, 45)
         }
     }
-    return rt_str_from_cstr(buf, i)
+    Memory.store(o, 32, cap - pos)
+    Memory.store(o, 48, d + pos)
+    return o
 }
 
 /* 浮点格式化：自实现 %g 风格（6 位有效数字，去掉尾随 0） */
-function rt_string_from_f64(v: float): int {
+function rt_string_from_f64(v: float): string {
     var buf = rt_alloc(64)
     var o = 0
     var x = v
@@ -379,7 +404,7 @@ function rt_string_cmp(a: int, b: int): int {
     return 0
 }
 
-function rt_string_concat(a: int, b: int): int {
+function rt_string_concat(a: int, b: int): string {
     var la = rt_string_len(a)
     var lb = rt_string_len(b)
     var o = rt_str_alloc(la + lb)
@@ -479,7 +504,7 @@ function rt_string_ends_with(s: int, suf: int): int {
     return 0
 }
 
-function rt_string_trim(s: int): int {
+function rt_string_trim(s: int): string {
     var n = rt_string_len(s)
     var d = Memory.load(s, 48)
     var a = 0
@@ -501,7 +526,7 @@ function rt_string_trim(s: int): int {
     return rt_string_substring(s, a, b - a)
 }
 
-function rt_string_upper(s: int): int {
+function rt_string_upper(s: int): string {
     var n = rt_string_len(s)
     var o = rt_str_alloc(n)
     var i = 0
@@ -516,7 +541,7 @@ function rt_string_upper(s: int): int {
     return o
 }
 
-function rt_string_lower(s: int): int {
+function rt_string_lower(s: int): string {
     var n = rt_string_len(s)
     var o = rt_str_alloc(n)
     var i = 0
@@ -535,7 +560,7 @@ function rt_string_self(s: int): int {
     return s
 }
 
-function rt_string_replace(s: int, from: int, to: int): int {
+function rt_string_replace(s: int, from: int, to: int): string {
     var n = rt_string_len(s)
     var m = rt_string_len(from)
     if m == 0 {
@@ -558,26 +583,56 @@ function rt_string_replace(s: int, from: int, to: int): int {
     return acc
 }
 
+/* 装箱值转字符串：按标签分派（泛型值拼接/打印用） */
+function rt_box_text(b: int): int {
+    if b == 0 {
+        return ""
+    }
+    var tag = Memory.load(b, 0)
+    var v = Memory.load(b, 8)
+    if tag == 5 {
+        return v
+    }
+    if tag == 0 {
+        return "nil"
+    }
+    if tag == 1 {
+        return rt_string_from_bool(v)
+    }
+    if tag == 4 {
+        return rt_string_from_f64(Memory.bitsF64(v))
+    }
+    return rt_string_from_i64(v)
+}
+
+/* 把字符串打包成 16 字节装箱值（运行时内部往泛型容器里放字符串用） */
+function rt_box_str(s: int): int {
+    var b = rt_alloc(16)
+    Memory.store(b, 0, 5)
+    Memory.store(b, 8, s)
+    return b
+}
+
 function rt_string_split(s: string, sep: string): int {
     var arr = new Array<string>()
     var n = rt_string_len(s)
     var m = rt_string_len(sep)
     if m == 0 {
-        arr.add(s)
+        arr.add(rt_box_str(s))
         return arr
     }
     var i = 0
     var last = 0
     while i + m <= n {
         if rt_memcmp(Memory.load(s, 48) + i, Memory.load(sep, 48), m) == 0 {
-            arr.add(rt_string_substring(s, last, i - last))
+            arr.add(rt_box_str(rt_string_substring(s, last, i - last)))
             i += m
             last = i
         } else {
             i += 1
         }
     }
-    arr.add(rt_string_substring(s, last, n - last))
+    arr.add(rt_box_str(rt_string_substring(s, last, n - last)))
     return arr
 }
 
@@ -793,6 +848,23 @@ function rt_itab(obj: int, ifaceId: int): int {
             i += 1
         }
         t = Memory.load(t, 16)
+    }
+    return 0
+}
+
+/* 类型判定：对象描述符链上是否存在 desc（供 is / as 使用） */
+function rt_is_instance(obj: int, desc: int): int {
+    if obj == 0 || desc == 0 {
+        return 0
+    }
+    var t = Memory.load(obj, 0)
+    var n = 0
+    while t != 0 && n < 512 {
+        if t == desc {
+            return 1
+        }
+        t = Memory.load(t, 16)
+        n += 1
     }
     return 0
 }

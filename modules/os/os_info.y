@@ -38,3 +38,32 @@ function os_info_args(): Array<string> {
     }
     return out
 }
+
+function os_info_argCount(): int {
+    return os.argc()
+}
+
+function os_info_argAt(i: int, fallback: string): string {
+    if i < 0 || i >= os.argc() {
+        return fallback
+    }
+    return os.argv(i)
+}
+
+function os_info_setEnv(name: string, value: string): bool {
+    return os.setenv(name, value)
+}
+
+function os_info_mkdir(path: string): bool {
+    return os.mkdir(path)
+}
+
+/* 执行命令并返回退出码 */
+function os_info_run(cmd: string): int {
+    return os.exec(cmd)
+}
+
+function os_info_exit(code: int): void {
+    os.exit(code)
+}
+

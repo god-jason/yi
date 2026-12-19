@@ -104,6 +104,8 @@ class PeCtor {
 
 class PeLinker {
     var objPath: string = ""
+    /* 参与链接的目标文件（用户单元 + 各库单元） */
+    var objs: Array<string>
     var images: Array<CoffImage>
     var places: Array<PePlace>
     var text: PeSec
@@ -126,6 +128,10 @@ class PeLinker {
 
     init(objPath: string) {
         this.objPath = objPath
+        this.objs = []
+        if objPath.length > 0 {
+            this.objs.add(objPath)
+        }
         this.images = []
         this.places = []
         this.text = new PeSec(".text", 0x60000020, 16)
@@ -197,7 +203,7 @@ class PeLinker {
     }
 
     /* 归档成员按需拉取，直到没有新符号。
-     * 正式编译器不再链接 bootstrap/libyirt.a：内置类型由 modules/runtime 的
+     * 正式编译器不再链接 bootstrap/libyirt.a：内置类型由 runtime/ 的
      * YI 代码与用户程序一起编译进同一个目标文件，因此这里没有外部静态库。 */
     pullArchives(): void {
     }
@@ -208,7 +214,14 @@ class PeLinker {
         return name == "Sleep" || name == "GetCurrentProcessId" || name == "ExitProcess" ||
                name == "GetStdHandle" || name == "WriteFile" || name == "GetModuleHandleA" ||
                name == "GetCommandLineA" || name == "QueryPerformanceCounter" ||
-               name == "QueryPerformanceFrequency"
+               name == "QueryPerformanceFrequency" || name == "SetConsoleOutputCP" ||
+               name == "SetConsoleCP" || name == "GetConsoleOutputCP" ||
+               name == "GetSystemTimeAsFileTime" || name == "GetConsoleMode" ||
+               name == "CreateDirectoryA" || name == "RemoveDirectoryA" ||
+               name == "DeleteFileA" || name == "GetFileAttributesA" ||
+               name == "SetCurrentDirectoryA" || name == "GetCurrentDirectoryA" ||
+               name == "GetEnvironmentVariableA" || name == "SetEnvironmentVariableA" ||
+               name == "GetTickCount64" || name == "OutputDebugStringA"
     }
 
     /* 把未解析符号登记为导入：__imp_X 走 IAT 槽，X 走代码形参 */
@@ -793,7 +806,7 @@ class PeLinker {
         out.writeUint32(0)
         out.writeUint16(3)
         out.writeUint16(0x0100)
-        out.writeUint64(0x100000)
+        out.writeUint64(0x800000)
         out.writeUint64(0x1000)
         out.writeUint64(0x100000)
         out.writeUint64(0x1000)
@@ -869,13 +882,19 @@ class PeLinker {
     /* ------------------------------------------------------------ 主流程 */
 
     link(exePath: string): bool {
-        var bytes: Buffer = File.readBytes(this.objPath)
-        var main = new CoffImage()
-        if !main.parse(bytes) {
-            this.err("无法解析目标文件 " + this.objPath)
+        for p in this.objs {
+            var bytes: Buffer = File.readBytes(p)
+            var img = new CoffImage()
+            if !img.parse(bytes) {
+                this.err("无法解析目标文件 " + p)
+                return false
+            }
+            this.images.add(img)
+        }
+        if this.images.length == 0 {
+            this.err("没有输入目标文件")
             return false
         }
-        this.images.add(main)
 
         this.pullArchives()
         this.prepareImports()
