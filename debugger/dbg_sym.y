@@ -11,12 +11,12 @@
 // 本文件与平台无关，供 yidbg / yidbgd 共用。
 // ============================================================================
 
-var g_symAddr: Array<int> = []
-var g_symName: Array<string> = []
-var g_locAddr: Array<int> = []
-var g_locFile: Array<int> = []
-var g_locLine: Array<int> = []
-var g_fileTab: Array<string> = []
+var g_symAddr: Vector<int> = []
+var g_symName: Vector<string> = []
+var g_locAddr: Vector<int> = []
+var g_locFile: Vector<int> = []
+var g_locLine: Vector<int> = []
+var g_fileTab: Vector<string> = []
 var g_imageBase: int = 0
 
 /* ---------------------------------------------------------------- 文本工具 */
@@ -44,7 +44,7 @@ function dbgHex(v: int): string {
 }
 
 /* 每字节两位十六进制（无前缀），用于内存/协议交换 */
-function dbgHexBytes(bytes: Array<int>): string {
+function dbgHexBytes(bytes: Vector<int>): string {
     var digits = "0123456789abcdef"
     var out = ""
     for b in bytes {
@@ -102,8 +102,8 @@ function dbgParseInt(s: string): int {
 }
 
 /* 按空格切分（连续空格视为一个分隔） */
-function dbgSplit(ln: string): Array<string> {
-    var out: Array<string> = []
+function dbgSplit(ln: string): Vector<string> {
+    var out: Vector<string> = []
     var cur = ""
     var i = 0
     while i < ln.length {
@@ -125,8 +125,8 @@ function dbgSplit(ln: string): Array<string> {
 }
 
 /* 十六进制字符串 → 字节数组 */
-function dbgBytesFromHex(s: string): Array<int> {
-    var out: Array<int> = []
+function dbgBytesFromHex(s: string): Vector<int> {
+    var out: Vector<int> = []
     var i = 0
     while i + 1 < s.length {
         out.add(dbgParseHex(s.substring(i, 2)))

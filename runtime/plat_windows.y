@@ -31,11 +31,11 @@ extern function CreateMutexA(attr: int, owner: int, name: int): int
 extern function ReleaseMutex(h: int): int
 
 /* 堆分配锁的互斥量句柄（rt_plat_init 中创建；0 表示未创建） */
-var g_heap_mutex: int = 0
+export var g_heap_mutex: int = 0
 
 /* 启动初始化：把控制台输入/输出代码页切到 UTF-8（65001）。
  * 程序内部字符串一律 UTF-8，Windows 控制台默认 GBK，不切换就会乱码。 */
-function rt_plat_init(): void {
+export function rt_plat_init(): void {
     SetConsoleOutputCP(65001)
     SetConsoleCP(65001)
     /* 堆锁：必须在任何线程创建之前建立 */
@@ -44,51 +44,51 @@ function rt_plat_init(): void {
     }
 }
 
-function rt_plat_alloc(n: int): int {
+export function rt_plat_alloc(n: int): int {
     return malloc(n)
 }
 
-function rt_plat_free(p: int): void {
+export function rt_plat_free(p: int): void {
     free(p)
 }
 
-function rt_plat_write(fd: int, buf: int, n: int): void {
+export function rt_plat_write(fd: int, buf: int, n: int): void {
     var h = GetStdHandle(fd)
     var done = rt_alloc(8)
     WriteFile(h, buf, n, done, 0)
 }
 
-function rt_plat_exit(code: int): void {
+export function rt_plat_exit(code: int): void {
     ExitProcess(code)
 }
 
-function rt_plat_sleep(ms: int): void {
+export function rt_plat_sleep(ms: int): void {
     Sleep(ms)
 }
 
-function rt_plat_getpid(): int {
+export function rt_plat_getpid(): int {
     return GetCurrentProcessId()
 }
 
 /* 内存原语：直接转发 msvcrt，保持编译器自身的拷贝性能 */
-function rt_memcpy(dst: int, src: int, n: int): int {
+export function rt_memcpy(dst: int, src: int, n: int): int {
     return memcpy(dst, src, n)
 }
 
-function rt_memset(dst: int, v: int, n: int): int {
+export function rt_memset(dst: int, v: int, n: int): int {
     return memset(dst, v, n)
 }
 
-function rt_memcmp(a: int, b: int, n: int): int {
+export function rt_memcmp(a: int, b: int, n: int): int {
     return memcmp(a, b, n)
 }
 
-function rt_strlen(s: int): int {
+export function rt_strlen(s: int): int {
     return strlen(s)
 }
 
 /* 入口桩调用：解析命令行并返回 {argc, argv} 指针 */
-function rt_args(): int {
+export function rt_args(): int {
     var buf = rt_alloc(4096)
     var argv = rt_alloc(512)
     var cmd = GetCommandLineA()
@@ -162,7 +162,7 @@ extern function CreateThread(attr: int, stackSize: int, start: int, param: int,
 extern function WaitForSingleObject(h: int, ms: int): int
 extern function CloseHandle(h: int): int
 
-function rt_task_spawn(thunk: int, ctx: int): int {
+export function rt_task_spawn(thunk: int, ctx: int): int {
     if thunk == 0 {
         return 0
     }
@@ -171,19 +171,19 @@ function rt_task_spawn(thunk: int, ctx: int): int {
 
 /* 线程模块（modules/thread）的入口：
  * 线程体是闭包值（env 指针），由 rt_task_entry 以闭包方式调用。 */
-function rt_task_entry(env: int): int {
+export function rt_task_entry(env: int): int {
     rt_invoke0(env)
     return 0
 }
 
-function rt_task_start(env: int): int {
+export function rt_task_start(env: int): int {
     if env == 0 {
         return 0
     }
     return CreateThread(0, 0, Memory.fnAddr(rt_task_entry), env, 0, 0)
 }
 
-function rt_task_join(h: int): void {
+export function rt_task_join(h: int): void {
     if h == 0 {
         return
     }
@@ -195,7 +195,7 @@ function rt_task_join(h: int): void {
 /* ------------------------------------------------------- 堆分配锁
  * 多线程共享 bump 分配器：用进程内互斥量把 rt_alloc 串行化。
  * 句柄在 rt_plat_init 里（主线程、起线程之前）创建，避免竞态。 */
-function rt_heap_lock(): void {
+export function rt_heap_lock(): void {
     if g_heap_mutex == 0 {
         return
     }
@@ -203,7 +203,7 @@ function rt_heap_lock(): void {
     WaitForSingleObject(g_heap_mutex, 4294967295)
 }
 
-function rt_heap_unlock(): void {
+export function rt_heap_unlock(): void {
     if g_heap_mutex == 0 {
         return
     }

@@ -124,9 +124,9 @@ function main(): int {
     var trace = ""
     try {
         trace += "t"
-        throw "boom"
-    } catch (e: string) {
-        trace += "c:" + e
+        throw Error.of("boom")
+    } catch (e) {
+        trace += "c:" + e.message()
     } finally {
         trace += ":f"
     }
@@ -134,9 +134,9 @@ function main(): int {
 
     /* 多级抛出：内层函数抛出，外层捕获 */
     try {
-        throw "deep"
-    } catch (e: string) {
-        print("caught " + e)
+        throw Error.of("deep")
+    } catch (e) {
+        print("caught " + e.message())
     }
 
     /* override + 接口 */

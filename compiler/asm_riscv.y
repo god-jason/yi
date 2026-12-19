@@ -28,7 +28,7 @@ class RvFixup {
 
 class RiscvAsm {
     var file: string = ""
-    var lines: Array<string>
+    var lines: Vector<string>
     var bag: DiagBag
     var w: CoffWriter
     var text: CoffSec
@@ -37,11 +37,11 @@ class RiscvAsm {
     var cur: CoffSec
     var labels: Map<string, string>
     var globals: Map<string, int>
-    var fixups: Array<RvFixup>
+    var fixups: Vector<RvFixup>
     var errors: int = 0
     var lineNo: int = 0
 
-    init(file: string, lines: Array<string>, bag: DiagBag) {
+    init(file: string, lines: Vector<string>, bag: DiagBag) {
         this.file = file
         this.lines = lines
         this.bag = bag
@@ -303,8 +303,8 @@ class RiscvAsm {
         this.cur.data.writeUint8(0)
     }
 
-    splitOps(rest: string): Array<string> {
-        var out: Array<string> = []
+    splitOps(rest: string): Vector<string> {
+        var out: Vector<string> = []
         var depth = 0
         var start = 0
         var i = 0

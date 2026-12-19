@@ -10,18 +10,18 @@
 // ============================================================================
 
 /* 堆状态（由 rt_plat_alloc 维护） */
-var g_arena_cur: int = 0
-var g_arena_end: int = 0
+export var g_arena_cur: int = 0
+export var g_arena_end: int = 0
 
 /* 启动初始化：Linux 终端本身按字节流处理 UTF-8，无需切换代码页 */
-function rt_plat_init(): void {
+export function rt_plat_init(): void {
     if g_arena_cur < 0 {
         g_arena_cur = 0
     }
 }
 
 /* mmap 一块 RW 匿名内存；失败返回 0 */
-function rt_linux_mmap(n: int): int {
+export function rt_linux_mmap(n: int): int {
     var len = n
     if len < 4096 {
         len = 4096
@@ -34,7 +34,7 @@ function rt_linux_mmap(n: int): int {
     return p
 }
 
-function rt_plat_alloc(n: int): int {
+export function rt_plat_alloc(n: int): int {
     var sz = n
     if sz < 16 {
         sz = 16
@@ -59,11 +59,11 @@ function rt_plat_alloc(n: int): int {
     return p
 }
 
-function rt_plat_free(p: int): void {
+export function rt_plat_free(p: int): void {
     /* 只增不回收：编译器进程生命周期短，避免引入空闲链表 */
 }
 
-function rt_plat_write(fd: int, buf: int, n: int): void {
+export function rt_plat_write(fd: int, buf: int, n: int): void {
     var f = fd
     if f < 0 {
         /* -11 → 1（stdout），-12 → 2（stderr） */
@@ -81,7 +81,7 @@ function rt_plat_write(fd: int, buf: int, n: int): void {
     }
 }
 
-function rt_plat_exit(code: int): void {
+export function rt_plat_exit(code: int): void {
     Sys.call(231, code, 0, 0, 0, 0, 0)
     /* exit_group 不返回；兜底死循环 */
     while 1 == 1 {
@@ -89,19 +89,19 @@ function rt_plat_exit(code: int): void {
     }
 }
 
-function rt_plat_sleep(ms: int): void {
+export function rt_plat_sleep(ms: int): void {
     var ts = rt_alloc(16)
     Memory.store(ts, 0, ms / 1000)
     Memory.store(ts, 8, (ms - (ms / 1000) * 1000) * 1000000)
     Sys.call(35, ts, 0, 0, 0, 0, 0)
 }
 
-function rt_plat_getpid(): int {
+export function rt_plat_getpid(): int {
     return Sys.call(39, 0, 0, 0, 0, 0, 0)
 }
 
 /* 入口桩先调用 rt_set_args(argc, argv)，这里把它们包成 {argc, argv} 指针 */
-function rt_args(): int {
+export function rt_args(): int {
     var pair = rt_alloc(16)
     Memory.store(pair, 0, g_argc)
     Memory.store(pair, 8, g_argv)
@@ -110,7 +110,7 @@ function rt_args(): int {
 
 /* ---------------------------------------------------------------- 内存原语 */
 
-function rt_memcpy(dst: int, src: int, n: int): int {
+export function rt_memcpy(dst: int, src: int, n: int): int {
     var i = 0
     while i + 8 <= n {
         Memory.store(dst + i, 0, Memory.load(src + i, 0))
@@ -123,7 +123,7 @@ function rt_memcpy(dst: int, src: int, n: int): int {
     return dst
 }
 
-function rt_memset(dst: int, v: int, n: int): int {
+export function rt_memset(dst: int, v: int, n: int): int {
     var i = 0
     var b = v & 255
     var w = b
@@ -145,7 +145,7 @@ function rt_memset(dst: int, v: int, n: int): int {
     return dst
 }
 
-function rt_memcmp(a: int, b: int, n: int): int {
+export function rt_memcmp(a: int, b: int, n: int): int {
     var i = 0
     while i < n {
         var ca = Memory.load8(a + i)
@@ -161,7 +161,7 @@ function rt_memcmp(a: int, b: int, n: int): int {
     return 0
 }
 
-function rt_strlen(s: int): int {
+export function rt_strlen(s: int): int {
     var i = 0
     while Memory.load8(s, i) != 0 {
         i += 1
@@ -172,20 +172,20 @@ function rt_strlen(s: int): int {
 /* ------------------------------------------------------------ 任务（同步退化） */
 /* Linux 目标暂无线程实现（没有 libc/pthread，clone 需要 TLS/futex 同步），
  * 任务的入口在这里直接同步执行：await 语义正确，只是没有并行。 */
-function rt_task_spawn(thunk: int, ctx: int): int {
+export function rt_task_spawn(thunk: int, ctx: int): int {
     if thunk != 0 {
-        Call1(thunk, ctx)
+        rt_invoke1(thunk, ctx)
     }
     return 0
 }
 
-function rt_task_join(h: int): void {
+export function rt_task_join(h: int): void {
 }
 
 /* ------------------------------------------------------- 堆分配锁
  * 这两个平台没有线程实现（thread_start 返回失败），分配器无需加锁。 */
-function rt_heap_lock(): void {
+export function rt_heap_lock(): void {
 }
 
-function rt_heap_unlock(): void {
+export function rt_heap_unlock(): void {
 }

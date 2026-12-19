@@ -1,7 +1,7 @@
 // 16 类型别名与类型判定：alias、is、as
 alias UserId uint32
 alias Scores Map<string, int>
-alias IdList Array<int>
+alias IdList Vector<int>
 
 class Account {
     var id: UserId = 0
@@ -54,7 +54,7 @@ function main(): void {
         print("  " + k + " " + (string)scores[k])
     }
 
-    var accounts: Array<Account> = []
+    var accounts: Vector<Account> = []
     accounts.add(new Account(1, "甲"))
     accounts.add(new SavingsAccount(2, "乙", 4))
     accounts.add(new CreditAccount(3, "丙", 50000))

@@ -7,7 +7,7 @@ var g_udp_seen: string = ""
 var g_unix_path: string = ""
 
 function tcpServer(): void {
-    var st = g_tcp.accept()
+    var st = g_tcp.acceptSync()
     if st == nil {
         return
     }
@@ -26,7 +26,7 @@ function udpServer(): void {
 }
 
 function unixServer(): void {
-    var st = g_unix.accept()
+    var st = g_unix.acceptSync()
     if st == nil {
         return
     }
@@ -42,7 +42,7 @@ function main(): void {
     var tcpPort = g_tcp.port()
     print("tcp port allocated " + (string)(tcpPort > 0))
     var th = Thread.start(function(): void { tcpServer() })
-    var cli = tcp_connect("127.0.0.1", tcpPort)
+    var cli = tcp_connect_sync("127.0.0.1", tcpPort)
     print("tcp connected " + (string)(cli != nil))
     if cli != nil {
         net_stream_writeText(cli, "ping\n")
@@ -76,7 +76,7 @@ function main(): void {
     g_unix = new UnixListener(g_unix_path, 4)
     print("unix listen " + (string)g_unix.isOpen())
     var xh = Thread.start(function(): void { unixServer() })
-    var us = unix_connect(g_unix_path)
+    var us = unix_connect_sync(g_unix_path)
     print("unix connected " + (string)(us != nil))
     if us != nil {
         net_stream_writeText(us, "ping\n")

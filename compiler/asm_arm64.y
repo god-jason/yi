@@ -29,7 +29,7 @@ class A64Fixup {
 
 class Arm64Asm {
     var file: string = ""
-    var lines: Array<string>
+    var lines: Vector<string>
     var bag: DiagBag
     var w: CoffWriter
     var text: CoffSec
@@ -38,11 +38,11 @@ class Arm64Asm {
     var cur: CoffSec
     var labels: Map<string, string>
     var globals: Map<string, int>
-    var fixups: Array<A64Fixup>
+    var fixups: Vector<A64Fixup>
     var errors: int = 0
     var lineNo: int = 0
 
-    init(file: string, lines: Array<string>, bag: DiagBag) {
+    init(file: string, lines: Vector<string>, bag: DiagBag) {
         this.file = file
         this.lines = lines
         this.bag = bag
@@ -316,8 +316,8 @@ class Arm64Asm {
         this.cur.data.writeUint8(0)
     }
 
-    splitOps(rest: string): Array<string> {
-        var out: Array<string> = []
+    splitOps(rest: string): Vector<string> {
+        var out: Vector<string> = []
         var depth = 0
         var start = 0
         var i = 0
@@ -611,7 +611,7 @@ class Arm64Asm {
     }
 
     /* add/sub：寄存器或立即数 */
-    addSub(isAdd: bool, ops: Array<string>): void {
+    addSub(isAdd: bool, ops: Vector<string>): void {
         var rd = this.regNum(ops[0])
         var rn = this.regNum(ops[1])
         var o2 = ops[2]
@@ -720,7 +720,7 @@ class Arm64Asm {
         return this.immOf(this.trim(op.substring(p + 1, op.length - p - 1)))
     }
 
-    loadStore(mn: string, ops: Array<string>): void {
+    loadStore(mn: string, ops: Vector<string>): void {
         var op = ops[1]
         var rt = this.regNum(ops[0])
         var isD = this.dregNum(ops[0]) >= 0
@@ -757,7 +757,7 @@ class Arm64Asm {
         this.ins32(0x39000000 | ((scaled & 4095) << 10) | (base << 5) | rt)
     }
 
-    loadStorePair(mn: string, ops: Array<string>): void {
+    loadStorePair(mn: string, ops: Vector<string>): void {
         var t1 = this.regNum(ops[0])
         var t2 = this.regNum(ops[1])
         var op = ops[2]

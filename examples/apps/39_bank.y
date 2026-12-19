@@ -94,7 +94,7 @@ function operate(a: Account, op: string, amount: int): void {
 }
 
 function main(): void {
-    var accounts: Array<Account> = []
+    var accounts: Vector<Account> = []
     accounts.add(new Account(1, "甲", 1000))
     accounts.add(new Savings(2, "乙", 5000, 4))
     accounts.add(new Credit(3, "丙", 200, 3000))

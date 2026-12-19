@@ -4,7 +4,7 @@
 // 对象布局：kind 24（5） len 32  cap 40  data 48（指向 len 字节数据）
 // ============================================================================
 
-class Buffer {
+export class Buffer {
     var kind: int = 5
     var len: int = 0
     var cap: int = 0
@@ -189,5 +189,14 @@ class Buffer {
     /* 全部内容转为字符串 */
     text(): string {
         return this.textAt(0, this.len)
+    }
+
+    /* 转成原生字节数组（长度 = 当前 len，内容复制） */
+    toArray(): byte[] {
+        var out = new byte[](this.len)
+        if this.len > 0 {
+            rt_memcpy(Memory.load(out, 48), this.data, this.len)
+        }
+        return out
     }
 }

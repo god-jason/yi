@@ -78,13 +78,13 @@ export class UdpSocket {
     }
 
     /* 发送缓冲区前 n 字节 */
-    sendBytes(host: string, port: int, buf: Buffer, n: int): int {
+    sendBytes(host: string, port: int, buf: byte[], n: int): int {
         if !this.isOpen() || buf == nil {
             return -1
         }
         var len = n
-        if len < 0 || len > buf.length() {
-            len = buf.length()
+        if len < 0 || len > buf.length {
+            len = buf.length
         }
         return net_udp_send(this.s, host, port, buf.data, len)
     }

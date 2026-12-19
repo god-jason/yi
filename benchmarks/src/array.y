@@ -4,10 +4,10 @@ function main(): void {
     if os.argc() > 1 {
         n = os.argv(1).toInt()
     }
-    var a: Array<int> = []
+    var a: int[] = new int[](n)
     var i = 0
     while i < n {
-        a.add(i * 2)
+        a[i] = i * 2
         i += 1
     }
     var sum = 0

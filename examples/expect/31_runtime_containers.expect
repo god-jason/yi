@@ -1,15 +1,12 @@
-buffer len 9
+buffer len 6
 u8 65
 u16 16963
-u32 287454020
 textAt YI
-text len 9
+text len 6
 patched 66
-resized 3
-cleared 0
-bytes len 2
-byte0 89 byte1 73
-after set 74
+slice len 3
+empty len 0
+buffer abc / 3
 isSet 0
 after set 1
 after reset 0

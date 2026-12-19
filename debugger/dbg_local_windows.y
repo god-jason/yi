@@ -43,8 +43,8 @@ var lbe_exited: bool = false
 var lbe_exitCode: int = 0
 var lbe_started: bool = false
 /* 用户断点：地址 / 原字节 / 刚命中待重插的地址 */
-var lbe_bpAddr: Array<int> = []
-var lbe_bpOrig: Array<int> = []
+var lbe_bpAddr: Vector<int> = []
+var lbe_bpOrig: Vector<int> = []
 var lbe_bpReinsert: int = -1
 
 function lbeName(): string {
@@ -316,8 +316,8 @@ function lbeRegs(): string {
            (string)Memory.load(cp, 0xF0)
 }
 
-function lbeRead(addr: int, n: int): Array<int> {
-    var out: Array<int> = []
+function lbeRead(addr: int, n: int): Vector<int> {
+    var out: Vector<int> = []
     var i = 0
     while i < n * 8 {
         out.add(0)
@@ -338,7 +338,7 @@ function lbeRead(addr: int, n: int): Array<int> {
     return out
 }
 
-function lbeWrite(addr: int, bytes: Array<int>): bool {
+function lbeWrite(addr: int, bytes: Vector<int>): bool {
     if bytes.length == 0 {
         return false
     }
@@ -384,8 +384,8 @@ function lbeBreak(addr: int, enable: bool): bool {
     return true
 }
 
-function lbeBt(n: int): Array<int> {
-    var out: Array<int> = []
+function lbeBt(n: int): Vector<int> {
+    var out: Vector<int> = []
     var rbp = lbeReg("rbp")
     var i = 0
     while i < n && rbp > 0 {

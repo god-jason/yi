@@ -2,8 +2,15 @@
 // YI 标准库 —— fs/file_ext
 // 文件工具（平台无关）：行数、按行读写、复制、目录创建。
 //
-// 本文件的所有读写都**流式**进行：通过 FileStream 按块（默认 8 KiB）读取，
-// 不再把整个文件一次性读进内存；写入走流式写出/缓冲写。
+// 异步优先（async / await）：
+//   * 对外接口默认是 async（返回任务，需 await），在运行时以工作线程执行，
+//     不阻塞调用者；无线程平台（linux/none）由运行时同步执行，语义一致；
+//   * 每个接口同时提供 xxxSync 同步版本，供不支持 await 的场合
+//     （入口初始化、同步适配层）使用；
+//   * 模块内部实现统一走 xxxSync，避免无意义的线程开销。
+//
+// 本文件的所有读写都是**流式**的：通过 FileStream 按块（默认 8 KiB）读写，
+// 不把整个文件一次性读进内存。
 // ============================================================================
 
 /* 每次读写的块大小 */
@@ -11,7 +18,9 @@ export function file_chunk(): int {
     return 8192
 }
 
-export function file_readOr(path: string, fallback: string): string {
+/* ---------------------------------------------------------------- 同步实现 */
+
+export function file_readOr_sync(path: string, fallback: string): string {
     if !File.exists(path) {
         return fallback
     }
@@ -19,12 +28,12 @@ export function file_readOr(path: string, fallback: string): string {
 }
 
 /* 文本行数：末尾换行不计入空行（流式统计 '\n'，记住最后一个字节） */
-export function file_lineCount(path: string): int {
+export function file_lineCount_sync(path: string): int {
     var fs = FileStream.open(path)
     if !fs.isOpen() {
         return 0
     }
-    var chunk = new Buffer()
+    var chunk: byte[] = new byte[](file_chunk())
     var n = fs.read(chunk, file_chunk())
     if n <= 0 {
         fs.close()
@@ -52,10 +61,10 @@ export function file_lineCount(path: string): int {
 }
 
 /* 按行读取（流式：跨块的半行会拼到下一块） */
-export function file_readLines(path: string): Array<string> {
+export function file_readLines_sync(path: string): Vector<string> {
     var fs = FileStream.open(path)
     if !fs.isOpen() {
-        var empty: Array<string> = []
+        var empty: Vector<string> = []
         return empty
     }
     var lines = stream_lines(fs, file_chunk())
@@ -64,7 +73,7 @@ export function file_readLines(path: string): Array<string> {
 }
 
 /* 按行写出（用缓冲流，减少系统调用） */
-export function file_writeLines(path: string, lines: Array<string>): void {
+export function file_writeLines_sync(path: string, lines: Vector<string>): void {
     var fs = FileStream.create(path)
     if !fs.isOpen() {
         return
@@ -83,7 +92,7 @@ export function file_writeLines(path: string, lines: Array<string>): void {
 }
 
 /* 流式复制 */
-export function file_copy(src: string, dst: string): bool {
+export function file_copy_sync(src: string, dst: string): bool {
     if !File.exists(src) {
         return false
     }
@@ -94,7 +103,7 @@ export function file_copy(src: string, dst: string): bool {
 }
 
 /* 创建目录（逐级），已存在视为成功 */
-export function file_ensureDir(path: string): bool {
+export function file_ensureDir_sync(path: string): bool {
     if path.length == 0 {
         return false
     }
@@ -121,7 +130,7 @@ export function file_ensureDir(path: string): bool {
 }
 
 /* 追加一行（自动补换行；走追加流） */
-export function file_appendLine(path: string, line: string): void {
+export function file_appendLine_sync(path: string, line: string): void {
     var fs = FileStream.append(path)
     if !fs.isOpen() {
         return
@@ -132,16 +141,16 @@ export function file_appendLine(path: string, line: string): void {
     w.close()
 }
 
-/* 文本读写别名（更贴近常用命名） */
-export function file_readText(path: string): string {
+/* 文本读写 */
+export function file_readText_sync(path: string): string {
     return file_stream_readText(path, file_chunk())
 }
 
-export function file_writeText(path: string, text: string): void {
+export function file_writeText_sync(path: string, text: string): void {
     file_stream_writeText(path, text)
 }
 
-export function file_size(path: string): int {
+export function file_size_sync(path: string): int {
     if !File.exists(path) {
         return 0
     }
@@ -149,22 +158,22 @@ export function file_size(path: string): int {
 }
 
 /* 移动文件：复制后删除源 */
-export function file_move(src: string, dst: string): bool {
-    if !file_copy(src, dst) {
+export function file_move_sync(src: string, dst: string): bool {
+    if !file_copy_sync(src, dst) {
         return false
     }
     return File.remove(src)
 }
 
 /* 只保留前 n 行重写文件（流式扫描，读到 n 行即停止累积） */
-export function file_head(path: string, n: int): int {
+export function file_head_sync(path: string, n: int): int {
     var fs = FileStream.open(path)
     if !fs.isOpen() {
         return 0
     }
-    var lines: Array<string> = []
+    var lines: Vector<string> = []
     var cur = new Buffer()
-    var chunk = new Buffer()
+    var chunk: byte[] = new byte[](file_chunk())
     var stop = false
     var got = fs.read(chunk, file_chunk())
     while got > 0 && !stop {
@@ -202,12 +211,12 @@ export function file_head(path: string, n: int): int {
         lines.add(tail)
     }
     fs.close()
-    file_writeLines(path, lines)
+    file_writeLines_sync(path, lines)
     return lines.length
 }
 
 /* 统计文件中某子串出现次数（流式：只保留 needle-1 字节跨块尾巴） */
-export function file_countIn(path: string, needle: string): int {
+export function file_countIn_sync(path: string, needle: string): int {
     if needle.length == 0 {
         return 0
     }
@@ -217,7 +226,7 @@ export function file_countIn(path: string, needle: string): int {
     }
     var n = 0
     var carry = ""
-    var chunk = new Buffer()
+    var chunk: byte[] = new byte[](file_chunk())
     var got = fs.read(chunk, file_chunk())
     while got > 0 {
         var text = carry + chunk.textAt(0, got)
@@ -236,4 +245,71 @@ export function file_countIn(path: string, needle: string): int {
     }
     fs.close()
     return n
+}
+
+/* ---------------------------------------------------------------- 异步接口 */
+
+/* 读整个文本文件；不存在时返回 fallback */
+export async function file_readOr(path: string, fallback: string): string {
+    return file_readOr_sync(path, fallback)
+}
+
+/* 文本行数 */
+export async function file_lineCount(path: string): int {
+    return file_lineCount_sync(path)
+}
+
+/* 按行读取 */
+export async function file_readLines(path: string): Vector<string> {
+    return file_readLines_sync(path)
+}
+
+/* 按行写出 */
+export async function file_writeLines(path: string, lines: Vector<string>): void {
+    file_writeLines_sync(path, lines)
+}
+
+/* 流式复制 */
+export async function file_copy(src: string, dst: string): bool {
+    return file_copy_sync(src, dst)
+}
+
+/* 创建目录（逐级） */
+export async function file_ensureDir(path: string): bool {
+    return file_ensureDir_sync(path)
+}
+
+/* 追加一行 */
+export async function file_appendLine(path: string, line: string): void {
+    file_appendLine_sync(path, line)
+}
+
+/* 读整个文本文件 */
+export async function file_readText(path: string): string {
+    return file_readText_sync(path)
+}
+
+/* 写整个文本文件 */
+export async function file_writeText(path: string, text: string): void {
+    file_writeText_sync(path, text)
+}
+
+/* 文件大小 */
+export async function file_size(path: string): int {
+    return file_size_sync(path)
+}
+
+/* 移动文件 */
+export async function file_move(src: string, dst: string): bool {
+    return file_move_sync(src, dst)
+}
+
+/* 只保留前 n 行 */
+export async function file_head(path: string, n: int): int {
+    return file_head_sync(path, n)
+}
+
+/* 统计子串出现次数 */
+export async function file_countIn(path: string, needle: string): int {
+    return file_countIn_sync(path, needle)
 }

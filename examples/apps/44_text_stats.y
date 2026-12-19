@@ -1,5 +1,5 @@
 // 44 文本统计：字符/单词/行/最长行/词频 Top
-function longestLine(lines: Array<string>): string {
+function longestLine(lines: Vector<string>): string {
     var best = ""
     for l in lines {
         if l.length > best.length {
@@ -11,15 +11,15 @@ function longestLine(lines: Array<string>): string {
 
 function main(): void {
     var dir = "examples/build/tmp"
-    file_ensureDir(dir)
+    file_ensureDir_sync(dir)
     var path = path_join(dir, "notes.txt")
     var text = "YI 是一门静态类型语言。\n它支持类与接口。\n它还支持泛型容器。\n最后一行较短\n"
-    file_writeText(path, text)
+    file_writeText_sync(path, text)
 
-    var content = file_readOr(path, "")
-    var lines = file_readLines(path)
+    var content = file_readOr_sync(path, "")
+    var lines = file_readLines_sync(path)
 
-    print("文件大小 " + (string)file_size(path))
+    print("文件大小 " + (string)file_size_sync(path))
     print("行数 " + (string)lines.length)
     print("字符数 " + (string)content.length)
     print("不含空白字符数 " + (string)content.replace(" ", "").replace("\n", "").length)

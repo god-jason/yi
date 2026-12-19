@@ -186,7 +186,7 @@ interface Platform {              // 目标文件格式与工具链
 已支持：`var/let/const`、`function`、`class`（字段、`init`、方法、`override`、
 `super.init`/`super.method`、静态方法、`get/set`）、`struct`、`interface`（隐式实现、
 接口表派发）、`enum`、完整表达式（算术/比较/逻辑/位运算/三元/强转/成员/下标/调用/
-`new`/数组与映射字面量）、`if/else`、`while`、C 风格 `for`、`for in`（Range/Array/
+`new`/数组与映射字面量）、`if/else`、`while`、C 风格 `for`、`for in`（Range/Vector/
 Set/Map/string）、`break/continue/return`、`switch`（整数/字符串/枚举、多值 `case`、
 `default`、不贯穿）、`test "..."`、`print/assert/panic`、`Math/Number/Date/Timer/os/File`
 命名空间、`Buffer`、`File.readBytes/writeBytes/appendBytes`、`File.open/read/write/seek/
@@ -207,22 +207,28 @@ bitsF64`、顶层 `var` 全局、`class X<T>` 泛型类（擦除）、`List<T>`�
 | `throw` | `throw "消息"` / `throw errObj` | 走运行时 `panic`，进程退出码 2 |
 | `struct` | `struct Point { var x: int = 0 ... }` | 与 class 同一套语义（引用语义） |
 | 属性访问器 | `get fahrenheit(): int {...}` / `set ...` + `t.fahrenheit` | 读走 `get_prop()`，写走 `set_prop(v)` |
-| 泛型函数 | `function firstOf<T>(a: Array<T>): T` | 调用点推断并**单态化**克隆函数体 |
+| 泛型函数 | `function firstOf<T>(a: Vector<T>): T` | 调用点推断并**单态化**克隆函数体 |
 | `inline` | `inline function add1(x: int): int {...}` | 优化器在调用点展开（限单 `return` 顶层函数） |
-| 函数名作值 | `var fp = hello` | 顶层函数名求值为**函数地址**（`int`） |
-| `Call` | `Call(fp)` / `Call1(fp, arg)` | 按函数地址间接调用（无参 / 一个整型实参），返回 `int` |
+| 函数名作值 | `var f = function(): void { hello() }` | 函数类型值按**闭包**表示；裸函数名当值报 `S0062` |
+| `Memory.fnAddr` | `Memory.fnAddr(rt_task_entry)` | 取顶层函数地址（仅运行时/线程入口桩使用） |
 | `import` | `import "lib/util.y"` / `import core` / `import core as c` / `import core { arr_sum }` | 路径导入并入编译单元；包导入登记 `包名.成员` |
-| `export` | `export function add(...)` / `export class C {...}` | 声明对外可见：Windows PE 生成 `.edata` 导出目录；同时是**跨包可见性**开关（见下） |
+| `export` | `export function add(...)` / `export class C {...}` | **跨包可见性**开关；工程自身代码（包名为空）里的 export 另进 Windows PE `.edata` 导出表 |
+| `private` | `private function f()` / `private var x` | 顶层：仅本文件可见（`S0064`）；成员：仅本类可见（`S0065`） |
+| 注解 | `@meta class User { ... }` | 生成类型元数据表（每字段 40 字节：名字/标签/元素标签/元素2标签/偏移），供反射与 JSON·YAML 编解码使用 |
 | `extern "C"` | `extern "C" function puts(s: int): int` | 与 `extern function` 等价 |
 | `async`/`await` | `async function f(n: int): int` / `var t = f(1)` / `await t` | Windows 真线程；Linux/裸机同步执行；支持 int/float/string/对象/void |
 | `deinit` | `deinit() { ... }` | 对象局部变量离开作用域时逆序自动调用 |
 | `weak` | `weak var w = obj` / `weak var w: T = nil` | 非拥有引用，离开作用域不触发 deinit |
 | 包名 | 文件位于 `modules/<包>/` | 符号带包名前缀（函数/方法/类型/全局） |
 
-> `Array/Map/Set/List/Buffer/Bytes/Error/Event` 不是编译器内建类型，而是根目录
-> `runtime/*.y` 里的 YI 类（前四者是泛型类，类型参数按擦除处理）。它们
+> `Vector/Array/Map/Set/List/Buffer/Error/Event` 不是编译器内建类型，而是根目录
+> `runtime/*.y` 里的 YI 类（前五者是泛型类，类型参数按擦除处理）。它们
 > **只有类、没有 `rt_*` 自由函数**；下标、`for in`、数组/映射字面量等语法糖
 > 由代码生成直接调用 `get/set/add/length/keys/values` 等方法。
+>
+> 原生数组 `type[]` / `type[n]` 在语义层是 `T.kind == "narr"`（`Array<T>` 实例，
+> 带 `esz` 元素宽度与 `etag` 装箱标签）；`new type[n]` 由代码生成分配紧凑缓冲，
+> 下标读写与 `for in` 直接按 `esz` 访存（1 字节用 `load8/store8`，其余 8 字节）。
 >
 > 泛型约定：`T` 在运行期是 16 字节装箱值的**地址**；runtime 包内允许把裸指针当
 > 泛型值传，runtime 之外的代码传值给泛型形参时由代码生成自动装箱，读时按标签拆箱。
@@ -248,7 +254,7 @@ export var g_count: int = 0
 | 引用方 → 被引用符号所在包 | 规则 |
 | --- | --- |
 | 同包（`modules/<pkg>/` 内部任意文件） | 直接可见，不需要 export |
-| `runtime` 包的符号 | 对所有包豁免（`Array/Map/Buffer/...` 与 `rt_*` 内部原语） |
+| `runtime` 包的符号 | 对所有包豁免（`Vector/Map/Buffer/...` 与 `rt_*` 内部原语） |
 | 空包（用户程序、`compiler/` 工程自身代码） | 全局可见；它们引用 modules 时仍要求对方 export |
 | 其它包 → modules 包 | **必须 export**，否则报 `S0060` |
 
@@ -259,14 +265,13 @@ export var g_count: int = 0
 
 尚未实现（标注"诊断"的会给出明确报错）：
 
-- 语句：`try/catch/finally`（诊断）、解构声明（诊断）
-- 函数：泛型约束 `where T: I`（诊断）、`Callback` 类型的函数指针调用、
-  函数重载（同名后者覆盖）、可变参数 `...`；
-  **命名函数赋给 `function(...)` 类型值**（当前函数类型值按闭包 `env[0]=代码地址`
-  解释，裸函数名传进去会崩；替代写法是用接口或 `Call(addr)`）
+- 函数：泛型约束 `where T: I`（校验）、`Callback` 类型的函数指针调用、
+  函数重载、可变参数 `...`；
+  **命名函数赋给 `function(...)` 类型值**（函数类型值按闭包 `env[0]=代码地址`
+  解释，裸函数名报 `S0062`；用匿名函数包装或接口）
 - 类型：`Ptr<T>`/`&`/`*`/`unsafe`、固定长度数组 `T[N]`（按动态数组处理）、
   `Object` 根类型（按 `any`）、`int8/16/32`、`float32`（统一 64 位存储）
-- 类与接口：泛型 Interface、接口聚合、可见性检查、`override` 校验、ARC（引用计数）
+- 类与接口：泛型 Interface、ARC（引用计数）
 - 并发：`run`、`Task` API（除 `await` 外）、事件总线
 - 模块：ELF 导出表、导出名改写、Struct/Ptr 的 C 映射、链接外部静态库
 - 集合：函数式 `map/filter/reduce`（可用 Lambda 手写）

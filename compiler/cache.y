@@ -51,8 +51,8 @@ function yar_hashFile(path: string): int {
 }
 
 /* 同一批源文件的内容哈希列表 */
-function yar_hashes(files: Array<string>): Array<int> {
-    var out: Array<int> = []
+function yar_hashes(files: Vector<string>): Vector<int> {
+    var out: Vector<int> = []
     for f in files {
         out.add(yar_hashFile(f))
     }
@@ -96,7 +96,7 @@ class YarCache {
     }
 
     /* 命中则返回 COFF 对象字节，否则返回 nil */
-    load(unit: string, target: string, buildId: int, hashes: Array<int>): Buffer {
+    load(unit: string, target: string, buildId: int, hashes: Vector<int>): Buffer {
         var p = this.pathOf(unit, target)
         if !File.exists(p) {
             return nil
@@ -145,7 +145,7 @@ class YarCache {
         return out
     }
 
-    save(unit: string, target: string, buildId: int, hashes: Array<int>, obj: Buffer): void {
+    save(unit: string, target: string, buildId: int, hashes: Vector<int>, obj: Buffer): void {
         if obj == nil {
             return
         }

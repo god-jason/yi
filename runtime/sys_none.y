@@ -10,29 +10,29 @@
 
 /* ---------------------------------------------------------------- 文件 */
 
-function rt_os_open(path: int, flags: int, mode: int): int {
+export function rt_os_open(path: int, flags: int, mode: int): int {
     return -1
 }
 
-function rt_os_close(fd: int): int {
+export function rt_os_close(fd: int): int {
     return -1
 }
 
-function rt_os_read(fd: int, buf: int, n: int): int {
+export function rt_os_read(fd: int, buf: int, n: int): int {
     return -1
 }
 
-function rt_os_write(fd: int, buf: int, n: int): int {
+export function rt_os_write(fd: int, buf: int, n: int): int {
     return -1
 }
 
-function rt_os_lseek(fd: int, off: int, whence: int): int {
+export function rt_os_lseek(fd: int, off: int, whence: int): int {
     return -1
 }
 
 /* ---------------------------------------------------------------- 文件 */
 
-function rt_file_exists(path: int): int {
+export function rt_file_exists(path: int): int {
     var fd = rt_os_open(path, 0, 0)
     if fd < 0 {
         return 0
@@ -41,7 +41,7 @@ function rt_file_exists(path: int): int {
     return 1
 }
 
-function rt_file_read_all_path(path: int): int {
+export function rt_file_read_all_path(path: int): int {
     var fd = rt_os_open(path, 0, 0)
     if fd < 0 {
         return ""
@@ -65,7 +65,7 @@ function rt_file_read_all_path(path: int): int {
     return rt_str_from_cstr(buf, got)
 }
 
-function rt_file_write_text(path: int, text: int): void {
+export function rt_file_write_text(path: int, text: int): void {
     /* O_WRONLY|O_CREAT|O_TRUNC = 1|64|512 */
     var fd = rt_os_open(path, 577, 420)
     if fd < 0 {
@@ -83,7 +83,7 @@ function rt_file_write_text(path: int, text: int): void {
     rt_os_close(fd)
 }
 
-function rt_file_append_text(path: int, text: int): void {
+export function rt_file_append_text(path: int, text: int): void {
     /* O_WRONLY|O_CREAT|O_APPEND = 1|64|1024 */
     var fd = rt_os_open(path, 1089, 420)
     if fd < 0 {
@@ -101,16 +101,16 @@ function rt_file_append_text(path: int, text: int): void {
     rt_os_close(fd)
 }
 
-function rt_file_remove(path: int): int {
+export function rt_file_remove(path: int): int {
     return 0
 }
 
 /* 列目录：裸机无文件系统 */
-function rt_file_list(path: int): int {
+export function rt_file_list(path: int): int {
     return ""
 }
 
-function rt_file_size(path: int): int {
+export function rt_file_size(path: int): int {
     var fd = rt_os_open(path, 0, 0)
     if fd < 0 {
         return -1
@@ -120,7 +120,7 @@ function rt_file_size(path: int): int {
     return n
 }
 
-function rt_file_read_bytes(path: int): int {
+export function rt_file_read_bytes(path: int): int {
     var b = new Buffer()
     var fd = rt_os_open(path, 0, 0)
     if fd < 0 {
@@ -145,7 +145,7 @@ function rt_file_read_bytes(path: int): int {
     return b
 }
 
-function rt_file_write_bytes(path: int, buf: int): void {
+export function rt_file_write_bytes(path: int, buf: int): void {
     var fd = rt_os_open(path, 577, 420)
     if fd < 0 {
         return
@@ -162,7 +162,7 @@ function rt_file_write_bytes(path: int, buf: int): void {
     rt_os_close(fd)
 }
 
-function rt_file_append_bytes(path: int, buf: int): void {
+export function rt_file_append_bytes(path: int, buf: int): void {
     var fd = rt_os_open(path, 1089, 420)
     if fd < 0 {
         return
@@ -182,36 +182,36 @@ function rt_file_append_bytes(path: int, buf: int): void {
 /* ---------------------------------------------------------------- 进程 */
 
 /* 环境变量：裸机没有环境表，一律为空 */
-function rt_envp(): int {
+export function rt_envp(): int {
     return 0
 }
 
-function rt_os_getenv(name: int): int {
+export function rt_os_getenv(name: int): int {
     return ""
 }
 
-function rt_os_getcwd(): int {
+export function rt_os_getcwd(): int {
     return ""
 }
 
-function rt_os_getpid(): int {
+export function rt_os_getpid(): int {
     return rt_plat_getpid()
 }
 
-function rt_os_exit(code: int): void {
+export function rt_os_exit(code: int): void {
     rt_plat_exit(code)
 }
 
 /* system(cmd)：裸机没有 shell，直接返回失败 */
-function rt_os_run(cmd: int): int {
+export function rt_os_run(cmd: int): int {
     return -1
 }
 
-function rt_os_mkdir(path: int): int {
+export function rt_os_mkdir(path: int): int {
     return 0
 }
 
-function rt_os_setenv(name: int, value: int): int {
+export function rt_os_setenv(name: int, value: int): int {
     /* 静态链接进程无法修改环境表，返回失败 */
     return 0
 }
@@ -219,12 +219,12 @@ function rt_os_setenv(name: int, value: int): int {
 /* ---------------------------------------------------------------- 时间 */
 
 /* 时间：裸机没有 RTC 访问，固定返回 0（1970-01-01 00:00:00 UTC） */
-function rt_time_seconds(): int {
+export function rt_time_seconds(): int {
     return 0
 }
 
 /* civil_from_days：天数 → (年, 月, 日)，Howard Hinnant 算法 */
-function rt_days_from_civil(y: int, m: int, d: int): int {
+export function rt_days_from_civil(y: int, m: int, d: int): int {
     var yy = y
     if m <= 2 {
         yy -= 1
@@ -244,7 +244,7 @@ function rt_days_from_civil(y: int, m: int, d: int): int {
 }
 
 /* 填充与 struct tm 相同布局的 40 字节结构（只填用到的字段） */
-function rt_localtime(t: int): int {
+export function rt_localtime(t: int): int {
     var tm = rt_alloc(48)
     var i = 0
     while i < 48 {
@@ -290,20 +290,20 @@ function rt_localtime(t: int): int {
 
 /* ---------------------------------------------------------------- 随机数 */
 
-var g_rand_state: int = 1
+export var g_rand_state: int = 1
 
-function rt_rand_seed(s: int): void {
+export function rt_rand_seed(s: int): void {
     g_rand_state = (s * 6364136223846793005 + 1442695040888963407) | 1
 }
 
-function rt_rand_next(): int {
+export function rt_rand_next(): int {
     g_rand_state = g_rand_state * 6364136223846793005 + 1442695040888963407
     return (g_rand_state >> 33) & 2147483647
 }
 
 /* ---------------------------------------------------------------- 数学 */
 
-function rt_math_floor(v: float): float {
+export function rt_math_floor(v: float): float {
     var f = (float)((int)v)
     if f > v {
         return f - 1.0
@@ -311,7 +311,7 @@ function rt_math_floor(v: float): float {
     return f
 }
 
-function rt_math_ceil(v: float): float {
+export function rt_math_ceil(v: float): float {
     var f = (float)((int)v)
     if f < v {
         return f + 1.0
@@ -320,7 +320,7 @@ function rt_math_ceil(v: float): float {
 }
 
 /* 牛顿迭代开方 */
-function rt_math_sqrt(v: float): float {
+export function rt_math_sqrt(v: float): float {
     if v <= 0.0 {
         return 0.0
     }
@@ -337,7 +337,7 @@ function rt_math_sqrt(v: float): float {
 }
 
 /* e^x：范围归约到 [-ln2/2, ln2/2] 后泰勒展开 */
-function rt_math_exp(v: float): float {
+export function rt_math_exp(v: float): float {
     if v > 700.0 {
         return 1.0e308
     }
@@ -374,7 +374,7 @@ function rt_math_exp(v: float): float {
 }
 
 /* ln(x)：把 x 归约到 [1,2)，用 atanh 级数 */
-function rt_math_log(v: float): float {
+export function rt_math_log(v: float): float {
     if v <= 0.0 {
         return 0.0
     }
@@ -401,11 +401,11 @@ function rt_math_log(v: float): float {
     return 2.0 * sum + (float)k * 0.6931471805599453
 }
 
-function rt_math_log10(v: float): float {
+export function rt_math_log10(v: float): float {
     return rt_math_log(v) * 0.4342944819032518
 }
 
-function rt_math_pow(a: float, b: float): float {
+export function rt_math_pow(a: float, b: float): float {
     if b == 0.0 {
         return 1.0
     }
@@ -433,7 +433,7 @@ function rt_math_pow(a: float, b: float): float {
     return r
 }
 
-function rt_math_sin(v: float): float {
+export function rt_math_sin(v: float): float {
     var x = v
     var k = (int)(x / 6.283185307179586)
     x = x - (float)k * 6.283185307179586
@@ -448,7 +448,7 @@ function rt_math_sin(v: float): float {
     return s
 }
 
-function rt_math_cos(v: float): float {
+export function rt_math_cos(v: float): float {
     var x = v
     var k = (int)(x / 6.283185307179586)
     x = x - (float)k * 6.283185307179586
@@ -463,7 +463,7 @@ function rt_math_cos(v: float): float {
     return s
 }
 
-function rt_math_tan(v: float): float {
+export function rt_math_tan(v: float): float {
     var c = rt_math_cos(v)
     if c == 0.0 {
         return 0.0
@@ -472,26 +472,30 @@ function rt_math_tan(v: float): float {
 }
 
 /* ------------------------------------------------- 文件流（裸机：不支持） */
-function rt_file_open(path: int, mode: int): int {
+export function rt_file_open(path: int, mode: int): int {
     return -1
 }
 
-function rt_file_close(h: int): int {
+export function rt_file_close(h: int): int {
     return -1
 }
 
-function rt_file_read(h: int, buf: int, n: int): int {
+export function rt_file_read(h: int, buf: int, n: int): int {
     return -1
 }
 
-function rt_file_write(h: int, buf: int): int {
+export function rt_file_read_into(h: int, buf: int, n: int): int {
     return -1
 }
 
-function rt_file_seek(h: int, off: int, whence: int): int {
+export function rt_file_write(h: int, buf: int): int {
     return -1
 }
 
-function rt_file_flush(h: int): int {
+export function rt_file_seek(h: int, off: int, whence: int): int {
+    return -1
+}
+
+export function rt_file_flush(h: int): int {
     return -1
 }

@@ -1342,7 +1342,7 @@ static int32_t gen_addr(Gen *G, Node *e) {
     }
 }
 
-/* 存储到目标（含 Array / Map 下标与属性 setter） */
+/* 存储到目标（含 Vector / Map 下标与属性 setter） */
 static void gen_store_to(Gen *G, Node *target, int32_t val, Type *vt) {
     if (!target) return;
     if (target->kind == N_INDEX) {

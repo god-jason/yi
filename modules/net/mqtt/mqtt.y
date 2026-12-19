@@ -147,8 +147,8 @@ export class MqttClient {
     }
 
     /* 连接并完成 CONNECT/CONNACK 握手 */
-    connect(host: string, port: int): bool {
-        this.st = tcp_connect(host, port)
+    connectSync(host: string, port: int): bool {
+        this.st = tcp_connect_sync(host, port)
         if this.st == nil {
             return false
         }
@@ -177,7 +177,7 @@ export class MqttClient {
     }
 
     /* 发布 QoS0 消息 */
-    publish(topic: string, payload: string): bool {
+    publishSync(topic: string, payload: string): bool {
         if !this.isConnected() {
             return false
         }
@@ -186,7 +186,7 @@ export class MqttClient {
     }
 
     /* 订阅（QoS0），等 SUBACK */
-    subscribe(topic: string): bool {
+    subscribeSync(topic: string): bool {
         if !this.isConnected() {
             return false
         }
@@ -214,7 +214,7 @@ export class MqttClient {
     }
 
     /* 等一条 PUBLISH（其它控制包跳过）；连接断开返回 nil */
-    next(): MqttMessage {
+    nextSync(): MqttMessage {
         if !this.isConnected() {
             return nil
         }
@@ -232,7 +232,7 @@ export class MqttClient {
     }
 
     /* 心跳，等 PINGRESP */
-    ping(): bool {
+    pingSync(): bool {
         if !this.isConnected() {
             return false
         }
@@ -241,6 +241,29 @@ export class MqttClient {
         }
         var p = mqtt_nextPacket(this.st)
         return p != nil && p.typ == 208
+    }
+
+    /* ---------------------------------------------------------------- 异步接口 */
+    /* 网络等待都在工作线程里完成，await 期间调用者不被阻塞 */
+
+    async connect(host: string, port: int): bool {
+        return this.connectSync(host, port)
+    }
+
+    async publish(topic: string, payload: string): bool {
+        return this.publishSync(topic, payload)
+    }
+
+    async subscribe(topic: string): bool {
+        return this.subscribeSync(topic)
+    }
+
+    async next(): MqttMessage {
+        return this.nextSync()
+    }
+
+    async ping(): bool {
+        return this.pingSync()
     }
 
     disconnect(): void {

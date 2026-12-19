@@ -34,7 +34,7 @@ function parseRow(line: string): Row {
 
 function main(): void {
     var csv = "张三,研发,18000\n李四,销售,12000\n王五,研发,22000\n赵六,销售,9000\n孙七,财务,15000"
-    var rows: Array<Row> = []
+    var rows: Vector<Row> = []
     for line in csv.split("\n") {
         if line.trim().length > 0 {
             rows.add(parseRow(line))
@@ -83,8 +83,8 @@ function main(): void {
         out = out + r.text() + "\n"
     }
     var path = "examples/build/tmp/report.csv"
-    file_ensureDir("examples/build/tmp")
-    file_writeText(path, out)
-    print("写文件行数 " + (string)file_lineCount(path))
-    print("文件里含研发 " + (string)(file_readOr(path, "").contains("研发")))
+    file_ensureDir_sync("examples/build/tmp")
+    file_writeText_sync(path, out)
+    print("写文件行数 " + (string)file_lineCount_sync(path))
+    print("文件里含研发 " + (string)(file_readOr_sync(path, "").contains("研发")))
 }

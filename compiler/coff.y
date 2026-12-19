@@ -39,7 +39,7 @@ class CoffRel {
 class CoffSec {
     var name: string = ""
     var data: Buffer
-    var relocs: Array<CoffRel>
+    var relocs: Vector<CoffRel>
     var chars: int = 0
     var virtSize: int = 0
 
@@ -83,8 +83,8 @@ class CoffSym {
 // COFF 目标文件写出
 // =========================================================================== */
 class CoffWriter {
-    var syms: Array<CoffSym>
-    var secs: Array<CoffSec>
+    var syms: Vector<CoffSym>
+    var secs: Vector<CoffSec>
     var strtab: Buffer
     var strmap: Map<string, int>
     var machine: int = 0x8664
@@ -279,8 +279,8 @@ class CoffWriter {
 // COFF 目标文件读入（链接器使用）
 // =========================================================================== */
 class CoffImage {
-    var secs: Array<CoffSec>
-    var syms: Array<CoffSym>
+    var secs: Vector<CoffSec>
+    var syms: Vector<CoffSym>
     var ok: bool = false
 
     init() {

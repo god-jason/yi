@@ -40,7 +40,7 @@ extern function FindClose(handle: int): int
 
 /* ---------------------------------------------------------------- 文件 */
 
-function rt_file_exists(path: int): int {
+export function rt_file_exists(path: int): int {
     var fp = fopen(rt_cstr(path), rt_cstr("rb"))
     if fp == 0 {
         return 0
@@ -49,7 +49,7 @@ function rt_file_exists(path: int): int {
     return 1
 }
 
-function rt_file_read_all_path(path: int): int {
+export function rt_file_read_all_path(path: int): int {
     var fp = fopen(rt_cstr(path), rt_cstr("rb"))
     if fp == 0 {
         return ""
@@ -70,7 +70,7 @@ function rt_file_read_all_path(path: int): int {
     return rt_str_from_cstr(buf, got)
 }
 
-function rt_file_write_text(path: int, text: int): void {
+export function rt_file_write_text(path: int, text: int): void {
     var fp = fopen(rt_cstr(path), rt_cstr("wb"))
     if fp == 0 {
         return
@@ -82,7 +82,7 @@ function rt_file_write_text(path: int, text: int): void {
     fclose(fp)
 }
 
-function rt_file_append_text(path: int, text: int): void {
+export function rt_file_append_text(path: int, text: int): void {
     var fp = fopen(rt_cstr(path), rt_cstr("ab"))
     if fp == 0 {
         return
@@ -94,7 +94,7 @@ function rt_file_append_text(path: int, text: int): void {
     fclose(fp)
 }
 
-function rt_file_remove(path: int): int {
+export function rt_file_remove(path: int): int {
     if remove(rt_cstr(path)) == 0 {
         return 1
     }
@@ -103,7 +103,7 @@ function rt_file_remove(path: int): int {
 
 /* 列目录：返回以 "\n" 分隔的文件名（跳过 "." 与 ".."）；目录不可读返回 ""
  * WIN32_FIND_DATAA 的 cFileName 在偏移 44，缓冲按 352 字节分配。 */
-function rt_file_list(path: int): int {
+export function rt_file_list(path: int): int {
     var p = rt_cstr(path)
     var n = rt_strlen(p)
     var pat = rt_alloc(n + 3)
@@ -144,7 +144,7 @@ function rt_file_list(path: int): int {
     return out.text()
 }
 
-function rt_file_size(path: int): int {
+export function rt_file_size(path: int): int {
     var fp = fopen(rt_cstr(path), rt_cstr("rb"))
     if fp == 0 {
         return -1
@@ -155,7 +155,7 @@ function rt_file_size(path: int): int {
     return n
 }
 
-function rt_file_read_bytes(path: int): int {
+export function rt_file_read_bytes(path: int): int {
     var b = new Buffer()
     var fp = fopen(rt_cstr(path), rt_cstr("rb"))
     if fp == 0 {
@@ -177,7 +177,7 @@ function rt_file_read_bytes(path: int): int {
     return b
 }
 
-function rt_file_write_bytes(path: int, buf: int): void {
+export function rt_file_write_bytes(path: int, buf: int): void {
     var fp = fopen(rt_cstr(path), rt_cstr("wb"))
     if fp == 0 {
         return
@@ -189,7 +189,7 @@ function rt_file_write_bytes(path: int, buf: int): void {
     fclose(fp)
 }
 
-function rt_file_append_bytes(path: int, buf: int): void {
+export function rt_file_append_bytes(path: int, buf: int): void {
     var fp = fopen(rt_cstr(path), rt_cstr("ab"))
     if fp == 0 {
         return
@@ -203,7 +203,7 @@ function rt_file_append_bytes(path: int, buf: int): void {
 
 /* ---------------------------------------------------------------- 进程 */
 
-function rt_os_getenv(name: int): int {
+export function rt_os_getenv(name: int): int {
     var p = getenv(rt_cstr(name))
     if p == 0 {
         return ""
@@ -211,7 +211,7 @@ function rt_os_getenv(name: int): int {
     return rt_string_new_static(p)
 }
 
-function rt_os_getcwd(): int {
+export function rt_os_getcwd(): int {
     var buf = rt_alloc(1024)
     if _getcwd(buf, 1024) == 0 {
         return ""
@@ -219,26 +219,26 @@ function rt_os_getcwd(): int {
     return rt_string_new_static(buf)
 }
 
-function rt_os_getpid(): int {
+export function rt_os_getpid(): int {
     return rt_plat_getpid()
 }
 
-function rt_os_exit(code: int): void {
+export function rt_os_exit(code: int): void {
     rt_plat_exit(code)
 }
 
-function rt_os_run(cmd: int): int {
+export function rt_os_run(cmd: int): int {
     return system(rt_cstr(cmd))
 }
 
-function rt_os_mkdir(path: int): int {
+export function rt_os_mkdir(path: int): int {
     if _mkdir(rt_cstr(path)) == 0 {
         return 1
     }
     return 0
 }
 
-function rt_os_setenv(name: int, value: int): int {
+export function rt_os_setenv(name: int, value: int): int {
     if _putenv_s(rt_cstr(name), rt_cstr(value)) == 0 {
         return 1
     }
@@ -247,12 +247,12 @@ function rt_os_setenv(name: int, value: int): int {
 
 /* ---------------------------------------------------------------- 时间 */
 
-function rt_time_seconds(): int {
+export function rt_time_seconds(): int {
     return time(0)
 }
 
 /* struct tm 指针（msvcrt 的 _localtime64 形参是 __time64_t*） */
-function rt_localtime(t: int): int {
+export function rt_localtime(t: int): int {
     var tv = rt_alloc(8)
     Memory.store(tv, 0, t)
     var tm = _localtime64(tv)
@@ -262,53 +262,53 @@ function rt_localtime(t: int): int {
 
 /* ---------------------------------------------------------------- 随机数 */
 
-function rt_rand_seed(s: int): void {
+export function rt_rand_seed(s: int): void {
     srand(s)
 }
 
-function rt_rand_next(): int {
+export function rt_rand_next(): int {
     return rand()
 }
 
 /* ---------------------------------------------------------------- 数学 */
 
-function rt_math_floor(v: float): float {
+export function rt_math_floor(v: float): float {
     return floor(v)
 }
 
-function rt_math_ceil(v: float): float {
+export function rt_math_ceil(v: float): float {
     return ceil(v)
 }
 
-function rt_math_sqrt(v: float): float {
+export function rt_math_sqrt(v: float): float {
     return sqrt(v)
 }
 
-function rt_math_pow(a: float, b: float): float {
+export function rt_math_pow(a: float, b: float): float {
     return pow(a, b)
 }
 
-function rt_math_sin(v: float): float {
+export function rt_math_sin(v: float): float {
     return sin(v)
 }
 
-function rt_math_cos(v: float): float {
+export function rt_math_cos(v: float): float {
     return cos(v)
 }
 
-function rt_math_tan(v: float): float {
+export function rt_math_tan(v: float): float {
     return tan(v)
 }
 
-function rt_math_log(v: float): float {
+export function rt_math_log(v: float): float {
     return log(v)
 }
 
-function rt_math_log10(v: float): float {
+export function rt_math_log10(v: float): float {
     return log10(v)
 }
 
-function rt_math_exp(v: float): float {
+export function rt_math_exp(v: float): float {
     return exp(v)
 }
 
@@ -320,18 +320,18 @@ function rt_math_exp(v: float): float {
  *   rt_file_write(h, buf)    写出 buf 的前 len 字节，返回写入字节数。 */
 extern function fflush(fp: int): int
 
-function rt_file_open(path: int, mode: int): int {
+export function rt_file_open(path: int, mode: int): int {
     return fopen(rt_cstr(path), rt_cstr(mode))
 }
 
-function rt_file_close(h: int): int {
+export function rt_file_close(h: int): int {
     if h == 0 {
         return -1
     }
     return fclose(h)
 }
 
-function rt_file_read(h: int, buf: int, n: int): int {
+export function rt_file_read(h: int, buf: int, n: int): int {
     if h == 0 || n <= 0 {
         return -1
     }
@@ -343,7 +343,19 @@ function rt_file_read(h: int, buf: int, n: int): int {
     return got
 }
 
-function rt_file_write(h: int, buf: int): int {
+/* 读入固定长度的数组：只写数据区，不修改数组长度（原生数组长度不可变） */
+export function rt_file_read_into(h: int, buf: int, n: int): int {
+    if h == 0 || n <= 0 {
+        return -1
+    }
+    var got = fread(Memory.load(buf, 48), 1, n, h)
+    if got < 0 {
+        return -1
+    }
+    return got
+}
+
+export function rt_file_write(h: int, buf: int): int {
     if h == 0 {
         return -1
     }
@@ -354,7 +366,7 @@ function rt_file_write(h: int, buf: int): int {
     return fwrite(Memory.load(buf, 48), 1, n, h)
 }
 
-function rt_file_seek(h: int, off: int, whence: int): int {
+export function rt_file_seek(h: int, off: int, whence: int): int {
     if h == 0 {
         return -1
     }
@@ -364,7 +376,7 @@ function rt_file_seek(h: int, off: int, whence: int): int {
     return ftell(h)
 }
 
-function rt_file_flush(h: int): int {
+export function rt_file_flush(h: int): int {
     if h == 0 {
         return -1
     }

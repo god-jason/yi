@@ -53,11 +53,11 @@ interface AsmBackend {
     brCmpD(op: string, a: int, b: int, l: string): void
 
     // ---- 调用 ----
-    placeArgs(offs: Array<int>, floats: Array<bool>): void
+    placeArgs(offs: Vector<int>, floats: Vector<bool>): void
     /* C ABI 实参放置：整数与浮点各自独立计数（混合签名必须用这个） */
-    placeArgsC(offs: Array<int>, floats: Array<bool>): void
+    placeArgsC(offs: Vector<int>, floats: Vector<bool>): void
     /* 系统调用：offs[0] = 调用号，offs[1..6] = 实参；返回值在 takeRet 取 */
-    syscall(offs: Array<int>): void
+    syscall(offs: Vector<int>): void
     endArgs(): void
     call(sym: string): void
     /* 间接调用：调用槽 off 里存放的函数地址（用于函数指针/线程入口，无实参） */
@@ -94,7 +94,7 @@ interface AsmBackend {
 }
 
 class BackendTable {
-    create(arch: string, os: string, out: Array<string>): AsmBackend {
+    create(arch: string, os: string, out: Vector<string>): AsmBackend {
         if arch == "x86" {
             return new X86Backend(os, out)
         }

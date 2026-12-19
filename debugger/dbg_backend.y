@@ -72,14 +72,14 @@ function beReg(name: string): int {
 }
 
 /* 读 n 个 8 字节字（返回每个字的字节数组拼接后的字节串由调用方组装） */
-function beRead(addr: int, n: int): Array<int> {
+function beRead(addr: int, n: int): Vector<int> {
     if g_remote {
         return rbeRead(addr, n)
     }
     return lbeRead(addr, n)
 }
 
-function beWrite(addr: int, bytes: Array<int>): bool {
+function beWrite(addr: int, bytes: Vector<int>): bool {
     if g_remote {
         return rbeWrite(addr, bytes)
     }
@@ -93,7 +93,7 @@ function beBreak(addr: int, enable: bool): bool {
     return lbeBreak(addr, enable)
 }
 
-function beBt(n: int): Array<int> {
+function beBt(n: int): Vector<int> {
     if g_remote {
         return rbeBt(n)
     }

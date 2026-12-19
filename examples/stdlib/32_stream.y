@@ -2,7 +2,7 @@
 //   Stream: read(buf,size) / write(buf) / seek(off,whence) / flush() / close()
 function main(): void {
     var dir = "examples/build/tmp"
-    file_ensureDir(dir)
+    file_ensureDir_sync(dir)
     var path = path_join(dir, "stream.txt")
 
     /* --- 1) 文件流写入：BufferedWriter 分批写，最后 flush 落盘 */
@@ -29,17 +29,16 @@ function main(): void {
     var fs = FileStream.open(path)
     print("seek " + (string)fs.seek(6, SeekWhence.BEGIN))
     var b = stream_readExact(fs, 4)
-    print("exact " + b.textAt(0, b.length()))
+    print("exact " + b.textAt(0, b.length))
     print("end " + (string)fs.seek(-6, SeekWhence.END))
     var tail = stream_readExact(fs, 16)
-    print("tail " + tail.textAt(0, tail.length()))
+    print("tail " + tail.textAt(0, tail.length))
     print("remaining " + (string)fs.remaining())
     fs.close()
 
     /* --- 4) 内存流：写入 + 回绕 + 读到末尾（不落盘） */
     var mem = new MemoryStream()
-    var buf = new Buffer()
-    buf.writeString("memory-stream")
+    var buf: byte[] = bytes_ofString("memory-stream")
     print("write " + (string)mem.write(buf))
     mem.seek(0, SeekWhence.BEGIN)
     print("memory '" + stream_readText(mem, 4) + "'")
@@ -67,7 +66,7 @@ function main(): void {
     print("writeText " + (string)file_stream_writeText(path_join(dir, "w.txt"), "x\ny\nz"))
     print("readText " + file_stream_readText(path_join(dir, "w.txt"), 2).replace("\n", "/"))
     print("copyFile " + (string)file_stream_copy(path, path_join(dir, "c2.txt"), 4))
-    print("lines " + (string)file_lineCount(path_join(dir, "c2.txt")))
+    print("lines " + (string)file_lineCount_sync(path_join(dir, "c2.txt")))
 
     /* --- 8) deinit 自动关闭：作用域结束即落盘；using 也可用于流 */
     writeAuto(path_join(dir, "auto.txt"))

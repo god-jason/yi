@@ -4,13 +4,16 @@
 // 统一字节流抽象（对应设计文档 22.7）。所有 IO（文件、网络、内存）都通过同一
 // 组接口接入，调用方只依赖 Stream：
 //
-//   read(buf, size)  → int   读入 buf（调用方提供并复用），返回实际字节数；
-//                            0 = EOF；负数 = 错误
-//   write(buf)       → int   写出 buf 的前 length() 字节，返回实际写入字节数；
-//                            写不完时调用方继续写剩余部分
-//   seek(off, whence)→ int   返回新的绝对位置；不支持定位的流返回 -1
-//   flush()                  刷出缓冲
-//   close()                  关闭（必须幂等）
+//   read(buf: byte[], size) → int  读入 buf（调用方提供、长度固定），返回实际
+//                                  字节数；0 = EOF；负数 = 错误
+//   write(buf: byte[])      → int  写出 buf 的全部字节，返回实际写入字节数；
+//                                  写不完时调用方继续写剩余部分
+//   seek(off, whence)       → int  返回新的绝对位置；不支持定位的流返回 -1
+//   flush()                        刷出缓冲
+//   close()                        关闭（必须幂等）
+//
+// 字节载体是原生数组 byte[]（紧凑 1 字节元素、长度不可变）；需要"边读边追加"
+// 的地方在实现内部使用可增长的 Buffer，最后再转成 byte[]。
 //
 // 具体实现：
 //   modules/stream/memory_stream.y    MemoryStream（内存流，可 seek）
@@ -28,11 +31,11 @@ export enum SeekWhence: int {
 
 /* 只读/只写/定位/刷新/关闭：五个细粒度接口，便于只依赖其中一部分 */
 export interface Reader {
-    read(buf: Buffer, size: int): int
+    read(buf: byte[], size: int): int
 }
 
 export interface Writer {
-    write(buf: Buffer): int
+    write(buf: byte[]): int
 }
 
 export interface Seeker {
@@ -49,8 +52,8 @@ export interface Closer {
 
 /* 完整流：上述五个接口的组合体（YI 暂不支持接口聚合，这里直接声明全部方法） */
 export interface Stream {
-    read(buf: Buffer, size: int): int
-    write(buf: Buffer): int
+    read(buf: byte[], size: int): int
+    write(buf: byte[]): int
     seek(offset: int, whence: int): int
     flush(): void
     close(): void
@@ -58,61 +61,63 @@ export interface Stream {
 
 /* ---------------------------------------------------------------- 工具函数 */
 
-/* 读到手尾：返回累积的 Buffer（内部按 chunk 分块，不一次性预估文件大小） */
-export function stream_readAll(s: Stream, chunk: int): Buffer {
-    var out = new Buffer()
+/* 读到手尾：返回累积的字节数组（内部按 chunk 分块，不一次性预估文件大小） */
+export function stream_readAll(s: Stream, chunk: int): byte[] {
     var size = chunk
     if size <= 0 {
         size = 8192
     }
-    var tmp = new Buffer()
+    var out = new Buffer()
+    var tmp: byte[] = new byte[](size)
     var n = s.read(tmp, size)
     while n > 0 {
-        out.appendBytes(tmp, 0, n)
+        out.writeBytes(tmp.data, n)
         n = s.read(tmp, size)
     }
-    return out
+    return out.toArray()
 }
 
 /* 读到 EOF 并转成文本 */
 export function stream_readText(s: Stream, chunk: int): string {
     var b = stream_readAll(s, chunk)
-    return b.textAt(0, b.length())
+    return b.textAt(0, b.length)
 }
 
 /* 精确读 n 字节（不足 n 表示已到 EOF，返回实际读到的内容） */
-export function stream_readExact(s: Stream, n: int): Buffer {
+export function stream_readExact(s: Stream, n: int): byte[] {
     var out = new Buffer()
     var left = n
-    var tmp = new Buffer()
     while left > 0 {
-        var got = s.read(tmp, left)
+        var want = left
+        if want > 8192 {
+            want = 8192
+        }
+        var tmp: byte[] = new byte[](want)
+        var got = s.read(tmp, want)
         if got <= 0 {
             break
         }
-        out.appendBytes(tmp, 0, got)
+        out.writeBytes(tmp.data, got)
         left -= got
     }
-    return out
+    return out.toArray()
 }
 
 /* 写出整段文本，返回实际写入字节数 */
 export function stream_writeText(s: Stream, text: string): int {
-    var b = new Buffer()
-    b.writeString(text)
+    var b: byte[] = bytes_ofString(text)
     return stream_writeAll(s, b)
 }
 
-/* 写出整个 Buffer，处理"只写入一部分"的情况 */
-export function stream_writeAll(s: Stream, b: Buffer): int {
-    var n = b.length()
+/* 写出整个字节数组，处理"只写入一部分"的情况 */
+export function stream_writeAll(s: Stream, b: byte[]): int {
+    var n = b.length
     if n <= 0 {
         return 0
     }
     var done = 0
     while done < n {
-        var part = new Buffer()
-        part.appendBytes(b, done, n - done)
+        var part = b.slice(done, n - done)
         var w = s.write(part)
         if w <= 0 {
             return done
@@ -129,14 +134,14 @@ export function stream_copy(src: Stream, dst: Stream, chunk: int): int {
         size = 8192
     }
     var total = 0
-    var tmp = new Buffer()
+    var tmp: byte[] = new byte[](size)
     var n = src.read(tmp, size)
     while n > 0 {
+        var part = tmp.slice(0, n)
         var done = 0
         while done < n {
-            var part = new Buffer()
-            part.appendBytes(tmp, done, n - done)
-            var w = dst.write(part)
+            var seg = part.slice(done, n - done)
+            var w = dst.write(seg)
             if w <= 0 {
                 return total
             }
@@ -155,7 +160,7 @@ export function stream_discard(s: Stream, chunk: int): int {
         size = 8192
     }
     var total = 0
-    var tmp = new Buffer()
+    var tmp: byte[] = new byte[](size)
     var n = s.read(tmp, size)
     while n > 0 {
         total += n
@@ -167,7 +172,7 @@ export function stream_discard(s: Stream, chunk: int): int {
 /* 按行读取一行（\n 分隔，去掉行尾 \r）。EOF 或空行都返回 ""，
  * 需要区分时用 stream_readLineInto 的返回值（0 = EOF，1 = 有内容）。 */
 export function stream_readLineInto(s: Stream, maxBytes: int): string {
-    var one = new Buffer()
+    var one: byte[] = new byte[](1)
     var out = new Buffer()
     var limit = maxBytes
     if limit <= 0 {
@@ -185,7 +190,7 @@ export function stream_readLineInto(s: Stream, maxBytes: int): string {
         }
         n = s.read(one, 1)
     }
-    var line = out.textAt(0, out.length())
+    var line = out.text()
     if line.endsWith("\r") {
         return line.substring(0, line.length - 1)
     }
@@ -197,21 +202,21 @@ export function stream_readLine(s: Stream): string {
 }
 
 /* 文本行：按行流式读取整个流（去掉行尾 \r，末尾换行不产生空行） */
-export function stream_lines(s: Stream, chunk: int): Array<string> {
-    var out: Array<string> = []
+export function stream_lines(s: Stream, chunk: int): Vector<string> {
+    var out: Vector<string> = []
     var size = chunk
     if size <= 0 {
         size = 8192
     }
     var cur = new Buffer()
-    var tmp = new Buffer()
+    var tmp: byte[] = new byte[](size)
     var n = s.read(tmp, size)
     while n > 0 {
         var i = 0
         while i < n {
             var c = tmp.getUint8(i)
             if c == 10 {
-                var line = cur.textAt(0, cur.length())
+                var line = cur.text()
                 if line.endsWith("\r") {
                     line = line.substring(0, line.length - 1)
                 }
@@ -225,7 +230,7 @@ export function stream_lines(s: Stream, chunk: int): Array<string> {
         n = s.read(tmp, size)
     }
     if cur.length() > 0 {
-        var tail = cur.textAt(0, cur.length())
+        var tail = cur.text()
         if tail.endsWith("\r") {
             tail = tail.substring(0, tail.length - 1)
         }
@@ -235,7 +240,7 @@ export function stream_lines(s: Stream, chunk: int): Array<string> {
 }
 
 /* 用流读取一个文件的全部文本（便捷入口，等价于 FileStream + stream_readText） */
-export function stream_joinLines(lines: Array<string>): string {
+export function stream_joinLines(lines: Vector<string>): string {
     var text = ""
     var i = 0
     while i < lines.length {

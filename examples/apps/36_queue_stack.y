@@ -1,6 +1,6 @@
 // 36 栈与队列：数组实现 + 循环队列 + 括号匹配
 class Stack {
-    var items: Array<int> = []
+    var items: Vector<int> = []
 
     push(v: int): void {
         this.items.add(v)
@@ -32,7 +32,7 @@ class Stack {
 }
 
 class Queue {
-    var items: Array<int> = []
+    var items: Vector<int> = []
 
     enqueue(v: int): void {
         this.items.add(v)

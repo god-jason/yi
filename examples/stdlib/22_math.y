@@ -24,7 +24,7 @@ function main(): void {
     print("内置 abs/min/max " + (string)Math.abs(-3) + " " + (string)Math.min(2, 9) + " " +
           (string)Math.max(2, 9))
 
-    var primes: Array<int> = []
+    var primes: Vector<int> = []
     for n in 2..=30 {
         if math_isPrime(n) {
             primes.add(n)

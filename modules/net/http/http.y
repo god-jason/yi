@@ -9,8 +9,8 @@
 // ============================================================================
 
 export class HttpHeaders {
-    var names: Array<string>
-    var values: Array<string>
+    var names: Vector<string>
+    var values: Vector<string>
 
     init() {
         this.names = []
@@ -172,7 +172,7 @@ export function http_urlDecode(s: string): string {
         }
         i += 1
     }
-    return out.textAt(0, out.length())
+    return out.text()
 }
 
 /* 只转义非保留字符之外的部分（够用即可） */

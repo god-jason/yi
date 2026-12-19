@@ -5,7 +5,7 @@
 //   data 指向 cap 个 32 字节条目（只用前 16 字节存值，空槽 tag = -1）。
 // ============================================================================
 
-class Set<T> {
+export class Set<T> {
     var kind: int = 4
     var len: int = 0
     var cap: int = 0
@@ -184,8 +184,8 @@ class Set<T> {
         this.len = 0
     }
 
-    values(): Array<T> {
-        var out = new Array<T>()
+    values(): Vector<T> {
+        var out = new Vector<T>()
         var i = 0
         while i < this.cap {
             if Memory.load(this.data + i * 32, 0) != -1 {
@@ -196,7 +196,7 @@ class Set<T> {
         return out
     }
 
-    static from(src: Array<any>): Set<T> {
+    static from(src: Vector<any>): Set<T> {
         var out = new Set<T>()
         var n = src.length
         var i = 0
@@ -206,4 +206,11 @@ class Set<T> {
         }
         return out
     }
+}
+
+/* ---------------------------------------------------------------- 装箱桥接
+ * 参数是 16 字节装箱值的地址（见 map.y 的说明：int → 泛型形参位直通）。 */
+export function rt_set_put(sp: int, vb: int): void {
+    var s = sp as Set<string>
+    s.add(vb)
 }

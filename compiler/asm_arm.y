@@ -28,7 +28,7 @@ class ArmFixup {
 
 class ArmAsm {
     var file: string = ""
-    var lines: Array<string>
+    var lines: Vector<string>
     var bag: DiagBag
     var w: CoffWriter
     var text: CoffSec
@@ -37,11 +37,11 @@ class ArmAsm {
     var cur: CoffSec
     var labels: Map<string, string>
     var globals: Map<string, int>
-    var fixups: Array<ArmFixup>
+    var fixups: Vector<ArmFixup>
     var errors: int = 0
     var lineNo: int = 0
 
-    init(file: string, lines: Array<string>, bag: DiagBag) {
+    init(file: string, lines: Vector<string>, bag: DiagBag) {
         this.file = file
         this.lines = lines
         this.bag = bag
@@ -330,8 +330,8 @@ class ArmAsm {
         this.cur.data.writeUint8(0)
     }
 
-    splitOps(rest: string): Array<string> {
-        var out: Array<string> = []
+    splitOps(rest: string): Vector<string> {
+        var out: Vector<string> = []
         var depth = 0
         var start = 0
         var i = 0
@@ -713,7 +713,7 @@ class ArmAsm {
     }
 
     /* mov：立即数 / 寄存器 / sp */
-    movOp(cond: int, ops: Array<string>): void {
+    movOp(cond: int, ops: Vector<string>): void {
         var rd = this.regNum(ops[0])
         var o1 = this.trim(ops[1])
         if o1.startsWith("#") {
@@ -724,7 +724,7 @@ class ArmAsm {
         this.ins32((cond << 28) | 0x01A00000 | (rd << 12) | rm)
     }
 
-    loadStoreOp(mn: string, ops: Array<string>): void {
+    loadStoreOp(mn: string, ops: Vector<string>): void {
         var rd = this.regNum(ops[0])
         var op = this.trim(ops[1])
         if op.startsWith("=") {
@@ -756,7 +756,7 @@ class ArmAsm {
     }
 
     /* vmov：d0,r4,r5（两个核心寄存器）/ s0,r4 / r4,s0 */
-    vmovOp(ops: Array<string>): void {
+    vmovOp(ops: Vector<string>): void {
         if ops.length == 3 {
             var d = this.dregNum(ops[0])
             var rt = this.regNum(ops[1])

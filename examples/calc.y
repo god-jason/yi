@@ -26,7 +26,7 @@ class Tk {
 class Scanner {
     var src: string = ""
     var pos: int = 0
-    var toks: Array<Tk>
+    var toks: Vector<Tk>
 
     init(src: string) {
         this.src = src
@@ -41,7 +41,7 @@ class Scanner {
         return c == 32 || c == 9 || c == 13 || c == 10
     }
 
-    scanAll(): Array<Tk> {
+    scanAll(): Vector<Tk> {
         while this.pos < this.src.length {
             var c = this.src.charCodeAt(this.pos)
             if this.isSpace(c) {
@@ -78,11 +78,11 @@ class Scanner {
 
 // 语法分析 + 立即求值
 class Parser {
-    var toks: Array<Tk>
+    var toks: Vector<Tk>
     var i: int = 0
     var error: string = ""
 
-    init(toks: Array<Tk>) {
+    init(toks: Vector<Tk>) {
         this.toks = toks
     }
 
@@ -193,7 +193,7 @@ function main(): void {
         print(text + " = " + (string)evaluate(text))
         return
     }
-    var samples: Array<string> = ["1 + 2 * 3", "(1 + 2) * 3", "-4 + 10 % 3", "2 * (3 + 4) - 5 / 2"]
+    var samples: Vector<string> = ["1 + 2 * 3", "(1 + 2) * 3", "-4 + 10 % 3", "2 * (3 + 4) - 5 / 2"]
     for s in samples {
         print(s + " = " + (string)evaluate(s))
     }

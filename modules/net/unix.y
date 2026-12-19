@@ -36,8 +36,13 @@ export class UnixListener {
         return !this.closed && this.s >= 0
     }
 
-    /* 阻塞等待一个连接；失败返回 nil */
-    accept(): NetStream {
+    /* 等待一个连接（异步）；失败返回 nil */
+    async accept(): NetStream {
+        return this.acceptSync()
+    }
+
+    /* 阻塞等待一个连接（同步）；失败返回 nil */
+    acceptSync(): NetStream {
         if !this.isOpen() {
             return nil
         }
@@ -68,8 +73,13 @@ export function unix_listen(path: string, backlog: int): UnixListener {
     return new UnixListener(path, backlog)
 }
 
-/* 连接 Unix 域路径，失败返回 nil */
-export function unix_connect(path: string): NetStream {
+/* 连接 Unix 域路径（异步），失败返回 nil */
+export async function unix_connect(path: string): NetStream {
+    return unix_connect_sync(path)
+}
+
+/* 连接 Unix 域路径（同步），失败返回 nil */
+export function unix_connect_sync(path: string): NetStream {
     var s = net_unix_connect(path)
     if s < 0 {
         return nil

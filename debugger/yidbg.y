@@ -13,7 +13,7 @@
 // 符号来自 <目标>.dbg（yi 编译时自动生成，远程调试时请把 .dbg 一并放到本地）。
 // ============================================================================
 
-var g_bpAddr: Array<int> = []
+var g_bpAddr: Vector<int> = []
 var g_line: Buffer
 var g_args: string = ""
 
@@ -24,7 +24,7 @@ function usage(): void {
 
 function printRegs(): void {
     var s = dbgSplit(beRegs())
-    var names: Array<string> = ["rip", "rsp", "rbp", "rax", "rbx", "rcx", "rdx",
+    var names: Vector<string> = ["rip", "rsp", "rbp", "rax", "rbx", "rcx", "rdx",
                                 "rsi", "rdi", "r8", "r9", "r10", "r11",
                                 "r12", "r13", "r14", "r15"]
     var i = 0

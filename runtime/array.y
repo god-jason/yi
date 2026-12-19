@@ -1,162 +1,132 @@
 // ============================================================================
-// YI 运行时（YI 语言实现）—— 动态数组类 Array<T>
+// YI 运行时（YI 语言实现）—— 原生数组类 Array<T>
 //
-// 对象布局（与 core.y 的打印/反射约定一致）：
-//   kind 24（2=Array） len 32  cap 40  data 48
-//   data 指向 len 个 16 字节装箱值 {tag, payload}
+// 语言层的 type[] / type[n] 就是 Array<T> 的实例（编译期自动实例化）：
+//   var buf: uint8[] = new uint8[128]     // 128 字节的紧凑缓冲
+//   buf.length / buf.cap                   // 长度与容量（字段）
+//   var all = a + b                        // 拼接：产生新数组，原数组不变
 //
-// 泛型参数按"擦除"处理：T 的运行时表示是指向 16 字节装箱值的指针，
-// 类型只参与静态检查与调用点的装箱/拆箱。
+// 长度**不可变**：数组在 new 时确定长度，之后没有 push/pop 之类的原地增长方法。
+// 需要变化的集合请用 Vector<T>（装箱动态数组），或通过 + / concat / slice / map /
+// filter 产生新数组。
+//
+// 与 Vector<T> 的区别：元素不做 16 字节装箱，而是按元素宽度紧凑存放
+// （byte/uint8/int8/bool 为 1 字节，其余受支持类型为 8 字节）。
+//
+// 对象布局（与 codegen 的内联下标访问约定一致）：
+//   kind 24（10=Array） length 32  cap 40  data 48  esz 56（元素字节宽度）
+//   etag 64（元素装箱标签：0 nil、1 bool、2 int、3 uint、4 float、5 ref）
+//
+// 泛型参数按"擦除"处理：方法内的 T 形参仍是 16 字节装箱值的指针
+// （调用点负责装箱），方法体按 etag/esz 还原成原始值。
 // ============================================================================
 
-class Array<T> {
-    var kind: int = 2
-    var len: int = 0
+export class Array<T> {
+    var kind: int = 10
+    var length: int = 0
     var cap: int = 0
     var data: int = 0
-
-    length(): int {
-        return this.len
-    }
+    var esz: int = 8
+    var etag: int = 2
 
     isEmpty(): bool {
-        return this.len == 0
+        return this.length == 0
     }
 
-    /* 预留容量：cap 不足时倍增扩容并搬运已有元素 */
-    reserve(need: int): void {
-        if need <= this.cap {
+    /* ---------------------------------------------------- 原始值读写（内部） */
+
+    loadRaw(i: int): int {
+        if i < 0 || i >= this.length {
+            return 0
+        }
+        var p = this.data + i * this.esz
+        if this.esz == 1 {
+            return Memory.load8(p, 0)
+        }
+        return Memory.load(p, 0)
+    }
+
+    storeRaw(i: int, v: int): void {
+        if i < 0 || i >= this.length {
             return
         }
-        var nc = this.cap * 2
-        if nc < 8 {
-            nc = 8
+        var p = this.data + i * this.esz
+        if this.esz == 1 {
+            Memory.store8(p, 0, v & 255)
+        } else {
+            Memory.store(p, 0, v)
         }
-        while nc < need {
-            nc = nc * 2
-        }
-        /* 原地倍增：旧缓冲正好位于 bump 顶部时直接向后延伸，免申请免拷贝。
-         * bump 顶部是多线程共享状态，扩展必须与 rt_alloc 用同一把锁串行化。 */
-        if this.data != 0 {
-            rt_heap_lock()
-            if this.data + this.cap * 16 == g_bump && this.data + nc * 16 <= g_bump_end {
-                g_bump = this.data + nc * 16
-                this.cap = nc
-                rt_heap_unlock()
-                return
-            }
-            rt_heap_unlock()
-        }
-        var nd = rt_alloc(nc * 16)
-        if this.len > 0 && this.data != 0 {
-            rt_memcpy(nd, this.data, this.len * 16)
-        }
-        if this.data != 0 {
-            rt_free(this.data)
-        }
-        this.cap = nc
-        this.data = nd
     }
 
-    add(v: T): void {
-        if this.len == this.cap {
-            this.reserve(this.len + 1)
-        }
-        /* 元素就是 16 字节装箱值：直接搬两个 8 字节字，省掉 rt_box_copy 调用 */
-        var e = this.data + this.len * 16
-        Memory.store(e, 0, Memory.load(v, 0))
-        Memory.store(e, 8, Memory.load(v, 8))
-        this.len += 1
+    /* 把第 i 个元素装箱后返回 16 字节箱的指针（方法返回 T 的约定） */
+    boxAt(i: int): T {
+        var bp = rt_alloc(16)
+        Memory.store(bp, 0, this.etag)
+        Memory.store(bp, 8, this.loadRaw(i))
+        return bp
     }
 
-    get(i: int): T {
-        if i < 0 || i >= this.len {
-            return rt_nil_box()
-        }
-        return this.data + i * 16
-    }
-
-    set(i: int, v: T): void {
-        if i < 0 || i >= this.len {
-            return
-        }
-        rt_box_copy(this.data + i * 16, v)
-    }
-
-    insert(i: int, v: T): void {
-        var pos = i
-        if pos < 0 {
-            pos = 0
-        }
-        if pos > this.len {
-            pos = this.len
-        }
-        if this.len == this.cap {
-            this.reserve(this.len + 1)
-        }
-        var k = this.len
-        while k > pos {
-            var d = this.data + k * 16
-            var s = this.data + (k - 1) * 16
-            Memory.store(d, 0, Memory.load(s, 0))
-            Memory.store(d, 8, Memory.load(s, 8))
-            k -= 1
-        }
-        var pe = this.data + pos * 16
-        Memory.store(pe, 0, Memory.load(v, 0))
-        Memory.store(pe, 8, Memory.load(v, 8))
-        this.len += 1
-    }
-
-    remove(i: int): void {
-        if i < 0 || i >= this.len {
-            return
-        }
-        var k = i
-        while k + 1 < this.len {
-            rt_box_copy(this.data + k * 16, this.data + (k + 1) * 16)
-            k += 1
-        }
-        this.len -= 1
-    }
-
-    /* 删除首个等值元素，返回是否删除成功 */
-    removeValue(v: T): bool {
-        var i = this.indexOf(v)
-        if i < 0 {
-            return false
-        }
-        this.remove(i)
-        return true
-    }
-
-    clear(): void {
-        this.len = 0
-    }
-
-    /* 装箱值相等（字符串按内容比较） */
-    sameBox(a: int, b: int): bool {
-        var ta = Memory.load(a, 0)
-        var tb = Memory.load(b, 0)
-        if ta != tb {
-            return false
-        }
-        var va = Memory.load(a, 8)
-        var vb = Memory.load(b, 8)
-        if va == vb {
+    /* 原始值相等（引用元素按字符串内容比较） */
+    sameRaw(a: int, b: int): bool {
+        if a == b {
             return true
         }
-        if ta == 5 && va != 0 && vb != 0 && Memory.load(va, 24) == 1 &&
-           Memory.load(vb, 24) == 1 {
-            return rt_string_eq(va, vb) != 0
+        if this.etag == 5 && a != 0 && b != 0 &&
+           Memory.load(a, 24) == 1 && Memory.load(b, 24) == 1 {
+            return rt_string_eq(a, b) != 0
         }
         return false
     }
 
+    /* 内部：按给定长度新建同类型数组（长度即容量，内容清零） */
+    makeLike(n: int): Array<T> {
+        var out = new Array<T>()
+        out.esz = this.esz
+        out.etag = this.etag
+        out.length = n
+        out.cap = n
+        var bytes = n * this.esz
+        if bytes < 8 {
+            bytes = 8
+        }
+        var d = rt_alloc(bytes)
+        rt_memset(d, 0, bytes)
+        out.data = d
+        return out
+    }
+
+    /* -------------------------------------------------------------- 常规操作 */
+
+    get(i: int): T {
+        if i < 0 || i >= this.length {
+            return rt_nil_box()
+        }
+        return this.boxAt(i)
+    }
+
+    set(i: int, v: T): void {
+        this.storeRaw(i, Memory.load(v, 8))
+    }
+
+    last(): T {
+        if this.length == 0 {
+            return rt_nil_box()
+        }
+        return this.boxAt(this.length - 1)
+    }
+
+    first(): T {
+        if this.length == 0 {
+            return rt_nil_box()
+        }
+        return this.boxAt(0)
+    }
+
     indexOf(v: T): int {
+        var raw = Memory.load(v, 8)
         var i = 0
-        while i < this.len {
-            if this.sameBox(this.data + i * 16, v) {
+        while i < this.length {
+            if this.sameRaw(this.loadRaw(i), raw) {
                 return i
             }
             i += 1
@@ -168,55 +138,206 @@ class Array<T> {
         return this.indexOf(v) >= 0
     }
 
-    /* 反转（原地）：直接交换两个 8 字节字，不分配临时箱 */
-    reverse(): void {
+    /* 拼接：返回新数组（长度 = 两段之和） */
+    concat(other: Array<T>): Array<T> {
+        var m = 0
+        if other != nil {
+            m = other.length
+        }
+        var out = this.makeLike(this.length + m)
         var i = 0
-        var j = this.len - 1
-        while i < j {
-            var a = this.data + i * 16
-            var b = this.data + j * 16
-            var t0 = Memory.load(a, 0)
-            var t1 = Memory.load(a, 8)
-            Memory.store(a, 0, Memory.load(b, 0))
-            Memory.store(a, 8, Memory.load(b, 8))
-            Memory.store(b, 0, t0)
-            Memory.store(b, 8, t1)
+        while i < this.length {
+            out.storeRaw(i, this.loadRaw(i))
             i += 1
-            j -= 1
         }
-    }
-
-    /* 尾部元素（空数组返回 nil 箱） */
-    last(): T {
-        if this.len == 0 {
-            return rt_nil_box()
+        var k = 0
+        while k < m {
+            out.storeRaw(this.length + k, other.loadRaw(k))
+            k += 1
         }
-        return this.data + (this.len - 1) * 16
+        return out
     }
 
-    /* 弹出尾部元素并删除（返回装箱指针） */
-    pop(): T {
-        return this.last()
-    }
+    /* ------------------------------------------------------------ 高阶遍历
+     * 回调按原始值（int）传递：原生数组一般用于基础类型。
+     * 引用类型元素（string / 对象）在回调里是裸指针。 */
 
-    copy(): Array<T> {
-        var out = new Array<T>()
+    foreach(f: function(int): void): void {
         var i = 0
-        while i < this.len {
-            out.add(this.data + i * 16)
+        while i < this.length {
+            f(this.loadRaw(i))
+            i += 1
+        }
+    }
+
+    map(f: function(int): int): Array<T> {
+        var out = this.makeLike(this.length)
+        var i = 0
+        while i < this.length {
+            out.storeRaw(i, f(this.loadRaw(i)))
             i += 1
         }
         return out
     }
 
-    static from(src: Array<any>): Array<T> {
-        var out = new Array<T>()
-        var n = src.length
+    filter(f: function(int): bool): Array<T> {
+        /* 先按最大长度分配，最后把 length 收窄到实际命中数（构造期内部操作） */
+        var out = this.makeLike(this.length)
+        var k = 0
+        var i = 0
+        while i < this.length {
+            var v = this.loadRaw(i)
+            if f(v) {
+                out.storeRaw(k, v)
+                k += 1
+            }
+            i += 1
+        }
+        out.length = k
+        out.cap = k
+        return out
+    }
+
+    reduce(init: int, f: function(int, int): int): int {
+        var acc = init
+        var i = 0
+        while i < this.length {
+            acc = f(acc, this.loadRaw(i))
+            i += 1
+        }
+        return acc
+    }
+
+    slice(begin: int, cnt: int): Array<T> {
+        var st = begin
+        if st < 0 {
+            st = 0
+        }
+        var end = begin + cnt
+        if cnt < 0 || end > this.length {
+            end = this.length
+        }
+        var n = end - st
+        if n < 0 {
+            n = 0
+        }
+        var out = this.makeLike(n)
         var i = 0
         while i < n {
-            out.add(src[i])
+            out.storeRaw(i, this.loadRaw(st + i))
             i += 1
         }
         return out
     }
+
+    /* 元素按文本拼接（数值元素直接格式化，引用元素按字符串内容） */
+    join(sep: string): string {
+        var out = ""
+        var i = 0
+        while i < this.length {
+            if i > 0 {
+                out = out + sep
+            }
+            out = out + this.textOf(this.loadRaw(i))
+            i += 1
+        }
+        return out
+    }
+
+    textOf(v: int): string {
+        if this.etag == 5 {
+            return Memory.asString(v)
+        }
+        if this.etag == 4 {
+            return (string)Memory.bitsF64(v)
+        }
+        if this.etag == 1 {
+            return (string)(v != 0)
+        }
+        return (string)v
+    }
+
+    /* -------------------------------------------------------- 字节视图辅助 */
+
+    getUint8(off: int): int {
+        return this.loadRaw(off)
+    }
+
+    setUint8(off: int, v: int): void {
+        this.storeRaw(off, v & 255)
+    }
+
+    /* 取某段字节的文本（不改变数组） */
+    textAt(off: int, cnt: int): string {
+        var st = off
+        var ln = cnt
+        if st < 0 {
+            st = 0
+        }
+        if st >= this.length || ln <= 0 {
+            return ""
+        }
+        if st + ln > this.length {
+            ln = this.length - st
+        }
+        var o = rt_str_alloc(ln)
+        rt_memcpy(Memory.load(o, 48), this.data + st * this.esz, ln)
+        return o
+    }
+
+    text(): string {
+        return this.textAt(0, this.length)
+    }
+}
+
+/* ---------------------------------------------------------------- 运行时入口 */
+
+/* 数组拼接：a + b 的运行时实现（返回新的 Array 对象指针） */
+export function rt_narr_concat(a: int, b: int): int {
+    var al = Memory.load(a, 32)
+    var bl = Memory.load(b, 32)
+    var esz = Memory.load(a, 56)
+    var n = al + bl
+    var out = new Array<int>()
+    out.length = n
+    out.cap = n
+    out.esz = esz
+    out.etag = Memory.load(a, 64)
+    var bytes = n * esz
+    if bytes < 8 {
+        bytes = 8
+    }
+    var d = rt_alloc(bytes)
+    if al > 0 {
+        rt_memcpy(d, Memory.load(a, 48), al * esz)
+    }
+    if bl > 0 {
+        rt_memcpy(d + al * esz, Memory.load(b, 48), bl * esz)
+    }
+    out.data = d
+    return out
+}
+
+/* 文本 → 字节数组（长度为字符串字节数）：字符串与 byte[] 的互转入口 */
+export function bytes_ofString(s: string): byte[] {
+    var n = 0
+    if s != nil {
+        n = Memory.load(s, 32)
+    }
+    var out = new Array<int>()
+    out.length = n
+    out.cap = n
+    out.esz = 1
+    out.etag = 3
+    var bytes = n
+    if bytes < 8 {
+        bytes = 8
+    }
+    var d = rt_alloc(bytes)
+    rt_memset(d, 0, bytes)
+    if n > 0 {
+        rt_memcpy(d, Memory.load(s, 48), n)
+    }
+    out.data = d
+    return out
 }

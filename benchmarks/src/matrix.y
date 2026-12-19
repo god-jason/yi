@@ -5,9 +5,9 @@ function main(): void {
         n = os.argv(1).toInt()
     }
     var total = n * n
-    var a: Array<int> = []
-    var b: Array<int> = []
-    var c: Array<int> = []
+    var a: Vector<int> = []
+    var b: Vector<int> = []
+    var c: Vector<int> = []
     var i = 0
     while i < total {
         a.add((i * 7 + 3) % 97)

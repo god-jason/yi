@@ -1,6 +1,6 @@
 // 27 标准库 encoding/base64：Base64 与十六进制编解码
 function main(): void {
-    var samples: Array<string> = ["", "a", "ab", "abc", "Hello, YI!", "你好 YI"]
+    var samples: Vector<string> = ["", "a", "ab", "abc", "Hello, YI!", "你好 YI"]
     for s in samples {
         var enc = base64_encode(s)
         var dec = base64_decode(enc)

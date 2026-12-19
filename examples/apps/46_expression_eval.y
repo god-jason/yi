@@ -1,6 +1,6 @@
 // 46 表达式求值：词法切分 + 递归下降（支持 + - * / 与括号、一元负号）
 class Parser2 {
-    var toks: Array<string> = []
+    var toks: Vector<string> = []
     var pos: int = 0
     var failed: bool = false
 
@@ -130,7 +130,7 @@ class Parser2 {
 
 function main(): void {
     var p = new Parser2()
-    var exprs: Array<string> = ["1+2*3", "(1+2)*3", "10/4", "-3+10", "2*(3+(4-1))",
+    var exprs: Vector<string> = ["1+2*3", "(1+2)*3", "10/4", "-3+10", "2*(3+(4-1))",
                                 "1/0", "1+", "abc", "((1+2)"]
     for e in exprs {
         var v = p.eval(e)

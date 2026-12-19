@@ -95,7 +95,7 @@ const char *sema_iface_table_label(Sema *S, ClassInfo *cls, ClassInfo *iface) {
 }
 
 /* 为所有 (具体类, 接口) 组合登记接口表：
- * 保证把对象放进 Array<接口> / any 后仍可动态派发，
+ * 保证把对象放进 Vector<接口> / any 后仍可动态派发，
  * 而不依赖代码里是否出现过显式转换。 */
 static void register_all_iface_tables(Sema *S) {
     for (int32_t i = 0; i < S->classes.len; i++) {
@@ -205,10 +205,10 @@ static Type *make_func_type(Sema *S, Node *decl) {
         Type *pt = p->a ? sema_resolve_type_node(S, p->a) : S->t_any;
         if (p->flags & NF_VARARGS) {
             Type *arr = ty_new(S, TY_CLASS);
-            ClassInfo *aci = sema_find_class(S, "Array");
+            ClassInfo *aci = sema_find_class(S, "Vector");
             arr->cls = aci;
             arr->elem = pt;
-            arr->name = arena_printf(S->a, "Array<%s>", type_display(pt));
+            arr->name = arena_printf(S->a, "Vector<%s>", type_display(pt));
             pt = arr;
             ft->varargs = true;
         }

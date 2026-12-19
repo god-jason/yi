@@ -10,38 +10,38 @@
 // ============================================================================
 
 /* 堆区间：默认从 8 MiB 到 64 MiB；用户入口可先调 rt_none_set_heap 覆盖 */
-var g_none_heap: int = 8388608
-var g_none_heap_end: int = 67108864
+export var g_none_heap: int = 8388608
+export var g_none_heap_end: int = 67108864
 /* 内存输出缓冲（print 的内容写到这里） */
-var g_none_out: int = 0
-var g_none_out_len: int = 0
-var g_none_out_cap: int = 0
-var g_none_exit_code: int = 0
+export var g_none_out: int = 0
+export var g_none_out_len: int = 0
+export var g_none_out_cap: int = 0
+export var g_none_exit_code: int = 0
 
 /* 覆盖堆区间（必须在任何分配之前调用） */
-function rt_none_set_heap(start: int, end: int): void {
+export function rt_none_set_heap(start: int, end: int): void {
     g_none_heap = start
     g_none_heap_end = end
 }
 
 /* 输出缓冲的地址与字节数（供调试器/引导程序读取） */
-function rt_none_out_addr(): int {
+export function rt_none_out_addr(): int {
     return g_none_out
 }
 
-function rt_none_out_size(): int {
+export function rt_none_out_size(): int {
     return g_none_out_len
 }
 
-function rt_none_exit_code(): int {
+export function rt_none_exit_code(): int {
     return g_none_exit_code
 }
 
-function rt_plat_init(): void {
+export function rt_plat_init(): void {
 }
 
 /* 分配：16 字节对齐的 bump 分配；耗尽返回 0（由 rt_alloc 停机） */
-function rt_plat_alloc(n: int): int {
+export function rt_plat_alloc(n: int): int {
     var sz = (n + 15) & (0 - 16)
     if sz < 16 {
         sz = 16
@@ -54,11 +54,11 @@ function rt_plat_alloc(n: int): int {
     return p
 }
 
-function rt_plat_free(p: int): void {
+export function rt_plat_free(p: int): void {
 }
 
 /* 输出：追加到内存缓冲（首次 4 KiB，不足则翻倍） */
-function rt_plat_write(fd: int, buf: int, n: int): void {
+export function rt_plat_write(fd: int, buf: int, n: int): void {
     if n <= 0 {
         return
     }
@@ -89,22 +89,22 @@ function rt_plat_write(fd: int, buf: int, n: int): void {
 }
 
 /* 停机：记录退出码后原地自旋（入口桩随后会 hlt） */
-function rt_plat_exit(code: int): void {
+export function rt_plat_exit(code: int): void {
     g_none_exit_code = code
     while true {
         g_none_exit_code = code
     }
 }
 
-function rt_plat_sleep(ms: int): void {
+export function rt_plat_sleep(ms: int): void {
 }
 
-function rt_plat_getpid(): int {
+export function rt_plat_getpid(): int {
     return 0
 }
 
 /* 入口桩先调用 rt_set_args(0, 0)，这里把它们包成 {argc, argv} 指针 */
-function rt_args(): int {
+export function rt_args(): int {
     var pair = rt_alloc(16)
     Memory.store(pair, 0, g_argc)
     Memory.store(pair, 8, g_argv)
@@ -113,7 +113,7 @@ function rt_args(): int {
 
 /* ---------------------------------------------------------------- 内存原语 */
 
-function rt_memcpy(dst: int, src: int, n: int): int {
+export function rt_memcpy(dst: int, src: int, n: int): int {
     var i = 0
     while i + 8 <= n {
         Memory.store(dst + i, 0, Memory.load(src + i, 0))
@@ -126,7 +126,7 @@ function rt_memcpy(dst: int, src: int, n: int): int {
     return dst
 }
 
-function rt_memset(dst: int, v: int, n: int): int {
+export function rt_memset(dst: int, v: int, n: int): int {
     var i = 0
     var b = v & 255
     var w = b
@@ -148,7 +148,7 @@ function rt_memset(dst: int, v: int, n: int): int {
     return dst
 }
 
-function rt_memcmp(a: int, b: int, n: int): int {
+export function rt_memcmp(a: int, b: int, n: int): int {
     var i = 0
     while i < n {
         var ca = Memory.load8(a + i)
@@ -164,7 +164,7 @@ function rt_memcmp(a: int, b: int, n: int): int {
     return 0
 }
 
-function rt_strlen(s: int): int {
+export function rt_strlen(s: int): int {
     var i = 0
     while Memory.load8(s, i) != 0 {
         i += 1
@@ -173,20 +173,20 @@ function rt_strlen(s: int): int {
 }
 
 /* ------------------------------------------------------------ 任务（同步退化） */
-function rt_task_spawn(thunk: int, ctx: int): int {
+export function rt_task_spawn(thunk: int, ctx: int): int {
     if thunk != 0 {
-        Call1(thunk, ctx)
+        rt_invoke1(thunk, ctx)
     }
     return 0
 }
 
-function rt_task_join(h: int): void {
+export function rt_task_join(h: int): void {
 }
 
 /* ------------------------------------------------------- 堆分配锁
  * 这两个平台没有线程实现（thread_start 返回失败），分配器无需加锁。 */
-function rt_heap_lock(): void {
+export function rt_heap_lock(): void {
 }
 
-function rt_heap_unlock(): void {
+export function rt_heap_unlock(): void {
 }

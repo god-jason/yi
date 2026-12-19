@@ -39,7 +39,7 @@ function main(): void {
 
     // 按出现次数排序（简单选择排序）
     var keys = counts.keys()
-    var sorted: Array<string> = []
+    var sorted: Vector<string> = []
     for k in keys {
         sorted.add(k)
     }

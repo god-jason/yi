@@ -7,9 +7,9 @@
 
 class Arm64Backend implements AsmBackend {
     var os: string = "windows"
-    var out: Array<string>
+    var out: Vector<string>
 
-    init(os: string, out: Array<string>) {
+    init(os: string, out: Vector<string>) {
         this.os = os
         this.out = out
     }
@@ -257,7 +257,7 @@ class Arm64Backend implements AsmBackend {
         this.e("  b." + this.cond(op) + " " + l)
     }
 
-    placeArgs(offs: Array<int>, floats: Array<bool>): void {
+    placeArgs(offs: Vector<int>, floats: Vector<bool>): void {
         var i = 0
         while i < offs.length {
             if i < floats.length && floats[i] {
@@ -283,12 +283,12 @@ class Arm64Backend implements AsmBackend {
     }
 
     /* C ABI 混合签名：沿用同一套位置约定（该目标未做独立计数） */
-    placeArgsC(offs: Array<int>, floats: Array<bool>): void {
+    placeArgsC(offs: Vector<int>, floats: Vector<bool>): void {
         this.placeArgs(offs, floats)
     }
 
     /* Linux 系统调用：x8=号，x0-x5 实参，svc #0 */
-    syscall(offs: Array<int>): void {
+    syscall(offs: Vector<int>): void {
         if offs.length > 0 {
             this.ldSlot(offs[0], "x8")
         }

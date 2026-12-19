@@ -8,9 +8,9 @@
 class X86Backend implements AsmBackend {
     var pushed: int = 0
     var os: string = "windows"
-    var out: Array<string>
+    var out: Vector<string>
 
-    init(os: string, out: Array<string>) {
+    init(os: string, out: Vector<string>) {
         this.pushed = 0
         this.os = os
         this.out = out
@@ -283,7 +283,7 @@ class X86Backend implements AsmBackend {
     }
 
     /* cdecl：全部实参按逆序入栈；保持 16 字节对齐 */
-    placeArgs(offs: Array<int>, floats: Array<bool>): void {
+    placeArgs(offs: Vector<int>, floats: Vector<bool>): void {
         var bytes = 0
         var i = 0
         while i < offs.length {
@@ -321,12 +321,12 @@ class X86Backend implements AsmBackend {
     }
 
     /* C ABI 混合签名：沿用同一套位置约定（x86-32 全部走栈） */
-    placeArgsC(offs: Array<int>, floats: Array<bool>): void {
+    placeArgsC(offs: Vector<int>, floats: Vector<bool>): void {
         this.placeArgs(offs, floats)
     }
 
     /* Linux 系统调用（int 0x80）：eax=号，ebx/ecx/edx/esi/edi/ebp 依次 */
-    syscall(offs: Array<int>): void {
+    syscall(offs: Vector<int>): void {
         if offs.length > 0 {
             this.e("  movl " + (string)offs[0] + "(%ebp), %eax")
         }

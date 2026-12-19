@@ -1,11 +1,11 @@
 // ============================================================================
 // YI 运行时（YI 语言实现）—— 链表类 List<T>
 //
-// 保持与 Array<T> 相同的对象布局与接口，便于互换使用：
+// 保持与 Vector<T> 相同的对象布局与接口，便于互换使用：
 //   kind 24（2） len 32  cap 40  data 48（指向连续的 16 字节装箱值）
 // ============================================================================
 
-class List<T> {
+export class List<T> {
     var kind: int = 2
     var len: int = 0
     var cap: int = 0
@@ -124,7 +124,7 @@ class List<T> {
         return this.indexOf(v) >= 0
     }
 
-    static from(src: Array<any>): List<T> {
+    static from(src: Vector<any>): List<T> {
         var out = new List<T>()
         var n = src.length
         var i = 0

@@ -9,7 +9,7 @@ YI 是一门静态类型的编译型语言。本仓库是它的**完整自举工
 | [bootstrap/](bootstrap/README.md) | 初代编译器（C11） | `bootstrap/by.exe`，stage-0；运行时 `bootstrap/runtime/*.c` |
 | [compiler/](compiler/README.md) | **正式编译器（YI 实现）** | `bin/y.exe`，自带五架构汇编器与 PE/ELF 链接器，可自举 |
 | [debugger/](debugger/README.md) | 调试器 | `bin/ydb.exe`（前端）+ `bin/ydbd.exe`（远程代理） |
-| [runtime/](runtime/) | 内置类型运行时（YI） | `Array/Map/Set/List/Buffer/Bytes/Error/Event`、打印、panic、启动 |
+| [runtime/](runtime/) | 内置类型运行时（YI） | `Vector/Array/Map/Set/List/Buffer/Error/Event`、打印、panic、启动 |
 | [modules/](modules/) | 标准库（YI） | 流/文件/编码/日志/网络/线程/同步… 按一级目录分包 |
 | [examples/](examples/) | 示例与回归用例 | 71 个示例，`expect/*.expect` 逐行比对输出 |
 | [benchmarks/](benchmarks/) | 跨语言基准 | 同一算法 C / Go / YI 三实现 |
@@ -69,8 +69,9 @@ bash debugger/build.sh linux           # 另出 bin/ydb-linux + bin/ydbd-linux
 
 ## 三、运行时与标准库
 
-`runtime/*.y` 是**内置类型的运行时**（不是编译器内建）：`Array<T>`、`Map<K,V>`、
-`Set<T>`、`List<T>`、`Buffer`、`Bytes`、`Error`、`Event`、字符串与打印、`panic/assert`、
+`runtime/*.y` 是**内置类型的运行时**（不是编译器内建）：`Vector<T>`（装箱动态数组）、
+`Array<T>`（原生数组 `type[]` / `type[n]`，元素不装箱）、`Map<K,V>`、
+`Set<T>`、`List<T>`、`Buffer`、`Error`、`Event`、字符串与打印、`panic/assert`、
 测试运行器、启动与参数解析，以及按目标系统选择的 `plat_<os>.y` / `sys_<os>.y`
 （Windows 走 msvcrt/kernel32 导入；Linux 走 `Sys.call` 系统调用；裸机为静态堆 + 内存输出）。
 编译任何程序时都会自动并入，因此每个程序都是"自带运行时"的独立产物。
@@ -89,6 +90,7 @@ bash debugger/build.sh linux           # 另出 bin/ydb-linux + bin/ydbd-linux
 | `stream` | `Reader/Writer/Seeker/Flusher/Closer/Stream` 接口、`MemoryStream`、缓冲流 |
 | `os` | 平台信息、环境变量、目录、`os_info_*` 平台实现 |
 | `encoding` | **`Encoder`/`Decoder` 接口** + raw/base64/json/yaml 编解码、JSON 与 YAML 工具 |
+| `reflect` | **`@meta` 注解 + 反射**：元数据/字段读写（`meta_*`）、反射版 JSON/YAML 编解码（`json_encodeAny`/`json_decodeInto`） |
 | `testing` | `TestRun`：`expectTrue/Int/Str/...` + `section/report` |
 | `thread` / `sync` | 线程（`Thread.start/join/sleep`）、`Mutex`/`Semaphore`/`SyncEvent` |
 | `net` | `NetStream` 字节流、TCP（`TcpListener`/`tcp_connect`）、UDP（`UdpSocket`）、Unix 域（`UnixListener`）、HTTP（客户端 + 服务器）、MQTT 3.1.1 客户端 |
@@ -123,11 +125,11 @@ bash benchmarks/run.sh                  # 跨语言基准
 
 ## 六、当前限制（摘要）
 
-- 无 ARC：堆对象不回收（`deinit` 只在对象局部变量离开作用域时调用，`weak` 为非拥有引用）。
+- 无 ARC：堆对象暂不回收（`deinit` 只在对象局部变量离开作用域时调用，`weak` 为非拥有引用）。
 - 无寄存器分配：每个表达式都落栈槽（`-O2` 只做 AST 级优化）。
-- `try/catch`、解构、`Ptr<T>`/`&`/`*`、可见性检查、泛型接口、`Task` API、ELF 导出表尚未实现。
+- 泛型接口、`Ptr<T>`/`&`/`*`、ELF 导出表尚未实现。
 - 命名函数不能直接赋给 `function(...)` 类型值（函数类型值按闭包表示；
-  需要回调时用接口，或用 `Call(addr)` 间接调用）。
+  需要回调时用接口，或用匿名函数包装：`function(): void { f() }`）。
 - 自研 PE 链接器不生成 `.reloc`（固定基址，不支持 ASLR）。
 
 完整清单见 [compiler/README.md](compiler/README.md) 第五节。

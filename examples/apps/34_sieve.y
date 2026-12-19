@@ -1,6 +1,6 @@
 // 34 埃氏筛：素数表与区间统计
-function sieve(limit: int): Array<int> {
-    var marks: Array<bool> = []
+function sieve(limit: int): Vector<int> {
+    var marks: Vector<bool> = []
     var i = 0
     while i <= limit {
         marks.add(true)
@@ -21,7 +21,7 @@ function sieve(limit: int): Array<int> {
         }
         p += 1
     }
-    var out: Array<int> = []
+    var out: Vector<int> = []
     i = 0
     while i <= limit {
         if marks[i] {

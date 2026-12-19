@@ -20,24 +20,25 @@ function serverLoop(): void {
     g_srv.serve(new Router(), 3)
 }
 
-function main(): void {
+/* 异步 IO 演示：main 本身是 async，用 await 等待请求完成 */
+async function main(): void {
     g_srv = new HttpServer(0, 4)
     print("server open " + (string)g_srv.isOpen())
     var base = "http://127.0.0.1:" + (string)g_srv.port()
     var th = Thread.start(function(): void { serverLoop() })
 
-    var r1 = http_get(base + "/hello?name=yi")
+    var r1 = await http_get(base + "/hello?name=yi")
     print("GET " + (string)r1.status + " " + r1.reason)
     print("GET body " + r1.body)
     print("GET type " + r1.header("Content-Type"))
 
-    var r2 = http_post(base + "/echo", "application/json", "{\"k\":1}")
+    var r2 = await http_post(base + "/echo", "application/json", "{\"k\":1}")
     print("POST " + (string)r2.status + " " + r2.reason)
     print("POST body " + r2.body)
     print("POST method " + r2.header("X-Method"))
     print("POST ok " + (string)r2.ok())
 
-    var r3 = http_get(base + "/missing")
+    var r3 = await http_get(base + "/missing")
     print("MISS " + (string)r3.status + " " + r3.reason + " " + r3.body)
     print("MISS ok " + (string)r3.ok())
 

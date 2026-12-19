@@ -17,10 +17,10 @@
 // ============================================================================
 
 /* 二分拼接：把多行合并成一个字符串，复制量 O(n log n) 而不是 O(n^2) */
-function joinLines(lines: Array<string>): string {
+function joinLines(lines: Vector<string>): string {
     var cur = lines
     while cur.length > 1 {
-        var nxt: Array<string> = []
+        var nxt: Vector<string> = []
         var i = 0
         while i + 1 < cur.length {
             nxt.add(cur[i] + cur[i + 1])
@@ -38,9 +38,9 @@ function joinLines(lines: Array<string>): string {
 }
 
 /* 分块写文本文件（每块 256 行先二分拼接再追加） */
-function writeLinesBatched(path: string, lines: Array<string>): void {
+function writeLinesBatched(path: string, lines: Vector<string>): void {
     File.remove(path)
-    var batch: Array<string> = []
+    var batch: Vector<string> = []
     var i = 0
     while i < lines.length {
         batch.add(lines[i] + "\n")
@@ -59,10 +59,10 @@ class Cg {
     var sema: Sema
     var be: AsmBackend
     var pf: Platform
-    var out: Array<string>
-    var strs: Array<string>
+    var out: Vector<string>
+    var strs: Vector<string>
     var str_map: Map<string, int>
-    var floats: Array<string>
+    var floats: Vector<string>
     var fn_id: int = 0
     var label_id: int = 0
     var ntemp: int = 0
@@ -72,16 +72,16 @@ class Cg {
     var box1: int = 0
     var zero: int = 0
     var end_label: string = ""
-    var breaks: Array<string>
-    var continues: Array<string>
+    var breaks: Vector<string>
+    var continues: Vector<string>
     var cur_ret: T
     var cur_cls: KClass
     var errors: int = 0
     var emit_main: bool = true
     var selfHosted: bool = false
-    var tests: Array<Node>
+    var tests: Vector<Node>
     /* 当前函数收集到的 defer 语句（函数出口逆序执行） */
-    var defers: Array<Node>
+    var defers: Vector<Node>
     /* 当前函数是否属于 runtime 包：运行时代码允许把裸指针直接当泛型值传 */
     var cur_rt: bool = false
     /* 生成单元：见 inUnit（"*" 单单元；"" 用户；其它为包名） */
@@ -94,10 +94,10 @@ class Cg {
     /* 当前源文件（.file 指令去重） */
     var cur_src: string = ""
     /* 作用域内的对象局部变量（离开作用域时调用 deinit） */
-    var scope_objs: Array<Sym>
+    var scope_objs: Vector<Sym>
     var obj_count: int = 0
 
-    init(s: Sema, emit_main: bool, be: AsmBackend, pf: Platform, out: Array<string>) {
+    init(s: Sema, emit_main: bool, be: AsmBackend, pf: Platform, out: Vector<string>) {
         this.sema = s
         this.be = be
         this.pf = pf
@@ -377,7 +377,7 @@ class Cg {
         }
 
         /* 全局变量初始化器：main 开头统一执行（此前只做了 .data 零初始化，
-         * 导致 var g: Array<int> = [] 这类全局容器在运行期仍是 0 → 崩溃） */
+         * 导致 var g: Vector<int> = [] 这类全局容器在运行期仍是 0 → 崩溃） */
         if this.emit_main && sym != nil && sym.name == "main" {
             this.genGlobalsInit()
         }
@@ -611,7 +611,7 @@ class Cg {
         var isStr = vt != nil && vt.kind == "string"
         var v = this.genExpr(n.a)
         var endL = this.newLabel()
-        var labels: Array<string> = []
+        var labels: Vector<string> = []
         var defL = ""
         for c in n.kids {
             var l = this.newLabel()
@@ -702,6 +702,13 @@ class Cg {
             /* 未捕获时的 panic 文本：Error 取 message()，其它值转字符串 */
             var t = n.a.ty
             if t != nil && t.cls != nil {
+                /* 抛出前采集调用栈（Error.capture()，见 runtime/error.y） */
+                var cp = t.cls.findMethod("capture")
+                if cp != nil {
+                    this.be.placeArgs([v], [false])
+                    this.be.call(this.sym(this.methodSymbol(cp.owner, this.realSymName(cp))))
+                    this.be.endArgs()
+                }
                 var mm = t.cls.findMethod("message")
                 if mm != nil {
                     var r = this.allocTemp()
@@ -978,6 +985,54 @@ class Cg {
             return
         }
 
+        /* 原生数组：按下标顺序读元素值（esz、data 取自对象头） */
+        if it.kind == "narr" {
+            var coll0 = this.genExpr(iter)
+            if iter.ty != nil && iter.ty.kind == "gen" && iter.ty.elem != nil {
+                coll0 = this.convert(coll0, iter.ty, iter.ty.elem)
+            }
+            var len0 = this.allocTemp()
+            this.be.loadFld(coll0, 32, len0)
+            var idx0 = this.allocTemp()
+            this.be.immW(idx0, 0)
+            var dv0 = this.allocTemp()
+            this.be.loadFld(coll0, 48, dv0)
+            var esz0 = this.allocTemp()
+            this.be.loadFld(coll0, 56, esz0)
+            var zero0 = this.allocTemp()
+            this.be.immW(zero0, 0)
+            this.be.lbl(condL)
+            this.be.brCmpW(">=", idx0, len0, endL)
+            var off0 = this.allocTemp()
+            this.be.arithW("*", idx0, esz0, off0)
+            var addr0 = this.allocTemp()
+            this.be.arithW("+", dv0, off0, addr0)
+            var raw0 = this.allocTemp()
+            if it.esz == 1 {
+                this.be.loadIdx(addr0, zero0, raw0, true)
+            } else {
+                this.be.loadFld(addr0, 0, raw0)
+            }
+            var kSlot0 = varSlot
+            if kSlot0.ty == nil {
+                kSlot0.ty = it.elem
+            }
+            var kv0 = this.convert(raw0, it.elem, kSlot0.ty)
+            this.be.copyW(kv0, this.localOff(kSlot0.slot))
+            this.breaks.add(endL)
+            this.continues.add(stepL)
+            this.genBlock(n.b)
+            this.breaks.remove(this.breaks.length - 1)
+            this.continues.remove(this.continues.length - 1)
+            this.be.lbl(stepL)
+            var one0 = this.allocTemp()
+            this.be.immW(one0, 1)
+            this.be.arithW("+", idx0, one0, idx0)
+            this.be.jmp(condL)
+            this.be.lbl(endL)
+            return
+        }
+
         /* 集合：collT=原集合，iterT=迭代数组（map 取键数组） */
         var coll = this.genExpr(iter)
         if iter.ty != nil && iter.ty.kind == "gen" && iter.ty.elem != nil {
@@ -986,13 +1041,13 @@ class Cg {
         }
         /* 运行时容器（类实现）的元素是装箱指针 */
         var useClass = it.cls != nil && it.kind != "string"
-        /* map/set 迭代的是 keys()/values() 返回的 Array，长度与取元素走 Array */
+        /* map/set 迭代的是 keys()/values() 返回的 Vector，长度与取元素走 Vector */
         var iterCls = ""
         if useClass {
             iterCls = it.cls.name
         }
         if it.kind == "map" || it.kind == "set" {
-            iterCls = "Array"
+            iterCls = "Vector"
         }
         var collT = this.allocTemp()
         var iterT = this.allocTemp()
@@ -1210,6 +1265,10 @@ class Cg {
         }
         if target.kind == "member" && target.sym != nil && target.sym.kind == "field" {
             var base = this.genExpr(target.a)
+            /* 基址是泛型擦除的装箱元素（如 arr[i].f = v）：先拆箱成具体对象指针 */
+            if target.a.ty != nil && target.a.ty.kind == "gen" && target.a.ty.elem != nil {
+                base = this.convert(base, target.a.ty, target.a.ty.elem)
+            }
             /* 泛型擦除字段：把 16 字节装箱值整块复制进字段区 */
             if target.sym.ty != nil && (target.sym.ty.kind == "tparam" ||
                                         target.sym.ty.kind == "gen") {
@@ -1238,7 +1297,7 @@ class Cg {
         if target.kind == "index" {
             var ct = target.a.ty
             var coll = this.genExpr(target.a)
-            /* 容器本身是装箱元素（Array<Map<...>>[i]）：先拆箱成具体容器 */
+            /* 容器本身是装箱元素（Vector<Map<...>>[i]）：先拆箱成具体容器 */
             if ct != nil && ct.kind == "gen" && ct.elem != nil {
                 coll = this.convert(coll, ct, ct.elem)
                 ct = ct.elem
@@ -1250,6 +1309,31 @@ class Cg {
             var boxK = this.allocTemp()
             var boxV = this.allocTemp()
             var useClass = ct != nil && ct.cls != nil
+            /* 原生数组：按下标直接写元素值（越界忽略） */
+            if ct != nil && ct.kind == "narr" {
+                var skip0 = this.newLabel()
+                var lenv1 = this.allocTemp()
+                this.be.loadFld(coll, 32, lenv1)
+                var z1 = this.allocTemp()
+                this.be.immW(z1, 0)
+                this.be.brCmpW("<", idx, z1, skip0)
+                this.be.brCmpW(">=", idx, lenv1, skip0)
+                var dv1 = this.allocTemp()
+                this.be.loadFld(coll, 48, dv1)
+                var eszv1 = this.allocTemp()
+                this.be.loadFld(coll, 56, eszv1)
+                var off1 = this.allocTemp()
+                this.be.arithW("*", idx, eszv1, off1)
+                var addr1 = this.allocTemp()
+                this.be.arithW("+", dv1, off1, addr1)
+                if ct.esz == 1 {
+                    this.be.storeIdx(addr1, z1, v, true)
+                } else {
+                    this.be.storeFld(addr1, 0, v)
+                }
+                this.be.lbl(skip0)
+                return
+            }
             if ct.kind == "map" {
                 this.boxInto(idx, target.b.ty, this.box0)
                 this.boxInto(v, tt, this.box1)
@@ -1541,7 +1625,7 @@ class Cg {
             return off
         }
         if s.kind == "method" && s.owner != nil {
-            /* Array.length：直接读对象头里的 len（offset 32） */
+            /* Vector.length：直接读对象头里的 len（offset 32） */
             if this.isArrayK(s.owner) && s.name == "length" {
                 var dl = this.allocTemp()
                 this.be.loadFld(base, 32, dl)
@@ -1586,6 +1670,35 @@ class Cg {
             ct = ct.elem
         }
         var dst = this.allocTemp()
+        /* 原生数组：按下标直接取元素值（越界得 0），元素宽度取自对象头 esz */
+        if ct != nil && ct.kind == "narr" {
+            var bad0 = this.newLabel()
+            var fin0 = this.newLabel()
+            var lenv0 = this.allocTemp()
+            this.be.loadFld(coll, 32, lenv0)
+            var z0 = this.allocTemp()
+            this.be.immW(z0, 0)
+            this.be.brCmpW("<", idx, z0, bad0)
+            this.be.brCmpW(">=", idx, lenv0, bad0)
+            var dv0 = this.allocTemp()
+            this.be.loadFld(coll, 48, dv0)
+            var eszv = this.allocTemp()
+            this.be.loadFld(coll, 56, eszv)
+            var off0 = this.allocTemp()
+            this.be.arithW("*", idx, eszv, off0)
+            var addr0 = this.allocTemp()
+            this.be.arithW("+", dv0, off0, addr0)
+            if ct.esz == 1 {
+                this.be.loadIdx(addr0, z0, dst, true)
+            } else {
+                this.be.loadFld(addr0, 0, dst)
+            }
+            this.be.jmp(fin0)
+            this.be.lbl(bad0)
+            this.be.immW(dst, 0)
+            this.be.lbl(fin0)
+            return dst
+        }
         /* 运行时容器（类实现）元素以装箱指针返回，由使用处的静态类型拆箱 */
         var useClass = ct != nil && ct.cls != nil && ct.kind != "string"
         if ct != nil && ct.kind == "map" {
@@ -1669,7 +1782,7 @@ class Cg {
         return g
     }
 
-    /* 运行时容器由 runtime/ 的泛型类（Array/Map/Set 等）实现：
+    /* 运行时容器由 runtime/ 的泛型类（Vector/Map/Set 等）实现：
      * 代码生成不再调用 rt_array_* / rt_map_* / rt_set_* 之类的原语，
      * 而是构造类实例并直接调用其方法。 */
     containerObj(clsName: string): int {
@@ -1686,11 +1799,11 @@ class Cg {
     }
 
     /* 直接调用容器类方法（不做虚派发），返回 takeRet 槽（void 方法返回 0） */
-    callMethodDirect(recv: int, clsName: string, meth: string, args: Array<int>): int {
+    callMethodDirect(recv: int, clsName: string, meth: string, args: Vector<int>): int {
         var kc = this.sema.class_map[clsName]
         var m = kc.findMethod(meth)
-        var offs: Array<int> = []
-        var fl: Array<bool> = []
+        var offs: Vector<int> = []
+        var fl: Vector<bool> = []
         offs.add(recv)
         fl.add(false)
         for a in args {
@@ -1709,15 +1822,15 @@ class Cg {
     }
 
     /* ------------------------------------------------------------ 内置容器内联
-     * 运行时 Array 的布局固定（kind 24 / len 32 / cap 40 / data 48，
-     * 元素为 16 字节装箱值），且 Array 没有子类：静态类型为 Array 时
+     * 运行时 Vector 的布局固定（kind 24 / len 32 / cap 40 / data 48，
+     * 元素为 16 字节装箱值），且 Vector 没有子类：静态类型为 Vector 时
      * 下标读写与尾部追加都可以直接展开，省掉一次函数调用。 */
 
     isArrayK(kc: KClass): bool {
         if !this.selfHosted || kc == nil {
             return false
         }
-        return kc.name == "Array" && kc.kind != "interface"
+        return kc.name == "Vector" && kc.kind != "interface"
     }
 
     isArrayCls(t: T): bool {
@@ -1730,7 +1843,7 @@ class Cg {
         return this.isArrayK(t.cls)
     }
 
-    /* 取元素箱地址：越界返回 rt_nil_box()（与 Array.get 语义一致） */
+    /* 取元素箱地址：越界返回 rt_nil_box()（与 Vector.get 语义一致） */
     inlineArrGet(coll: int, idx: int): int {
         var bad = this.newLabel()
         var fin = this.newLabel()
@@ -1758,7 +1871,7 @@ class Cg {
         return out
     }
 
-    /* 写元素：越界直接忽略（与 Array.set 语义一致）；boxPtr 指向 16 字节箱 */
+    /* 写元素：越界直接忽略（与 Vector.set 语义一致）；boxPtr 指向 16 字节箱 */
     inlineArrSet(coll: int, idx: int, boxPtr: int): void {
         var skip = this.newLabel()
         var lenv = this.allocTemp()
@@ -1820,7 +1933,12 @@ class Cg {
             var data = this.allocTemp()
             this.be.loadFld(coll3, 48, data)
             var s16 = this.allocTemp()
-            this.be.immW(s16, 16)
+            var ct3 = t.a.ty
+            if ct3 != nil && ct3.kind == "narr" {
+                this.be.loadFld(coll3, 56, s16)
+            } else {
+                this.be.immW(s16, 16)
+            }
             var o16 = this.allocTemp()
             this.be.arithW("*", idx3, s16, o16)
             this.be.arithW("+", data, o16, a)
@@ -1857,9 +1975,59 @@ class Cg {
         return env
     }
 
+    /* 原生数组分配：Array 实例 + data 缓冲（长度 = 容量 = 初值，元素按 esz 紧凑存放） */
+    genNewNarr(n: Node): int {
+        var t = n.ty
+        var obj = this.containerObj("Array")
+        /* 无长度信息（new Array<T>()）：先建空数组，由调用方填字段 */
+        if (n.tref == nil || !n.tref.hasLen) && n.params.length == 0 {
+            return obj
+        }
+        var lenT = this.allocTemp()
+        if n.tref != nil && n.tref.hasLen {
+            this.be.immW(lenT, n.tref.count)
+        } else if n.params.length > 0 {
+            var v = this.genExpr(n.params[0])
+            v = this.convert(v, n.params[0].ty, this.sema.t_int)
+            this.be.copyW(v, lenT)
+        } else {
+            this.be.immW(lenT, 0)
+        }
+        this.be.storeFld(obj, 32, lenT)
+        this.be.storeFld(obj, 40, lenT)
+        var eszT = this.allocTemp()
+        this.be.immW(eszT, t.esz)
+        this.be.storeFld(obj, 56, eszT)
+        var etagT = this.allocTemp()
+        this.be.immW(etagT, t.etag)
+        this.be.storeFld(obj, 64, etagT)
+        var bytes = this.allocTemp()
+        this.be.arithW("*", lenT, eszT, bytes)
+        var pad = this.allocTemp()
+        this.be.immW(pad, 8)
+        var need = this.allocTemp()
+        this.be.arithW("+", bytes, pad, need)
+        var data = this.allocTemp()
+        this.be.placeArgs([need], [false])
+        this.be.call(this.rt("yi_rt_alloc"))
+        this.be.endArgs()
+        this.be.takeRet(data, false)
+        var zero = this.allocTemp()
+        this.be.immW(zero, 0)
+        this.be.placeArgs([data, zero, bytes], [false, false, false])
+        this.be.call(this.sym(this.funcSym("runtime", "rt_memset")))
+        this.be.endArgs()
+        this.be.storeFld(obj, 48, data)
+        return obj
+    }
+
     genNew(n: Node): int {
         var cls_name = n.tref.name
         var obj = this.allocTemp()
+        /* 原生数组：new T[N] / new T[](n) */
+        if n.ty != nil && n.ty.kind == "narr" {
+            return this.genNewNarr(n)
+        }
         if !this.sema.class_map.has(cls_name) {
             this.be.call(this.rt(this.newBuiltin(cls_name)))
             this.be.endArgs()
@@ -1876,8 +2044,8 @@ class Cg {
         this.emitDefaults(kc, obj)
         var initSym = kc.findMethod("init")
         if initSym != nil {
-            var offs: Array<int> = []
-            var floats: Array<bool> = []
+            var offs: Vector<int> = []
+            var floats: Vector<bool> = []
             offs.add(obj)
             floats.add(false)
             var ai = 0
@@ -2060,6 +2228,17 @@ class Cg {
             this.be.takeRet(dst, false)
             return dst
         }
+        /* 原生数组拼接：a + b → 新数组（运行时按 esz 复制两段） */
+        if op == "+" && lt != nil && rt != nil && lt.kind == "narr" && rt.kind == "narr" {
+            var an = this.genExpr(n.a)
+            var bn = this.genExpr(n.b)
+            var cn = this.allocTemp()
+            this.be.placeArgs([an, bn], [false, false])
+            this.be.call(this.sym(this.funcSym("runtime", "rt_narr_concat")))
+            this.be.endArgs()
+            this.be.takeRet(cn, false)
+            return cn
+        }
         var a = this.genExpr(n.a)
         if n.a.ty != nil && n.a.ty.kind == "gen" && lt != nil {
             a = this.convert(a, n.a.ty, lt)
@@ -2168,11 +2347,67 @@ class Cg {
         return off
     }
 
+    /* 原生数组字面量：Array 实例 + 按 esz 紧凑写入各元素 */
+    genNarrLit(n: Node): int {
+        var cnt = n.kids.length
+        var arr = this.containerObj("Array")
+        var lenT = this.allocTemp()
+        this.be.immW(lenT, cnt)
+        this.be.storeFld(arr, 32, lenT)
+        this.be.storeFld(arr, 40, lenT)
+        var eszT = this.allocTemp()
+        this.be.immW(eszT, n.ty.esz)
+        this.be.storeFld(arr, 56, eszT)
+        var etagT = this.allocTemp()
+        this.be.immW(etagT, n.ty.etag)
+        this.be.storeFld(arr, 64, etagT)
+        var bytes = this.allocTemp()
+        this.be.arithW("*", lenT, eszT, bytes)
+        var pad = this.allocTemp()
+        this.be.immW(pad, 8)
+        var need = this.allocTemp()
+        this.be.arithW("+", bytes, pad, need)
+        var data = this.allocTemp()
+        this.be.placeArgs([need], [false])
+        this.be.call(this.rt("yi_rt_alloc"))
+        this.be.endArgs()
+        this.be.takeRet(data, false)
+        var zero = this.allocTemp()
+        this.be.immW(zero, 0)
+        this.be.placeArgs([data, zero, bytes], [false, false, false])
+        this.be.call(this.sym(this.funcSym("runtime", "rt_memset")))
+        this.be.endArgs()
+        this.be.storeFld(arr, 48, data)
+        var elemT = n.ty.elem
+        var i = 0
+        for e in n.kids {
+            var v = this.genExpr(e)
+            v = this.convert(v, e.ty, elemT)
+            var idx = this.allocTemp()
+            this.be.immW(idx, i)
+            var off = this.allocTemp()
+            this.be.arithW("*", idx, eszT, off)
+            var addr = this.allocTemp()
+            this.be.arithW("+", data, off, addr)
+            if n.ty.esz == 1 {
+                this.be.storeIdx(addr, zero, v, true)
+            } else {
+                this.be.storeFld(addr, 0, v)
+            }
+            i += 1
+        }
+        return arr
+    }
+
     genArrayLit(n: Node): int {
-        var useClass = this.sema.class_map.has("Array")
+        /* 原生数组字面量（上下文类型是 T[]）：构造定长 Array<T> 并逐元素写入 */
+        if n.ty != nil && n.ty.kind == "narr" {
+            return this.genNarrLit(n)
+        }
+        var useClass = this.sema.class_map.has("Vector")
         var arr: int = 0
         if useClass {
-            arr = this.containerObj("Array")
+            arr = this.containerObj("Vector")
         } else {
             arr = this.allocTemp()
             this.be.call(this.rt("yi_array_new"))
@@ -2198,7 +2433,7 @@ class Cg {
                 baSet = true
             }
             if useClass {
-                this.callMethodDirect(arr, "Array", "add", [ba])
+                this.callMethodDirect(arr, "Vector", "add", [ba])
             } else {
                 this.be.placeArgs([arr, ba], [false, false])
                 this.be.call(this.rt("yi_array_add"))
@@ -2304,6 +2539,15 @@ class Cg {
         return ".Lclsnm_" + this.pkgPrefix(kc.pkg) + kc.name
     }
 
+    /* @meta 元数据符号 / 字段表符号 */
+    metaSym(kc: KClass): string {
+        return "_YI_META_" + this.pkgPrefix(kc.pkg) + kc.name
+    }
+
+    metaFldsSym(kc: KClass): string {
+        return "_YI_METAF_" + this.pkgPrefix(kc.pkg) + kc.name
+    }
+
     globSym(s: Sym): string {
         return "_YI_G_" + this.pkgPrefix(s.pkg) + s.name
     }
@@ -2331,13 +2575,13 @@ class Cg {
         if sym.kind == "builtin" {
             return this.genBuiltinCall(n, sym)
         }
-        if sym.kind == "func" && sym.is_async && sym.thunk != nil &&
+        if (sym.kind == "func" || sym.kind == "method") && sym.is_async && sym.thunk != nil &&
            n.ty != nil && n.ty.kind == "task" {
             return this.genAsyncCall(n, sym)
         }
         if sym.kind == "func" {
-            var offs: Array<int> = []
-            var floats: Array<bool> = []
+            var offs: Vector<int> = []
+            var floats: Vector<bool> = []
             var fi = 0
             for a in n.params {
                 var v = this.genExpr(a)
@@ -2370,8 +2614,8 @@ class Cg {
         }
         if sym.kind == "extern" {
             /* C ABI 外部函数：按声明名直接调用（链接器生成导入形参） */
-            var eoffs: Array<int> = []
-            var efloats: Array<bool> = []
+            var eoffs: Vector<int> = []
+            var efloats: Vector<bool> = []
             for a in n.params {
                 var ev = this.genExpr(a)
                 eoffs.add(ev)
@@ -2391,8 +2635,8 @@ class Cg {
             var env = this.genExpr(callee)
             var cptr = this.allocTemp()
             this.be.loadFld(env, 0, cptr)
-            var co: Array<int> = []
-            var cf: Array<bool> = []
+            var co: Vector<int> = []
+            var cf: Vector<bool> = []
             co.add(env)
             cf.add(false)
             for a in n.params {
@@ -2415,8 +2659,8 @@ class Cg {
         if callee.kind != "member" {
             /* super(...)：构造父类部分，隐含 this 作为第 0 个实参 */
             if sym != nil && sym.kind == "init" {
-                var so: Array<int> = []
-                var sf: Array<bool> = []
+                var so: Vector<int> = []
+                var sf: Vector<bool> = []
                 so.add(this.localOff(1))
                 sf.add(false)
                 for a2 in n.params {
@@ -2441,11 +2685,11 @@ class Cg {
             recv = this.convert(recv, recvT, recvT.elem)
             recvT = recvT.elem
         }
-        /* 注：Array.add 的内联曾在 genCall 侧尝试，但运行时代码把裸指针当泛型值传，
-         * 内联装箱语义与调用点约定难以统一，改为在 runtime/array.y 里直接消除
-         * 内部 rt_box_copy 调用（见 Array.add）。 */
-        var offs2: Array<int> = []
-        var floats2: Array<bool> = []
+        /* 注：Vector.add 的内联曾在 genCall 侧尝试，但运行时代码把裸指针当泛型值传，
+         * 内联装箱语义与调用点约定难以统一，改为在 runtime/vector.y 里直接消除
+         * 内部 rt_box_copy 调用（见 Vector.add）。 */
+        var offs2: Vector<int> = []
+        var floats2: Vector<bool> = []
         offs2.add(recv)
         floats2.add(false)
         var ai = 0
@@ -2566,7 +2810,14 @@ class Cg {
     /* async 调用：分配任务上下文 → 起线程运行 thunk → 返回任务（上下文指针）
      * 上下文布局：[0]=线程句柄 [8]=结果 [16+8*i]=第 i 个实参 */
     genAsyncCall(n: Node, sym: Sym): int {
-        var vals: Array<int> = []
+        var vals: Vector<int> = []
+        /* async 方法：把接收者放进第 0 个上下文槽（thunk 侧 zzthis） */
+        if sym.thunk_recv && n.a != nil && n.a.kind == "member" && n.a.a != nil {
+            var rv0 = this.genExpr(n.a.a)
+            var rt0 = this.allocTemp()
+            this.be.copyW(rv0, rt0)
+            vals.add(rt0)
+        }
         for a in n.params {
             var v = this.genExpr(a)
             var tmp = this.allocTemp()
@@ -2684,7 +2935,7 @@ class Cg {
         }
         if cname == "yi_sys_call" {
             /* 系统调用原语：Sys.call(号, a1..a6) → 直接编码 syscall/int 0x80/svc/ecall */
-            var so: Array<int> = []
+            var so: Vector<int> = []
             var si = 0
             while si < n.params.length {
                 so.add(this.genExpr(n.params[si]))
@@ -2724,10 +2975,10 @@ class Cg {
             this.be.endArgs()
             return this.zero
         }
-        var offs: Array<int> = []
-        var floats: Array<bool> = []
-        var tys: Array<T> = []
-        /* 静态构造 Array.from / Set.from 没有接收者实参 */
+        var offs: Vector<int> = []
+        var floats: Vector<bool> = []
+        var tys: Vector<T> = []
+        /* 静态构造 Vector.from / Set.from 没有接收者实参 */
         if callee.kind == "member" && callee.a.ty != nil && callee.a.ty.kind != "module" {
             offs.add(this.unboxed(this.genExpr(callee.a), callee.a.ty))
             floats.add(false)
@@ -2743,7 +2994,7 @@ class Cg {
     }
 
     /* 内建调用：按 C 函数签名把需要 yi_value* 的实参装箱 */
-    callBuiltin(cname: string, offs: Array<int>, floats: Array<bool>, tys: Array<T>, ret: T): int {
+    callBuiltin(cname: string, offs: Vector<int>, floats: Vector<bool>, tys: Vector<T>, ret: T): int {
         var wantsBox = cname == "yi_array_add" || cname == "yi_array_set" ||
                        cname == "yi_array_insert" || cname == "yi_array_contains" ||
                        cname == "yi_array_index_of" || cname == "yi_map_get_box" ||
@@ -2751,8 +3002,8 @@ class Cg {
                        cname == "yi_map_delete" || cname == "yi_set_add" ||
                        cname == "yi_set_remove" || cname == "yi_set_has" ||
                        cname == "yi_array_from" || cname == "yi_set_from"
-        var args: Array<int> = []
-        var fl: Array<bool> = []
+        var args: Vector<int> = []
+        var fl: Vector<bool> = []
         var i = 0
         while i < offs.length {
             if wantsBox && i == offs.length - 1 && cname != "yi_map_set" {
@@ -2865,6 +3116,11 @@ class Cg {
                 this.be.emitWord("0")
             }
             this.be.emitWord("2")
+            if kc.meta {
+                this.be.emitWord(this.sym(this.metaSym(kc)))
+            } else {
+                this.be.emitWord("0")
+            }
             this.be.emitStr(this.clsNameLabel(kc), kc.name)
 
             if kc.vt_count > 0 {
@@ -2897,8 +3153,125 @@ class Cg {
                 }
             }
         }
+        /* @meta 类型的元数据表（反射 / JSON·YAML 编解码） */
+        this.genMeta()
         this.emit("")
         this.be.sText()
+    }
+
+    /* 字段类型标签（元数据用）：0 int 1 uint 2 float 3 bool 4 string
+     * 5 array 6 map 7 set 8 object(ref) 9 any/其它 */
+    metaTag(t: T): int {
+        if t == nil {
+            return 9
+        }
+        var k = t.kind
+        if k == "int" || k == "enum" {
+            return 0
+        }
+        if k == "uint" {
+            return 1
+        }
+        if k == "float" {
+            return 2
+        }
+        if k == "bool" {
+            return 3
+        }
+        if k == "string" {
+            return 4
+        }
+        if k == "array" {
+            return 5
+        }
+        if k == "map" {
+            return 6
+        }
+        if k == "set" {
+            return 7
+        }
+        if k == "class" || k == "iface" || k == "struct" || k == "ptr" {
+            return 8
+        }
+        return 9
+    }
+
+    /* 容器元素标签 */
+    metaElemTag(t: T): int {
+        if t == nil || t.elem == nil {
+            return 9
+        }
+        return this.metaTag(t.elem)
+    }
+
+    /* Map<K,V> 的值标签（第二元素类型） */
+    metaElem2Tag(t: T): int {
+        if t == nil || t.elem2 == nil {
+            return 9
+        }
+        return this.metaTag(t.elem2)
+    }
+
+    /* @meta 类型元数据：
+     *   [0] 字段数  [8] 类型名(cstr)  [16] 字段表
+     *   字段表每项 40 字节：名字(cstr) 标签 元素标签 元素2标签 偏移 */
+    genMeta(): void {
+        for kc in this.sema.classes {
+            if !kc.meta || kc.kind != "class" || !this.inUnit(kc.pkg) {
+                continue
+            }
+            if !kc.resolved {
+                this.sema.resolveClass(kc)
+            }
+            /* 字段按基类→派生类展开（偏移已是绝对偏移） */
+            var flds: Vector<Sym> = []
+            var chain: Vector<KClass> = []
+            var c = kc
+            while c != nil {
+                chain.add(c)
+                c = c.parent
+            }
+            var ci = chain.length - 1
+            while ci >= 0 {
+                for f in chain[ci].fields {
+                    if !f.is_static {
+                        flds.add(f)
+                    }
+                }
+                ci -= 1
+            }
+            var fldLbl = this.fldLabelPrefix(kc)
+            this.emit("")
+            this.be.sData()
+            this.be.alignTo(3)
+            this.emit("  .globl " + this.sym(this.metaSym(kc)))
+            this.emit(this.sym(this.metaSym(kc)) + ":")
+            this.be.emitWord((string)flds.length)
+            this.be.emitWord(this.clsNameLabel(kc))
+            this.be.emitWord(this.sym(this.metaFldsSym(kc)))
+            this.emit(this.sym(this.metaFldsSym(kc)) + ":")
+            var fi = 0
+            while fi < flds.length {
+                this.be.emitWord(fldLbl + (string)fi)
+                this.be.emitWord((string)this.metaTag(flds[fi].ty))
+                this.be.emitWord((string)this.metaElemTag(flds[fi].ty))
+                this.be.emitWord((string)this.metaElem2Tag(flds[fi].ty))
+                this.be.emitWord((string)flds[fi].off)
+                fi += 1
+            }
+            /* 字段名字符串（只读段） */
+            this.be.sRo()
+            this.be.alignTo(3)
+            fi = 0
+            while fi < flds.length {
+                this.be.emitStr(fldLbl + (string)fi, flds[fi].name)
+                fi += 1
+            }
+        }
+    }
+
+    fldLabelPrefix(kc: KClass): string {
+        return ".Lmetafld_" + this.pkgPrefix(kc.pkg) + kc.name + "_"
     }
 
     escape(s: string): string {
@@ -2924,7 +3297,7 @@ class Cg {
         return out
     }
 
-    tAt(tys: Array<T>, i: int): T {
+    tAt(tys: Vector<T>, i: int): T {
         if i < tys.length {
             return tys[i]
         }
@@ -2945,11 +3318,12 @@ class Cg {
         this.be.emitWord("0")
         this.be.emitWord("0")
         this.be.emitWord("2")
+        this.be.emitWord("0")          /* [64] 元数据指针（无 @meta 时为 0） */
         this.be.emitStr(".Lerrnm_" + name, name)
     }
 
     vtableTarget(kc: KClass, slot: int): string {
-        var chain: Array<KClass> = []
+        var chain: Vector<KClass> = []
         var c = kc
         while c != nil {
             chain.add(c)
@@ -3095,7 +3469,7 @@ class Cg {
     }
 
     /* 拆 "movq X, Y" 的操作数：返回 [X, Y]，不是 movq 返回 nil */
-    phOperands(ln: string): Array<string> {
+    phOperands(ln: string): Vector<string> {
         if !ln.startsWith("movq ") {
             return nil
         }
@@ -3105,7 +3479,7 @@ class Cg {
         }
         var a = ln.substring(5, idx - 5)
         var b = ln.substring(idx + 2, ln.length - idx - 2)
-        var r: Array<string> = []
+        var r: Vector<string> = []
         r.add(a)
         r.add(b)
         return r
@@ -3117,7 +3491,7 @@ class Cg {
             return
         }
         var src = this.out
-        var keep: Array<bool> = []
+        var keep: Vector<bool> = []
         var i = 0
         while i < src.length {
             keep.add(true)
@@ -3169,7 +3543,7 @@ class Cg {
             k += 1
         }
         if removed > 0 {
-            var out2: Array<string> = []
+            var out2: Vector<string> = []
             var j = 0
             while j < src.length {
                 if keep[j] {

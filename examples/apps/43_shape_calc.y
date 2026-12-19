@@ -92,7 +92,7 @@ function make(kind: ShapeKind, a: int, b: int): Shape {
 }
 
 function main(): void {
-    var shapes: Array<Shape> = []
+    var shapes: Vector<Shape> = []
     shapes.add(make(ShapeKind.Circle, 10, 0))
     shapes.add(make(ShapeKind.Rectangle, 6, 7))
     shapes.add(make(ShapeKind.Triangle, 8, 5))

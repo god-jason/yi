@@ -157,7 +157,7 @@ YI 语言使用 C 实现初代编译器，再用 YI 自举：
 运行时以静态库形式与用户代码一起链接，随可执行文件发行：
 
 - 对象模型与类型描述符。
-- 字符串、Bytes、Array、Map、List、Set、Buffer。
+- 字符串、Vector、Map、List、Set、Buffer。
 - 固定长度数组。
 - Struct 与 Ptr。
 - Function、Callback、Lambda、闭包。
@@ -483,14 +483,14 @@ var b = 3.14       // float
 var c = "hello"    // string
 var d = true       // bool
 
-var list = [1, 2, 3]        // Array<int>
+var list = [1, 2, 3]        // Vector<int>
 var users = {"tom": 18}     // Map<string, int>
 ```
 
 空集合无法推导元素类型，必须显式标注：
 
 ``` javascript
-var values: Array<int> = []
+var values: Vector<int> = []
 var users: Map<string, int> = {}
 ```
 
@@ -530,7 +530,7 @@ var y: float32 = 3.14
 
 ## 6.5 nil 规则
 
-1. `nil` 只能赋给引用类型：Class、Interface、Object、Callback、Ptr、Array、Map、List、Set、Buffer、Task。
+1. `nil` 只能赋给引用类型：Class、Interface、Object、Callback、Ptr、Vector、Map、List、Set、Buffer、Task。
 2. 基础数值、Bool、Struct、Enum 不允许赋值为 `nil`。
 3. 引用类型默认可以为 `nil`，访问前应判空。
 4. `?.` 与 `??` 用于空值安全访问和默认值。
@@ -749,7 +749,7 @@ while condition {
 ## 8.5 foreach
 
 ``` javascript
-var values: Array<int> = [1, 2, 3]
+var values: Vector<int> = [1, 2, 3]
 
 for value in values {
     print(value)
@@ -773,7 +773,7 @@ interface Iterator<T> {
 }
 ```
 
-Array、Map、List、Set、Buffer、string 均按迭代协议提供遍历能力。
+Vector、Map、List、Set、Buffer、string 均按迭代协议提供遍历能力。
 
 ## 8.6 break / continue
 
@@ -834,7 +834,7 @@ move(x = 10, y = 20, speed = 500)
 ## 9.4 可变参数
 
 ``` javascript
-function sum(...values: Array<int>): int {
+function sum(...values: Vector<int>): int {
     var result = 0
 
     for value in values {
@@ -848,7 +848,7 @@ var total = sum(1, 2, 3, 4)
 ```
 
 1. 可变参数只能有一个，且必须在参数列表末尾。
-2. 函数内部表现为只读 `Array<T>` 视图；调用点由编译器收集实参。
+2. 函数内部表现为只读 `Vector<T>` 视图；调用点由编译器收集实参。
 3. MCU 上应避免每次调用产生堆分配，可优先使用栈上数组。
 4. 可变参数仅用于 YI 内部函数；`extern` 声明不支持 C 变参函数，需要时由 C 包装函数转发。
 5. 可变参数函数不能被 `export` 导出为 C ABI 函数。
@@ -1006,7 +1006,7 @@ extern int32_t motor_start(int32_t speed);
 规则：
 
 1. 导出的函数名与 C 符号名一致，不做名称修饰。
-2. 参数与返回值必须使用 C 兼容类型；`string`、`Array`、Class 等托管类型不允许出现在导出签名中。
+2. 参数与返回值必须使用 C 兼容类型；`string`、`Vector`、Class 等托管类型不允许出现在导出签名中。
 3. 允许的类型：基础数值、`bool`、Enum、Struct、`Ptr<T>`、`Ptr<void>`、Callback。
 4. 导出函数不得让异常跨越 C 边界；未捕获异常终止进程。
 5. 导出函数中的 ARC 对象必须在本函数内释放完毕，不得把引用计数归零延迟到 C 侧。
@@ -1069,7 +1069,7 @@ interface Comparable {
     compare(other: any): int
 }
 
-function sort<T: Comparable>(items: Array<T>): void {
+function sort<T: Comparable>(items: Vector<T>): void {
 }
 ```
 
@@ -1095,7 +1095,7 @@ function process<T: Reader + Closer>(obj: T): void {
 ## 10.4 泛型类型推导
 
 ``` javascript
-function find<T: Comparable>(items: Array<T>, target: T): int {
+function find<T: Comparable>(items: Vector<T>, target: T): int {
     return -1
 }
 
@@ -1488,17 +1488,19 @@ class System {
 
 集合类型统一采用首字母大写命名：
 
-- `Array<T>` 动态连续数组
+- `Vector<T>` 动态连续数组
 - `Map<K, V>` 哈希映射
 - `List<T>` 链表
 - `Set<T>` 唯一元素集合
-- `Buffer` 可变二进制缓冲区
+- `Buffer` 可变二进制缓冲区（编译器二进制拼装用）
+- `Array<T>` 原生数组 `type[]` / `type[n]`（元素不装箱，1 或 8 字节元素）
+- `byte` 字节（等价 `uint8`）
 - `T[N]` 固定长度数组
 
-## 14.1 Array
+## 14.1 Vector
 
 ``` javascript
-var nums: Array<int> = [1, 2, 3, 4]
+var nums: Vector<int> = [1, 2, 3, 4]
 
 nums.add(5)
 nums.remove(0)
@@ -1596,7 +1598,7 @@ values()     union(other)    intersect(other)
 difference(other)            size
 ```
 
-说明：`Set` **不使用 `{}` 字面量**，以避免与 `Map` 字面量产生语法歧义；使用 `new Set<T>()` 或 `Set.from(Array<T>)` 构造。
+说明：`Set` **不使用 `{}` 字面量**，以避免与 `Map` 字面量产生语法歧义；使用 `new Set<T>()` 或 `Set.from(Vector<T>)` 构造。
 
 ## 14.5 Buffer
 
@@ -1639,12 +1641,12 @@ data[0] = 0x12
 
 1. 固定长度数组长度必须是编译期常量。
 2. 内存连续，布局确定，可用于 Struct 字段和 C 互操作。
-3. 与动态 `Array<T>` 是不同类型，不隐式互转。
+3. 与动态 `Vector<T>` 是不同类型，不隐式互转。
 4. 支持通过 `Ptr<T>` 访问首元素地址。
 
 ## 14.7 函数式方法
 
-以下为 `Array<T>` 的标准库方法，不是语法关键字：
+以下为 `Vector<T>` 的标准库方法，不是语法关键字：
 
 ``` javascript
 var values = [1, 2, 3, 4, 5]
@@ -1667,9 +1669,9 @@ var total = values.reduce((sum: int, x: int): int => sum + x, 0)
 
 | 写法 | 类型 |
 | --- | --- |
-| `[1, 2, 3]` | `Array<int>` |
+| `[1, 2, 3]` | `Vector<int>` |
 | `{"key": 1}` | `Map<string, int>` |
-| `[]` | 需显式标注 `Array<T>` |
+| `[]` | 需显式标注 `Vector<T>` |
 | `{}` | 需显式标注 `Map<K, V>` |
 | `new Set<T>()` / `Set.from(...)` | `Set<T>` |
 | `new Buffer()` | `Buffer` |
@@ -1860,7 +1862,7 @@ struct DeviceConfig {
 
 ## 16.3 禁止的字段类型
 
-不允许：`int`、`uint`、`float`（平台相关宽度）、`string`、`bytes`、`any`、`Array`、`Map`、`List`、`Set`、`Buffer`、`Class`、`Interface`、`Object`、`Callback`、`Enum`、其他 Struct 的动态成员、`Ptr`（生命周期不明确时）、任何 ARC 管理的对象。
+不允许：`int`、`uint`、`float`（平台相关宽度）、`string`、`bytes`、`any`、`Vector`、`Map`、`List`、`Set`、`Buffer`、`Class`、`Interface`、`Object`、`Callback`、`Enum`、其他 Struct 的动态成员、`Ptr`（生命周期不明确时）、任何 ARC 管理的对象。
 
 ## 16.4 字面量初始化
 
@@ -2191,7 +2193,7 @@ class Node {
 
 ``` javascript
 class Parent {
-    var children: Array<Child> = []
+    var children: Vector<Child> = []
 }
 
 class Child {
@@ -2203,7 +2205,7 @@ class Child {
 
 1. 禁止两个或多个对象之间通过 `strong` 引用形成直接或间接的引用环。
 2. 双向关系必须有一侧使用 `weak`，通常由子对象持有父对象的弱引用。
-3. 集合元素（`Array`、`Map`、`List`、`Set`）默认为强引用；容器把自身作为元素加入自身属于循环引用。
+3. 集合元素（`Vector`、`Map`、`List`、`Set`）默认为强引用；容器把自身作为元素加入自身属于循环引用。
 4. 闭包捕获 `self` 默认为强引用，持有闭包的对象不应再被 `self` 强引用，否则构成环。
 5. 编译器必须静态检查能够判定的强引用环并报编译错误。
 6. 调试 Runtime 可开启引用环检测，扫描强引用图，发现环时报 `RuntimeError` 并输出环路径。
@@ -2395,7 +2397,7 @@ Atomic<T>
 
 | 模块 | 主要内容 |
 | --- | --- |
-| `core` | Object、String、Array、Map、List、Set、Buffer、Iterator |
+| `core` | Object、String、Vector、Map、List、Set、Buffer、Iterator |
 | `math` | Math、Number、Random、单位转换、三角函数 |
 | `time` | Date、DateTime、Timer、Stopwatch、时区 |
 | `os` | 环境变量、进程信息、路径、退出码、系统信息、延时 |
@@ -2497,7 +2499,7 @@ var valid = JSON.validate(text)
 parse()   stringify()   validate()
 ```
 
-JSON 支持基础类型、Array、Map、Struct 和按规则开放序列化的 Class；Ptr 不参与 JSON 序列化。
+JSON 支持基础类型、Vector、Map、Struct 和按规则开放序列化的 Class；Ptr 不参与 JSON 序列化。
 
 ## 22.7 Stream 与 io
 
@@ -2511,11 +2513,11 @@ enum SeekWhence: uint8 {
 }
 
 interface Reader {
-    read(buffer: Buffer, size: uint): int
+    read(buffer: byte[], size: uint): int
 }
 
 interface Writer {
-    write(buffer: Buffer): int
+    write(buffer: byte[]): int
 }
 
 interface Seeker {
@@ -2543,7 +2545,7 @@ interface Stream {
 
 1. `read` 返回实际读取字节数，返回 `0` 表示到达流末尾（EOF），负数不表示错误。
 2. `write` 返回实际写入字节数，写入不完整时由调用方继续写入剩余部分。
-3. `read` / `write` 的 `Buffer` 由调用方提供并复用，避免每次调用分配内存。
+3. `read` / `write` 的 `byte[]` 由调用方提供并复用，避免每次调用分配内存。
 4. `seek` 返回新的绝对位置；不支持定位的流抛 `IOError`。
 5. `close()` 必须幂等，重复调用不产生副作用。
 6. 所有 IO 错误统一抛 `IOError`，并保留系统错误码到 `Error.code`。
@@ -2554,7 +2556,7 @@ interface Stream {
 | 实现 | 说明 |
 | --- | --- |
 | `FileStream` | 文件读写，支持 seek |
-| `MemoryStream` | 基于 `Buffer` 的内存流，支持 seek |
+| `MemoryStream` | 基于 `byte[]` 的内存流，支持 seek |
 | `BufferedReader` | 带缓冲的读取包装，减少系统调用 |
 | `BufferedWriter` | 带缓冲的写入包装，需显式 `flush()` |
 | `TcpStream` | TCP 连接流，支持半关闭 |
@@ -2736,7 +2738,7 @@ runtime/
 | `ref_count` | `uint32` | 强引用计数 |
 | `flags` | `uint32` | 弱引用表标记、已析构标记等 |
 
-1. Class 实例、`Array`、`Map`、`List`、`Set`、`Buffer`、`string`、`bytes`、闭包、`Task` 均以此对象头开头。
+1. Class 实例、`Vector`、`Map`、`List`、`Set`、`Buffer`、`string`、`bytes`、闭包、`Task` 均以此对象头开头。
 2. 基础数值、`bool`、Enum、Struct、固定长度数组是值类型，没有对象头。
 3. 对象头字段顺序由运行时 ABI 固定，所有目标后端必须一致。
 4. ARC 操作直接作用于 `ref_count`，编译器在 YIR 中插入明确的 retain / release 指令。
@@ -2778,7 +2780,7 @@ OBJECT  对象引用
 ```
 
 1. 只有 `any` 场景使用装箱值，静态类型代码全部使用原生表示。
-2. `string`、`Array`、`Map`、Class 实例装入 `any` 时是对象引用加标签。
+2. `string`、`Vector`、`Map`、Class 实例装入 `any` 时是对象引用加标签。
 3. 装箱与拆箱由 YIR 指令显式表达，代码生成阶段展开为标签判断与分支。
 4. 对象赋值到装箱值时执行 retain，覆盖时执行 release，由生成的代码保证。
 5. 装箱值固定为 16 字节，与目标指针宽度无关。
@@ -3133,7 +3135,7 @@ extern int32_t g_device_count;
 
 1. 导出符号使用 C ABI，无名称修饰。
 2. 参数与返回值只能是 C 兼容类型：基础数值、`bool`、Enum、Struct、`Ptr<T>`、`Ptr<void>`、Callback。
-3. `string`、`Array`、`Map`、Class 等托管类型不得出现在导出签名中。
+3. `string`、`Vector`、`Map`、Class 等托管类型不得出现在导出签名中。
 4. 导出函数内部不得让异常跨越 C 边界；未捕获异常必须终止进程并输出诊断信息。
 5. 导出函数中创建的 ARC 对象必须在返回前处理完毕，不得把未释放的引用交给 C。
 6. `export var` 导出的全局变量必须是 C 兼容类型，且不参与 ARC 管理。
@@ -3432,7 +3434,7 @@ yi/
 | P1 | 基础类型、变量（`var` / `let`）、表达式、运算符 |
 | P2 | if、for、while、switch、Range |
 | P3 | Function、Alias、Callback、Lambda、闭包 |
-| P4 | Array、Map、Buffer、String |
+| P4 | Vector、Map、Buffer、String |
 | P5 | Struct、Enum、Ptr |
 | P6 | HIR / YIR 与类型检查 |
 | P7 | YIR 校验（类型、SSA 形式、支配关系） |
@@ -3493,7 +3495,7 @@ P0 ~ P9 应形成一个能输出 x64 目标文件并链接 C 静态库的最小�
 | 固定宽度整数 | `int8/16/32/64` 与 `uint8/16/32/64`，跨平台语义不变 |
 | 浮点数 | IEEE 754 |
 | 字符串 | UTF-8，不可变 |
-| 数组 | 动态 `Array` 与固定数组 `T[N]` 分离 |
+| 数组 | 动态 `Vector` 与固定数组 `T[N]` 分离 |
 | Struct | 值语义 |
 | Class | 引用语义 |
 | Object | 所有 Class 的根类，只表示对象体系 |
@@ -3694,7 +3696,7 @@ async function main(): void {
     motor.speed = 1200
     motor.start()
 
-    let values: Array<int> = [1, 2, 3]
+    let values: Vector<int> = [1, 2, 3]
     let users: Map<string, int> = {"tom": 18}
     var ids: Set<int> = Set.from([1, 2, 3])
     var buffer: Buffer = new Buffer()
@@ -3780,7 +3782,7 @@ async function main(): void {
 7. Interface 支持多接口聚合，采用隐式实现，不含默认方法与实例字段。
 8. 泛型约束统一使用 Interface，采用编译期单态化。
 9. Struct 使用 `字段名: 类型` 声明，只允许固定宽度数值、固定数组和嵌套 Struct，保持值语义。
-10. 动态集合统一使用 `Array`、`Map`、`List`、`Set`、`Buffer`。
+10. 动态集合统一使用 `Vector`、`Map`、`List`、`Set`、`Buffer`。
 11. Error 是异常体系基类，支持错误码、消息与 `cause` 链。
 12. Event 是事件数据基类，事件总线独立实现。
 13. Number、Math、Date、JSON 为静态工具类。

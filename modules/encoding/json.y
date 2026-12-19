@@ -67,7 +67,7 @@ export function json_bool(b: bool): string {
 }
 
 /* pairs 形如 ["a", "1", "b", "2"]：键值交替 */
-export function json_object(pairs: Array<string>): string {
+export function json_object(pairs: Vector<string>): string {
     var out = "{"
     var i = 0
     while i + 1 < pairs.length {
@@ -81,7 +81,7 @@ export function json_object(pairs: Array<string>): string {
 }
 
 /* items 为已格式化好的 JSON 片段 */
-export function json_array(items: Array<string>): string {
+export function json_array(items: Vector<string>): string {
     var out = "["
     var i = 0
     while i < items.length {
@@ -140,9 +140,48 @@ export function json_readString(text: string, i: int, buf: Buffer): int {
     return k
 }
 
-/* 读取一段原始值（数字/true/false/null），返回结束位置；文本写入 buf */
+/* 读取一段原始值（数字/true/false/null/嵌套对象/数组），返回结束位置；文本写入 buf */
 export function json_readRaw(text: string, i: int, buf: Buffer): int {
     var k = i
+    if k < text.length {
+        var c0 = text.charCodeAt(k)
+        if c0 == 123 || c0 == 91 {
+            /* 嵌套对象/数组：读到配对的右括号为止（字符串内的括号不计） */
+            var depth = 0
+            var inStr = false
+            while k < text.length {
+                var c = text.charCodeAt(k)
+                if inStr {
+                    if c == 92 {
+                        buf.writeUint8(c)
+                        k += 1
+                        if k < text.length {
+                            buf.writeUint8(text.charCodeAt(k))
+                            k += 1
+                        }
+                        continue
+                    }
+                    if c == 34 {
+                        inStr = false
+                    }
+                } else {
+                    if c == 34 {
+                        inStr = true
+                    } else if c == 123 || c == 91 {
+                        depth += 1
+                    } else if c == 125 || c == 93 {
+                        depth -= 1
+                    }
+                }
+                buf.writeUint8(c)
+                k += 1
+                if depth == 0 && !inStr {
+                    return k
+                }
+            }
+            return k
+        }
+    }
     while k < text.length {
         var c = text.charCodeAt(k)
         if c == 44 || c == 125 || c == 93 || c == 32 || c == 10 || c == 13 || c == 9 {
@@ -243,8 +282,8 @@ export function json_getBool(text: string, key: string, fallback: bool): bool {
 }
 
 /* 扁平对象的全部键 */
-export function json_keys(text: string): Array<string> {
-    var out: Array<string> = []
+export function json_keys(text: string): Vector<string> {
+    var out: Vector<string> = []
     var i = 1
     while i < text.length {
         i = json_skipSpace(text, i)
@@ -281,4 +320,72 @@ export function json_keys(text: string): Array<string> {
 export function json_isString(text: string, key: string): bool {
     json_getRaw(text, key)
     return g_json_lastKind == 1
+}
+
+/* ---------------------------------------------------------------- 数组遍历 */
+
+/* 顶层数组的元素原始 token：字符串元素保留引号，其余原样（对象/数组为完整子文本） */
+export function json_arrayTokens(text: string): Vector<string> {
+    var out: Vector<string> = []
+    var i = 0
+    while i < text.length && text.charCodeAt(i) != 91 {
+        i += 1
+    }
+    if i >= text.length {
+        return out
+    }
+    i += 1
+    while i < text.length {
+        i = json_skipSpace(text, i)
+        if i >= text.length {
+            break
+        }
+        var c = text.charCodeAt(i)
+        if c == 93 {
+            break
+        }
+        if c == 44 {
+            i += 1
+            continue
+        }
+        if c == 34 {
+            /* 字符串：连引号一起保留（转义原样） */
+            var start = i
+            i += 1
+            while i < text.length {
+                var ch = text.charCodeAt(i)
+                if ch == 92 {
+                    i += 2
+                    continue
+                }
+                if ch == 34 {
+                    i += 1
+                    break
+                }
+                i += 1
+            }
+            out.add(text.substring(start, i - start))
+        } else {
+            var b = new Buffer()
+            var start2 = i
+            i = json_readRaw(text, i, b)
+            out.add(text.substring(start2, i - start2))
+        }
+    }
+    return out
+}
+
+/* token 是否是 JSON 字符串字面量（带引号） */
+export function json_tokIsStr(tok: string): bool {
+    if tok.length > 0 && tok.charCodeAt(0) == 34 {
+        return true
+    }
+    return false
+}
+
+/* 去掉字符串 token 的引号并反转义 */
+export function json_tokString(tok: string): string {
+    var b = new Buffer()
+    json_readString(tok, 0, b)
+    return b.text()
 }

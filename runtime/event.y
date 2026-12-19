@@ -4,7 +4,7 @@
 // 单线程轮询实现的信号：kind 24（9） aux 56 为置位标志。
 // ============================================================================
 
-class Event {
+export class Event {
     var kind: int = 9
     var len: int = 0
     var cap: int = 0

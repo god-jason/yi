@@ -2,7 +2,7 @@
 class Matrix {
     var rows: int = 0
     var cols: int = 0
-    var data: Array<int> = []
+    var data: Vector<int> = []
 
     init(rows: int, cols: int) {
         this.rows = rows

@@ -289,11 +289,11 @@ class Lexer {
     var pos: int = 0
     var line: int = 1
     var col: int = 1
-    var toks: Array<Token>
+    var toks: Vector<Token>
     var bag: DiagBag
-    var ops3: Array<string>
-    var ops2: Array<string>
-    var ops1: Array<string>
+    var ops3: Vector<string>
+    var ops2: Vector<string>
+    var ops1: Vector<string>
 
     init(path: string, src: string, bag: DiagBag) {
         this.path = path

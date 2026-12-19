@@ -6,7 +6,7 @@
 //   空条目以 tag = -1 标记（与 core.y 的遍历/打印约定一致）。
 // ============================================================================
 
-class Map<K, V> {
+export class Map<K, V> {
     var kind: int = 3
     var len: int = 0
     var cap: int = 0
@@ -261,8 +261,8 @@ class Map<K, V> {
         this.len = 0
     }
 
-    keys(): Array<K> {
-        var out = new Array<K>()
+    keys(): Vector<K> {
+        var out = new Vector<K>()
         var i = 0
         while i < this.cap {
             if Memory.load(this.data + i * 32, 0) != -1 {
@@ -273,8 +273,8 @@ class Map<K, V> {
         return out
     }
 
-    values(): Array<V> {
-        var out = new Array<V>()
+    values(): Vector<V> {
+        var out = new Vector<V>()
         var i = 0
         while i < this.cap {
             if Memory.load(this.data + i * 32, 0) != -1 {
@@ -284,4 +284,25 @@ class Map<K, V> {
         }
         return out
     }
+}
+
+/* ---------------------------------------------------------------- 装箱桥接
+ * 反射/编码模块拿到的是对象指针（int）与 16 字节装箱值地址（int）。
+ * 只有运行时代码里 int 才会"位直通"给泛型形参（cur_rt），因此桥接函数
+ * 必须留在 runtime 包内。 */
+
+/* 按装箱键值插入（kb / vb 指向 16 字节箱：[0]=标签 [8]=载荷） */
+export function rt_map_put(mp: int, kb: int, vb: int): void {
+    var m = mp as Map<string, string>
+    m.set(kb, vb)
+}
+
+/* 按键装箱值查找，返回值的装箱地址；没有则返回 0 */
+export function rt_map_find(mp: int, kb: int): int {
+    var m = mp as Map<string, string>
+    var k = m.probe(kb)
+    if k < 0 {
+        return 0
+    }
+    return m.data + (k >> 1) * 32 + 16
 }

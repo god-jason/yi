@@ -1,31 +1,31 @@
-// 31 运行时容器：Buffer / Bytes / Event 与 Memory 原语
+// 31 运行时容器：byte[] / Buffer / Event 与 Memory 原语
 function main(): void {
-    // Buffer：可增长字节缓冲
-    var b = new Buffer()
-    b.writeUint8(65)
-    b.writeUint16(0x4243)
-    b.writeUint32(0x11223344)
-    b.writeString("YI")
-    print("buffer len " + (string)b.length())
+    // byte[]：原生字节数组（1 字节元素，长度不可变）
+    var b: byte[] = new byte[](6)
+    b[0] = 65
+    b[1] = 0x43
+    b[2] = 0x42
+    b[3] = 0x44
+    b[4] = 89
+    b[5] = 73
+    print("buffer len " + (string)b.length)
     print("u8 " + (string)b.getUint8(0))
-    print("u16 " + (string)b.getUint16(1))
-    print("u32 " + (string)b.getUint32(3))
-    print("textAt " + b.textAt(7, 2))
+    print("u16 " + (string)(b.getUint8(1) + b.getUint8(2) * 256))
+    print("textAt " + b.textAt(4, 2))
     print("text len " + (string)b.text().length)
 
     b.setUint8(0, 66)
     print("patched " + (string)b.getUint8(0))
-    b.resize(3)
-    print("resized " + (string)b.length())
-    b.clear()
-    print("cleared " + (string)b.length())
+    var head = b.slice(0, 3)
+    print("slice len " + (string)head.length)
+    var none: byte[] = new byte[](0)
+    print("empty len " + (string)none.length)
 
-    // Bytes：定长字节块
-    var bytes = Bytes.fromString("YI")
-    print("bytes len " + (string)bytes.length())
-    print("byte0 " + (string)bytes.get(0) + " byte1 " + (string)bytes.get(1))
-    bytes.set(0, 74)
-    print("after set " + (string)bytes.get(0))
+    // Buffer：可增长的字节缓冲（拼接/输出用）
+    var acc = new Buffer()
+    acc.writeString("ab")
+    acc.writeUint8(99)
+    print("buffer " + acc.text() + " / " + (string)acc.length())
 
     // Event：单线程信号
     var ev = new Event()
@@ -42,10 +42,9 @@ function main(): void {
     print("error message " + err.message())
 
     // 容器嵌套与装箱
-    var bags = new Map<string, Array<Buffer>>()
-    var list: Array<Buffer> = []
-    var buf2 = new Buffer()
-    buf2.writeString("abc")
+    var bags = new Map<string, Vector<byte[]>>()
+    var list: Vector<byte[]> = []
+    var buf2: byte[] = bytes_ofString("abc")
     list.add(buf2)
     bags.set("组", list)
     print("nested buffers " + (string)bags["组"].length)

@@ -153,7 +153,7 @@ static void init_types(void) {
     yi_string_type.size = (int64_t)sizeof(yi_string);
     yi_string_type.kind = 1;
     yi_array_type.vtable = yi_empty_vtable;
-    yi_array_type.name = "Array";
+    yi_array_type.name = "Vector";
     yi_array_type.size = (int64_t)sizeof(yi_array);
     yi_array_type.kind = 1;
     yi_map_type.vtable = yi_empty_vtable;
@@ -741,7 +741,7 @@ static int64_t val_eq(yi_value *a, yi_value *b) {
     return a->payload == b->payload;
 }
 
-/* ================================================================ Array */
+/* ================================================================ Vector */
 
 void *yi_array_new(void) {
     yi_init_once();

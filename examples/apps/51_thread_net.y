@@ -38,7 +38,7 @@ function main(): void {
     // --- 1) 互斥锁 + 4 个线程各加 20000 次
     g_mtx = new Mutex()
     g_sem = new Semaphore(0, 8)
-    var hs: Array<int> = []
+    var hs: Vector<int> = []
     var t = 0
     while t < 4 {
         var h = Thread.start(function(): void { workerAdd() })

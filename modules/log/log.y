@@ -48,7 +48,7 @@ export interface Logger {
 export class DefaultLogger {
     var tag: string = ""
     var level: LogLevel = LogLevel.INFO
-    var entries: Array<string>
+    var entries: Vector<string>
     var history_limit: int = 256
 
     init(tag: string, level: LogLevel) {

@@ -23,8 +23,8 @@ var lbe_started: bool = false
 var lbe_regs: Buffer
 var lbe_status: Buffer
 var lbe_word: Buffer
-var lbe_bpAddr: Array<int> = []
-var lbe_bpOrig: Array<int> = []
+var lbe_bpAddr: Vector<int> = []
+var lbe_bpOrig: Vector<int> = []
 var lbe_bpReinsert: int = -1
 var lbe_stepping: bool = false
 var lbe_inited: bool = false
@@ -215,8 +215,8 @@ function lbeRegs(): string {
 }
 
 /* 读 n 个 8 字节（逐字 PEEKDATA） */
-function lbeRead(addr: int, n: int): Array<int> {
-    var out: Array<int> = []
+function lbeRead(addr: int, n: int): Vector<int> {
+    var out: Vector<int> = []
     var i = 0
     while i < n * 8 {
         out.add(0)
@@ -235,7 +235,7 @@ function lbeRead(addr: int, n: int): Array<int> {
     return out
 }
 
-function lbeWrite(addr: int, bytes: Array<int>): bool {
+function lbeWrite(addr: int, bytes: Vector<int>): bool {
     if bytes.length == 0 {
         return false
     }
@@ -289,8 +289,8 @@ function lbeBreak(addr: int, enable: bool): bool {
     return true
 }
 
-function lbeBt(n: int): Array<int> {
-    var out: Array<int> = []
+function lbeBt(n: int): Vector<int> {
+    var out: Vector<int> = []
     if !lbeGetRegs() {
         return out
     }
@@ -351,13 +351,13 @@ function lbeWait(): string {
 /* 构造 argv 并 fork+execve；返回是否成功启动 */
 function lbeStart(path: string, args: string): bool {
     lbeInitBuf()
-    var parts: Array<string> = []
+    var parts: Vector<string> = []
     parts.add(path)
     for a in dbgSplit(args) {
         parts.add(a)
     }
     var n = parts.length
-    var keep: Array<Buffer> = []
+    var keep: Vector<Buffer> = []
     var argvBuf = new Buffer()
     argvBuf.resize((n + 1) * 8)
     var i = 0

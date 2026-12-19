@@ -57,7 +57,7 @@ class Target {
 }
 
 class TargetTable {
-    var items: Array<Target>
+    var items: Vector<Target>
 
     init() {
         this.items = []

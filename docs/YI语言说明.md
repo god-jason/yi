@@ -58,16 +58,58 @@ unsafe using var void weak where while
 | `void` | 无返回值 | — |
 | `any` | 无静态标签的 8 字节值（`print` 可安全输出） | — |
 | `nil` | 空引用 | `nil` |
+| `byte` | 字节（等价 `uint8`；`byte[]` 的元素宽度为 1 字节） | `65` |
 
 `int8/16/32`、`float32` 会被统一按 64 位存储（宽度不独立，见进度表）。
 
-### 2.2 内置容器与对象类型
+### 2.2 原生数组 `type[]` / `type[n]`
 
-这些类型不是编译器魔法，而是 `runtime/*.y` 里的 YI 类（`Array`/`Map`/`Set`/`List`
+`type[]` 是**原生数组**（`runtime/array.y` 的 `Array<T>`，编译期自动实例化），
+元素**不装箱**、按宽度紧凑存放：`byte`/`uint8`/`int8`/`bool` 为 1 字节，
+其余受支持类型（`int`/`uint`/`float`/`string`/类引用）为 8 字节。
+
+```yi
+var buf: byte[] = new uint8[128]         // 定长分配：128 字节，length = cap = 128
+print(buf.length)                        // 长度（当前元素个数）
+print(buf.cap)                           // 容量（可容纳元素个数）
+buf[0] = 65                              // 下标读写（越界读得 0，越界写忽略）
+print(buf[0])
+
+var fx: int[4] = new int[4]              // 定长写法 type[n]（初始长度 n）
+var dyn: int[] = new int[](0)            // 变长：new type[](初始长度)
+dyn.push(1)                              // 追加（容量不足时倍增）
+dyn.unshift(0)                           // 头部插入
+var last = dyn.pop()                     // 尾部弹出
+for v in dyn { }                         // 按下标顺序遍历
+
+dyn.foreach(function(v: int): void { print(v) })
+var squares = dyn.map(function(v: int): int { return v * v })
+var big = dyn.filter(function(v: int): bool { return v > 1 })
+var sum = dyn.reduce(0, function(a: int, b: int): int { return a + b })
+print(dyn.slice(0, 2).join(","))         // 切片与按文本拼接
+print(dyn.indexOf(1) + dyn.contains(2))  // 查找
+```
+
+其它成员：`isEmpty()`、`reserve(n)`、`resize(n)`、`clear()`、`get(i)`、`set(i,v)`、
+`insert(i,v)`、`removeAt(i)`、`first()`、`last()`、`join(sep)`，以及字节缓冲辅助
+`writeUint8(v)`、`getUint8(i)`、`setUint8(i,v)`、`writeString(s)`、`writeBytes(p,n)`、
+`appendBytes(src,off,cnt)`、`text()`、`textAt(off,cnt)`。
+
+说明：
+
+* 元素宽度只有 1 字节与 8 字节两种，`uint16/int16/uint32/int32/float32` 的数组
+  也按 8 字节存放；`byte[]` 与 `int[]` 是不同布局，实参传递给形参时会报 `S0066`。
+* 高阶方法（`foreach/map/filter/reduce`）的回调参数是**原始值 int**（引用元素是裸指针），
+  因此原生数组适合基础类型；需要装箱语义时用 `Vector<T>`。
+* 数组字面量 `[1, 2, 3]` 的类型仍是 `Vector<T>`（装箱容器）。
+
+### 2.3 内置容器与对象类型
+
+这些类型不是编译器魔法，而是 `runtime/*.y` 里的 YI 类（`Vector`/`Map`/`Set`/`List`
 是泛型类，类型参数按**擦除**处理）：
 
 ```yi
-var xs: Array<int> = [1, 2, 3]          // 数组字面量
+var xs: Vector<int> = [1, 2, 3]          // 数组字面量
 xs.add(4)                                // 追加，返回 void
 print(xs.length)                         // 长度（字段式）
 print(xs[0])                             // 下标读
@@ -85,19 +127,21 @@ var s = new Set<string>()
 s.add("红")
 print(s.has("红"))
 
-var buf = new Buffer()                   // 字节缓冲
+var buf = new Buffer()                   // 字节缓冲（编译器输出等二进制拼装用）
 buf.writeUint8(0x41)
 buf.writeUint32(0x12345678)
 print(buf.length())
 print(buf.getUint8(0))
 print(buf.text())                        // 按字节转字符串
 
-var b = new Bytes(16)                    // 定长字节块
 var e = Error.of("消息")                 // 错误对象（Error.of 包装）
 var ev = new Event()                     // 事件（set/reset/isSet/wait/waitTimeout）
 ```
 
-### 2.3 类、结构体、接口、枚举、别名
+> `Buffer` 仍是运行时类，但 **stream 接口不再使用它**：`Stream.read/write` 的
+> 字节载体统一为 `byte[]`（见 8.3）。
+
+### 2.4 类、结构体、接口、枚举、别名
 
 ```yi
 class Point {
@@ -149,7 +193,7 @@ alias Scores Map<string, int>
 - `struct` 与 `class` 使用同一套引用语义与布局（`struct` 只承诺"字段公开"；
   字段类型必须是定长类型的检查目前只在初代编译器 `by` 中生效）。
 
-### 2.4 函数类型与泛型
+### 2.5 函数类型与泛型
 
 ```yi
 function apply(x: int, f: function(int): int): int {   // 函数类型形参
@@ -159,7 +203,7 @@ function apply(x: int, f: function(int): int): int {   // 函数类型形参
 var inc = function(v: int): int { return v + 1 }       // 匿名函数（闭包）
 print(apply(1, inc))
 
-function firstOf<T>(xs: Array<T>): T {                 // 泛型函数
+function firstOf<T>(xs: Vector<T>): T {                 // 泛型函数
     return xs[0]
 }
 
@@ -172,9 +216,9 @@ class Box<T> {                                         // 泛型类
 }
 ```
 
-> 函数类型值当前按"闭包"表示（`env[0]` 是代码地址）。**匿名函数/lambda 可以自由
-> 传递**；把顶层命名函数直接赋给 `function(...)` 类型形参不受支持（运行期会崩），
-> 需要回调时用接口（如 `HttpHandler`）或 `Call(addr)`。
+> 函数类型值按"闭包"表示（`env[0]` 是代码地址）。**匿名函数/lambda 可以自由传递**；
+> 顶层命名函数不能直接当值（诊断 `S0062`），需要回调时用接口（如 `HttpHandler`）或
+> 用匿名函数包装：`function(): void { f() }`。
 
 ---
 
@@ -208,7 +252,7 @@ function greet(name: string, suffix: string = "!"): string {   // 默认参数
 greet("yi")                     // 位置实参
 greet(suffix: "?", name: "yi")  // 命名实参（可与位置实参混用）
 
-function sum(xs: Array<int>): int {
+function sum(xs: Vector<int>): int {
     var s = 0
     for x in xs { s += x }
     return s
@@ -227,6 +271,16 @@ print(await t)                                       // 等待并取值
 - `void` 返回值可省略 `return`。
 - 忽略返回值直接调用即可：`greet("yi")`。
 - `async` 在 Windows 上是真线程；Linux/裸机同步执行（语义一致，无并行）。
+- `async` 也可以修饰**方法**（`async function f()` / `async f()`），`main` 也可以声明为
+  `async function main()`，入口会直接同步跑完它，因此可以在顶层用 `await`：
+
+```yi
+class Api {
+    async load(id: int): string { return "data" + (string)id }
+}
+var a = new Api()
+print(await a.load(7))
+```
 
 ### 3.3 类
 
@@ -335,6 +389,85 @@ export function add(a: int, b: int): int {        // 对外可见（跨包 + PE 
 }
 ```
 
+### 3.7 注解 `@meta` 与反射
+
+在 `class` / `struct` 前写 `@meta`，编译器会为该类型生成**元数据表**
+（类型名 + 每个字段的名字/类型标签/偏移），挂到类型描述符的 `[64]` 槽。
+
+```yi
+@meta
+class User {
+    var id: int = 0
+    var name: string = ""
+    var score: float = 0.0
+    var active: bool = false
+    var tags: Vector<string> = []
+}
+
+var u = new User()
+u.id = 7
+u.name = "yi"
+
+print(meta_describe(u))     // User { id: int, name: string, score: float, ... }
+print(json_encodeAny(u))    // {"id":7,"name":"yi","score":0,"active":false,"tags":[]}
+print(yaml_encodeAny(u))    // id: 7 ...
+```
+
+反射分两层，都在 `modules/reflect/` 包：`meta.y`（元数据与字段读写）、`reflect.y`（JSON / YAML 编解码）。
+
+| 函数 | 说明 |
+| --- | --- |
+| `meta_has(obj)` | 是否带 `@meta` 元数据 |
+| `meta_typeName(obj)` | 类型名 |
+| `meta_fieldCount(obj)` / `meta_fieldName(obj, i)` | 字段个数 / 第 i 个字段名 |
+| `meta_fieldTag(obj, i)` / `meta_fieldElemTag(obj, i)` | 字段标签 / 元素标签 |
+| `meta_fieldElem2Tag(obj, i)` | `Map<K,V>` 的值类型标签 |
+| `meta_describe(obj)` | 自动生成的类型说明文本 |
+| `meta_getInt/getFloat/getBool/getStr` | 按字段名读 |
+| `meta_setInt/setFloat/setBool/setStr` | 按字段名写 |
+| `json_encodeAny(obj)` / `json_decodeInto(text, obj)` | 反射版 JSON 编解码 |
+| `yaml_encodeAny(obj)` / `yaml_decodeInto(text, obj)` | 反射版 YAML 编解码 |
+
+`meta_*` 在 `modules/reflect/meta.y`；`json_encodeAny` / `json_decodeInto` / `yaml_encodeAny` / `yaml_decodeInto` 在 `modules/reflect/reflect.y`（依赖 `encoding` 包的 JSON/YAML 解析）。
+
+字段标签：`0 int`、`1 uint`、`2 float`、`3 bool`、`4 string`、`5 array`、
+`6 map`、`7 set`、`8 object`、`9 any`。
+
+`Map` / `Set` 字段在元数据里带两个元素标签（键类型、值类型），编码为 JSON 对象 /
+数组，解码时按标签还原：
+
+```yi
+@meta
+class Env {
+    var tags: Set<string> = new Set<string>()
+    var limits: Map<string, int> = new Map<string, int>()
+}
+
+var env = new Env()
+env.tags.add("web")
+env.limits["cpu"] = 4
+print(json_encodeAny(env))    // {"tags":["web"],"limits":{"cpu":4}}
+print(meta_describe(env))     // Env { tags: Set<string>, limits: Map<string,int> }
+
+var back = new Env()
+json_decodeInto("{\"tags\":[\"a\"],\"limits\":{\"cpu\":8,\"mem\":16}}", back)
+```
+
+能力边界：
+
+- 标量、字符串、数组（元素按装箱标签）、`Map` / `Set`、嵌套 `@meta` 对象可编解码；
+- `Map` / `Set` 的键与元素支持标量、字符串（对象/嵌套容器作为元素值暂不支持）；
+- 解码是**增量填充**：JSON 里出现的键被写入/覆盖，未出现的键保留原值；
+- 解码按"字段名 + 顶层键"填充，嵌套对象要求该字段已是非 `nil` 实例；
+- YAML 的 `Map` / `Set` 值使用行内 JSON 语法（`limits: {"cpu":4}`、`tags: ["a","b"]`）；
+- 未标 `@meta` 的类型：`meta_describe` 返回 `<无 @meta>`，`json_encodeAny` 返回 `"<无 @meta>"`。
+
+```yi
+var u2 = new User()
+json_decodeInto("{\"id\":42,\"name\":\"abc\",\"active\":true}", u2)
+print((string)u2.id + " " + u2.name)      // 42 abc
+```
+
 ---
 
 ## 4. 语句
@@ -407,17 +540,32 @@ using f = new FileHandle("a.txt") {   // 块结束自动 dispose()（其次 clos
 }
 ```
 
-### 4.4 throw
+### 4.4 throw / try / catch / finally
+
+`throw` 只接受 `Error`（及派生类）对象；`catch (e)` 省略类型时，`e` 的静态类型就是 `Error`，
+可以直接调用 `e.message()` / `e.stack()`。
 
 ```yi
 function check(n: int): void {
     if n < 0 {
-        throw "负数非法"              // 走运行时 panic（退出码 2）
+        throw Error.of("负数非法")        // 未捕获时打印消息并以退出码 2 结束
     }
+}
+
+try {
+    check(-1)
+} catch (e) {                            // 省略类型 → Error
+    print("捕获：" + e.message())
+    print(e.stack())                     // throw 时采集的调用栈（#序号 0x返回地址）
+} finally {
+    print("无论成败都执行")
 }
 ```
 
-`try/catch/finally` 目前只给出"未实现"诊断（见进度表）。
+- 需要按类型分流时可写 `catch (e: MyError)`，运行期按类型描述符判定，不匹配继续尝试下一个 `catch`；
+- `finally` 在正常出口与异常出口都会执行；
+- `throw` 会在展开栈之前调用 `Error.capture()`，把帧链上的返回地址记进 `e.stack`，
+  配合产物旁的 `.map` 可以还原函数名。
 
 ### 4.5 test 块
 
@@ -474,24 +622,28 @@ if obj is Rect {                     // 运行期类型判定（沿描述符链 
 ### 5.3 数组/映射字面量
 
 ```yi
-var xs: Array<int> = [1, 2, 3]
+var xs: Vector<int> = [1, 2, 3]
 var m: Map<string, int> = {"a": 1, "b": 2}
-var nested: Array<Array<int>> = [[1], [2, 3]]
+var nested: Vector<Vector<int>> = [[1], [2, 3]]
 ```
 
-### 5.4 函数值间接调用
+### 5.4 函数值（闭包）与底层间接调用
+
+语言层不再有"函数名即地址"的规则：需要函数值时用匿名函数（闭包）。
 
 ```yi
-function tick(): void { print("tick") }
-
-var fp = tick               // 顶层函数名求值为函数地址（int）
-Call(fp)                    // 无参间接调用
-
-function body(n: int): void { print(n) }
-Call1(body, 42)             // 一个整型实参的间接调用
+var f = function(n: int): int { return n + 1 }
+print(f(41))
 ```
 
-`Call`/`Call1` 是线程入口桩、任务入口等基础设施的实现手段。
+只有运行时/线程入口这类基础设施才需要裸函数地址，使用 `Memory.fnAddr`：
+
+```yi
+Memory.fnAddr(rt_task_entry)   // 顶层函数名的地址（仅底层代码使用）
+```
+
+间接调用的底层原语（`rt_invoke0` / `rt_invoke1`）只在 `runtime` 包内可见，
+由线程入口桩使用；用户代码通过 `Thread.start(闭包)` 或 `async` 函数表达并发。
 
 ---
 
@@ -515,7 +667,7 @@ import core { arr_sum, str_join }        // 选择性导入
 
 ### 6.3 export 与可见性规则（强制）
 
-**除 `runtime` 外，顶层声明默认只在所属包内可见**；跨包使用必须 `export`：
+**所有包（含 `runtime`）的顶层声明默认只在所属包内可见**；跨包使用必须 `export`：
 
 ```yi
 // modules/mathx/util.y（包名 mathx）
@@ -528,18 +680,31 @@ export var g_version: int = 1
 
 | 引用方 | 被引用符号 | 是否允许 |
 | --- | --- | --- |
-| 同包文件 | 任意 | 允许 |
-| `runtime` 包 | 任意 | 允许（运行时豁免） |
+| 同包文件 | 任意（`private` 除外） | 允许 |
 | 空包（用户程序 / 编译器自身） | 空包符号 | 允许 |
-| 空包或其它包 | modules 包中**带 export** 的符号 | 允许 |
-| 空包或其它包 | modules 包中**未 export** 的符号 | **报错 `S0060`** |
+| 任意包 | 其它包中**带 export** 的符号 | 允许 |
+| 任意包 | 其它包中**未 export** 的符号 | **报错 `S0060`** |
+| 其它文件 | 顶层 `private` 声明 | **报错 `S0064`** |
+| 类外 | 类的 `private` 成员 | **报错 `S0065`** |
+
+`private` 是比"包内可见"更严格的可见性：
+
+```yi
+private function helper(): int { return 7 }     // 仅本文件可见
+
+class Account {
+    private var balance: int = 0                // 仅 Account 内可见
+    balanceOf(): int { return this.balance }    // 类内访问正常
+}
+```
 
 ```bash
 $ ./bin/y.exe app.y modules/log/log.y
 app.y:2:33: error[S0060]: 'log.LogLevel' 未导出：跨包使用需要在声明处加 export
 ```
 
-`export` 同时决定 Windows PE 的导出表（`.edata`，可被 `GetProcAddress` 按名取到）。
+工程自身代码（包名为空）里的 `export` 会进 Windows PE 导出表（`.edata`，
+可被 `GetProcAddress` 按名取到）；库/运行时里的 `export` 只表示跨包可见。
 
 ---
 
@@ -562,8 +727,12 @@ sources:
   - src/util.y
 ```
 
+`modules:`（或 `deps:`）列出依赖的包名，`y build` 会自动把
+`modules/<包>/` 下的全部 `.y`（含子目录，如 `net/http`、`net/mqtt`）加入编译单元；
+`runtime` 指仓库根目录的运行时。平台后缀不匹配的文件（`*_linux.y` 等）会自动跳过。
+
 ```bash
-./bin/y.exe build              # 按当前目录的 y.mod 编译（源文件写进 sources）
+./bin/y.exe build              # 按当前目录的 y.mod 编译（entry + sources + modules）
 ./bin/y.exe info --info        # 打印工程信息
 ./bin/y.exe clean              # 清理库缓存 .yar、输出（.exe/.dbg/.map）与中间产物
 ```
@@ -577,7 +746,6 @@ sources:
 ```yi
 print("a", 1, true)                  // 自动以空格分隔、行尾换行
 assert(n > 0)
-panic("致命错误")
 
 Math.abs(-3)  Math.max(1, 2)  Math.sqrt(9.0)  Math.pow(2.0, 10.0)
 Number.parseInt("42")  Number.parseFloat("1.5")
@@ -608,24 +776,66 @@ toString
 | `math` | `math_isPrime/factorial/gcd/lcm/clampInt/roundTo/hypot` |
 | `time` | `time_nowMs/formatNow/formatDate/sleepMs/bench` |
 | `log` | `LogLevel`、`Logger` 接口、`DefaultLogger`、`log_setDefault`、`log_info/log_warn/log_error` |
-| `fs` | `path_join/dir/base/ext`、`FileStream`、`file_readText/writeText/readLines/copy` |
-| `stream` | `Stream/Reader/Writer/Seeker/Flusher/Closer` 接口、`MemoryStream`、`BufferedReader/Writer`、`stream_copy/readLine/writeText` |
+| `fs` | `path_join/dir/base/ext`、`FileStream`、`file_readText/writeText/readLines/copy`（async）与 `file_readText_sync/...`（同步） |
+| `stream` | `Stream/Reader/Writer/Seeker/Flusher/Closer` 接口（字节载体为 `byte[]`）、`MemoryStream`、`BufferedReader/Writer`、`stream_copy/readLine/writeText` |
 | `os` | `os_info_platform/cwd/pid/env/summary/mkdir/run/exit` |
 | `encoding` | `Encoder/Decoder` 接口、`encoding_transcode`、`base64_encode/decode`、`json_*`、`yaml_*` |
+| `reflect` | `@meta` 元数据与字段反射 `meta_*`；反射编解码 `json_encodeAny` / `json_decodeInto` / `yaml_encodeAny` / `yaml_decodeInto` |
 | `testing` | `TestRun`（`expectInt/expectStr/expectTrue/section/report`） |
 | `thread` / `sync` | `Thread.start/join/sleep`、`Mutex`、`Semaphore`、`SyncEvent` |
-| `net` | `NetStream`、`TcpListener/tcp_connect`、`UdpSocket/UdpPacket`、`UnixListener/unix_connect`、HTTP（`HttpServer/HttpHandler/http_get/http_post`）、`MqttClient` |
+| `net` | `NetStream`、`TcpListener/tcp_connect(await)`、`UdpSocket/UdpPacket`、`UnixListener/unix_connect(await)`、HTTP（`HttpServer/HttpHandler/http_get/http_post`，await）、`MqttClient`（connect/publish/subscribe/next/ping 均 async，另有 `*Sync`） |
 
 这些包对外符号全部带 `export`；未导出的都是内部实现细节。
+
+### 8.4 异步 IO 约定（async / xxxSync）
+
+文件与网络的阻塞接口以 **async 优先**：默认名字返回任务，用 `await` 取结果；
+同一能力另有 `xxxSync` 同步版本，供入口初始化或同步适配层使用。
+
+```yi
+async function main(): int {
+    await file_writeText("a.txt", "hi
+")          // 文件：写（工作线程执行）
+    print(await file_readText("a.txt"))             // 文件：读
+    print((string)await file_lineCount("a.txt"))     // 文件：行数
+
+    print((string)file_size_sync("a.txt"))           // 同步版本：不产生任务
+
+    var st = await tcp_connect("127.0.0.1", 80)     // 网络：连接
+    if st != nil {
+        st.write(...)                               // NetStream 的数据收发是同步原语
+        st.close()
+    }
+    var resp = await http_get("http://127.0.0.1:8080/x")
+    return 0
+}
+```
+
+对应关系：
+
+| 异步（默认） | 同步 |
+| --- | --- |
+| 顶层函数 `file_readText/writeText/readLines/writeLines/copy/appendLine/lineCount/countIn/head/move/size/readOr/ensureDir` | 同名加 `_sync` 后缀（如 `file_readText_sync`） |
+| 顶层函数 `tcp_connect` / `unix_connect` | `tcp_connect_sync` / `unix_connect_sync` |
+| 顶层函数 `http_get/http_getWith/http_post/http_request` | 同名加 `_sync` 后缀 |
+| 类成员 `TcpListener.accept` / `UnixListener.accept` | `acceptSync` |
+| 类成员 `MqttClient.connect/publish/subscribe/next/ping` | 同名加 `Sync` 后缀 |
+
+命名约定：**顶层函数用 `_sync` 后缀，类成员用 `Sync` 后缀**（成员名保持驼峰风格）。
+
+`Stream` 接口上的 `read/write/seek/flush/close` 是同步原语层（异步版本在其上包一层），
+`NetStream.write/read` 同理。无线程平台（linux/none）的 async 调用由运行时同步执行，
+语义一致，只是没有并行。
 
 ---
 
 ## 9. 对象生命周期与错误处理
 
-- 对象是**引用**语义，堆分配不回收（无 ARC）。
+- 对象是**引用**语义；当前堆分配器按块复用，**没有自动垃圾回收（ARC 未启用）**，
+  长生命周期对象请自行复用或在 `deinit()` 里显式释放平台资源。
 - `deinit()` 在**对象类型的局部变量**离开作用域时逆序自动调用（`nil` 跳过）。
 - `weak var w = obj` 是"非拥有引用"：可指向对象或 `nil`，离开作用域不触发 `deinit`。
-- `throw "msg"` / `panic("msg")` 触发运行时 panic：打印消息并以退出码 2 结束。
+- 未捕获的 `throw Error.of("msg")` 打印消息并以退出码 2 结束（`panic` 已移除）。
 - 编译器的诊断带错误码（`S0012`、`C0005` 等）、行列与摘要。
 
 ---
@@ -678,14 +888,15 @@ bash debugger/build.sh                          # 仅调试器
 | `int` / `uint` / `float` / `bool` / `string` / `void` | ✅ | 均按 64 位存储 |
 | `int8/16/32`、`float32` | ◐ | 接受类型名，但宽度统一 64 位 |
 | `any` | ✅ | 输出时运行时判定 |
-| `Array<T>` / `Map<K,V>` / `Set<T>` / `List<T>` | ✅ | `runtime/` 泛型类（擦除） |
-| `Buffer` / `Bytes` / `Error` / `Event` | ✅ | `runtime/` 类 |
+| `Vector<T>` / `Map<K,V>` / `Set<T>` / `List<T>` | ✅ | `runtime/` 泛型类（擦除） |
+| `byte` | ✅ | 等价 `uint8`；`byte[]` 元素宽度 1 字节 |
+| `Buffer` / `Error` / `Event` | ✅ | `runtime/` 类（stream 已改用 `byte[]`） |
 | `class` / `struct` / `interface` / `enum` / `alias` | ✅ | |
-| `T[]` 动态数组、`T[N]` 固定数组 | ◐ | `T[N]` 按动态数组处理 |
+| `T[]` 变长原生数组、`T[N]` 定长原生数组 | ✅ | `Array<T>`（`runtime/array.y`），元素不装箱、按宽度紧凑存放 |
 | 函数类型 `function(A): R` | ✅ | 形参/变量；命名函数赋给函数类型值 ❌（用接口或 `Call`） |
 | 泛型类 `class Box<T>` | ✅ | 类型参数按擦除（16 字节装箱） |
 | 泛型函数（单态化） | ✅ | 调用点推断并克隆函数体 |
-| 泛型接口 | ❌ | |
+| 泛型接口 | ❌ | 接口可用类型参数以外的普通类型；泛型接口未实现 |
 | `Ptr<T>` / `&` / `*` / `unsafe` | ❌ | |
 | `Object` 根类型 | ◐ | 按 `any` 处理 |
 
@@ -697,24 +908,25 @@ bash debugger/build.sh                          # 仅调试器
 | `function`（含默认参数、命名实参、`void`） | ✅ | |
 | 泛型函数 `function f<T>(...)` | ✅ | `where` 约束见下 |
 | `inline function` | ✅ | 仅"单 `return` 表达式"的顶层函数会被展开 |
-| `async function` / `await` | ✅ | Windows 真线程；Linux/裸机同步 |
+| `async function` / `await` | ✅ | 顶层函数、方法、`async main`；Windows 真线程，Linux/裸机同步执行 |
 | `class`（字段、`init`、方法、静态方法/字段） | ✅ | |
 | 继承 `extends` / `super(...)` / `super.method()` | ✅ | |
 | `override` | ◐ | 语法接受；不强制校验父类方法是否存在 |
 | 属性访问器 `get` / `set` | ✅ | 含复合赋值 |
 | `deinit()` | ✅ | 局部对象离开作用域自动调用 |
 | `weak var` | ✅ | 非拥有引用，不触发 deinit |
+| `private`（顶层声明 / 类成员） | ✅ | 仅本文件 / 本类可见，违者 `S0064` / `S0065` |
 | `interface` + 结构匹配实现 | ✅ | itab 派发，id 为名字哈希 |
 | `implements` 显式声明 | ◐ | 语法接受，语义按结构匹配（不校验） |
-| 接口继承/聚合（接口 `extends` 接口） | ❌ | |
+| 接口继承/聚合（`interface A extends B, C`） | ✅ | 父接口方法合入子接口，结构匹配自动满足 |
 | `enum`（显式值、自增、`switch`） | ✅ | |
 | `struct` 固定布局检查 | ◐ | 与 `class` 同布局；非定长字段检查只在初代编译器 `by` 生效 |
 | `alias`（含函数类型别名） | ✅ | 别名不产生运行时类型 |
 | `extern function` / `extern "C"` | ✅ | 按名导入 msvcrt/kernel32/ws2_32 |
-| `export`（函数/类/接口/枚举/别名/全局） | ✅ | 跨包可见性 + PE 导出表 |
+| `export`（函数/类/接口/枚举/别名/全局） | ✅ | 跨包可见性；工程自身代码的 export 另进 PE 导出表 |
 | `public` / `private` 修饰符 | ⚠ | 保留字，未实现（统一用 `export`） |
 | 函数重载 | ⚠ | 同名后声明覆盖前声明（不做重载解析） |
-| 可变参数 `...` | ◐ | 语法与签名支持，函数体内按 `Array` 使用 |
+| 可变参数 `...` | ◐ | 语法与签名支持，函数体内按 `Vector` 使用 |
 | 泛型约束 `where T: I` | ◐ | 解析并校验接口存在；不做类型强制 |
 
 ### 11.4 语句
@@ -724,14 +936,14 @@ bash debugger/build.sh                          # 仅调试器
 | `if/else if/else` | ✅ | |
 | `while` | ✅ | |
 | C 风格 `for` | ✅ | |
-| `for in`（Array / Set / Map / string / Range） | ✅ | Map 支持 `for k, v in m` |
+| `for in`（Vector / Set / Map / string / Range） | ✅ | Map 支持 `for k, v in m` |
 | `break` / `continue` | ✅ | 不支持带标签 |
 | `switch`（整数/字符串/枚举、多值 `case`、`default`） | ✅ | 不贯穿 |
 | `return` | ✅ | |
 | `defer`（语句与块） | ✅ | 后进先出，`return` 也执行 |
 | `using` | ✅ | 块结束 `dispose()` → `close()` |
-| `throw` | ✅ | 走运行时 panic（退出码 2） |
-| `try` / `catch` / `finally` | ⚠ | 给出"未实现"诊断 |
+| `throw` | ✅ | 只接受 `Error` 及其派生类（否则 `S0063`） |
+| `try` / `catch` / `finally` | ✅ | `catch (e)` 默认类型为 `Error`；`e.stack()` 取调用栈 |
 | `test "..."` 块 | ✅ | `y --test` 启用 |
 | `run`（并发块） | ❌ | 保留字 |
 | 解构声明 `var (a, b) = ...` | ⚠ | 诊断 |
@@ -753,7 +965,7 @@ bash debugger/build.sh                          # 仅调试器
 | 数组/映射字面量 | ✅ | |
 | Lambda / 捕获闭包 | ✅ | 闭包 `env` 结构 |
 | 顶层函数名作值（`var fp = f`） | ✅ | 求值为函数地址（`int`） |
-| `Call(fp)` / `Call1(fp, n)` | ✅ | 无参 / 一个整型实参的间接调用 |
+| `Memory.fnAddr(f)` | ✅ | 取顶层函数地址（仅底层/线程入口用） |
 | 函数重载解析 | ⚠ | 不支持 |
 | `?.` / `??` 等空安全运算符 | ❌ | |
 
@@ -764,7 +976,7 @@ bash debugger/build.sh                          # 仅调试器
 | 包（`modules/<包>`）+ 符号前缀 | ✅ | 一包一编译单元 + `.yar` 缓存 |
 | `import 包名` / `import 包 as 别名` / `import 包 { 成员 }` | ✅ | |
 | `import "路径"` 源文件并入 | ✅ | 递归展开 |
-| `export` 跨包可见性（runtime 豁免） | ✅ | 未导出报 `S0060` |
+| `export` 跨包可见性（runtime 同样需要 export） | ✅ | 未导出报 `S0060` |
 | 选择性导入的存在性校验 | ✅ | 报 `S0047` |
 | ELF 导出表 | ❌ | PE 已实现 |
 | 独立编译的模块 ABI（非"合并编译单元"） | ❌ | 当前按包合并 |
@@ -774,20 +986,24 @@ bash debugger/build.sh                          # 仅调试器
 
 | 能力 | 状态 | 说明 |
 | --- | --- | --- |
-| `print` / `assert` / `panic` | ✅ | 自动空格分隔、UTF-8 输出 |
+| `print` / `assert` | ✅ | 自动空格分隔、UTF-8 输出 |
 | `Math` / `Number` / `Date` / `Timer` | ✅ | Linux 侧为纯 YI 数学实现 |
 | `os`（参数/环境/目录/退出/执行） | ✅ | |
 | `File`（文本/二进制/句柄 IO/目录列举） | ✅ | 流式实现 |
-| `Array` / `Map` / `Set` / `List` 方法 | ✅ | `add/get/set/keys/values/size/has/remove/insert/clear` |
-| `Buffer` / `Bytes` | ✅ | 小端读写、`appendBytes`、`textAt` |
-| 统一流 `stream`（FileStream/NetStream/MemoryStream/缓冲流） | ✅ | `stream_copy` 可跨流复制 |
+| `Vector` / `Map` / `Set` / `List` 方法 | ✅ | `add/get/set/keys/values/size/has/remove/insert/clear` |
+| 原生数组 `Array<T>`（`type[]` / `type[n]`） | ✅ | `push/unshift/pop/foreach/map/filter/reduce/slice/join`、`length`/`cap` |
+| `Buffer` | ✅ | 小端读写、`appendBytes`、`textAt`（stream 已改用 `byte[]`） |
+| 统一流 `stream`（FileStream/NetStream/MemoryStream/缓冲流） | ✅ | 字节载体 `byte[]`；`stream_copy` 可跨流复制 |
 | `thread` / `sync` | ◐ | Windows 实测；Linux 无线程（`start` 返回 0） |
 | `net`（TCP/UDP/Unix 域/HTTP/MQTT） | ◐ | Windows 实测；Linux 交叉编译通过、未实机运行 |
-| `encoding`（Encoder/Decoder + base64/json/yaml） | ✅ | 扁平 JSON/YAML 子集 |
+| `encoding`（Encoder/Decoder + base64/json/yaml） | ✅ | 扁平 JSON/YAML 子集（`json_readRaw` 支持嵌套） |
+| 注解 `@meta` + 类型元数据表 | ✅ | 字段名/标签/偏移，挂在类型描述符 `[64]` |
+| 反射 API（`meta_*`） | ✅ | 读元数据、按字段名读写 |
+| JSON / YAML 反射编解码 | ✅ | `json_encodeAny`/`json_decodeInto`/`yaml_encodeAny`/`yaml_decodeInto`；含 `Map`/`Set` 字段 |
 | `log`（Logger 接口 + 可替换默认日志） | ✅ | |
 | `testing`（TestRun） | ✅ | |
-| ARC / 垃圾回收 | ❌ | 堆对象不回收 |
-| 异常（`try/catch`） | ⚠ | 诊断 |
+| ARC / 垃圾回收 | ❌ | `rt_retain/rt_release` 原语已就位但未接入代码生成；堆对象暂不回收 |
+| 异常（`try/catch/finally` + 调用栈） | ✅ | `Error.stack()` |
 
 ### 11.8 编译器与工具
 
@@ -800,7 +1016,7 @@ bash debugger/build.sh                          # 仅调试器
 | x86 / arm64 / arm / riscv64 汇编器 | ◐ | 只产出 `.o`（链接器未接） |
 | 库缓存 `.yar`（源哈希 + 编译器指纹 + 接口签名） | ✅ | |
 | AST 优化器（折叠/化简/死代码/内联…） | ✅ | `-O2` 默认 |
-| `y build` / `y clean` | ✅ | 按 `y.mod` 构建 / 清理 |
+| `y build` / `y clean` | ✅ | 按 `y.mod` 构建（entry/sources/deps 自动收集 `modules/<包>`）/ 清理 |
 | 调试信息 `.dbg` + 调试器 `ydb` | ◐ | 函数级符号 + 行表（部分） |
 | `--emit=tokens/ast/asm/obj/check` | ✅ | |
 | 包管理器 / 增量模块编译 / 链接外部静态库 | ❌ | |
@@ -831,7 +1047,7 @@ function hello(g: Greeter): void { print(g.greet()) }
 function main(): void { hello(new Chinese()) }
 
 // 3) 泛型函数
-function maxOf<T>(xs: Array<T>, less: function(T, T): bool): T {
+function maxOf<T>(xs: Vector<T>, less: function(T, T): bool): T {
     var best = xs[0]
     for x in xs {
         if less(best, x) {

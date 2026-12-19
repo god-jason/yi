@@ -29,8 +29,8 @@ export function os_info_summary(): string {
            " cwd=" + os.getcwd()
 }
 
-export function os_info_args(): Array<string> {
-    var out: Array<string> = []
+export function os_info_args(): Vector<string> {
+    var out: Vector<string> = []
     var i = 1
     while i < os.argc() {
         out.add(os.argv(i))

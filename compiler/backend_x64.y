@@ -11,13 +11,13 @@
 class X64Backend implements AsmBackend {
     var win: bool = true
     var os: string = "windows"
-    var out: Array<string>
+    var out: Vector<string>
     /* SysV 形参计数器（prologue 中清零）：整数/浮点/栈各自独立 */
     var ic: int = 0
     var fc: int = 0
     var sc: int = 0
 
-    init(os: string, out: Array<string>) {
+    init(os: string, out: Vector<string>) {
         this.os = os
         this.win = os == "windows"
         this.out = out
@@ -372,7 +372,7 @@ class X64Backend implements AsmBackend {
         this.e("  " + this.jccF(op) + " " + l)
     }
 
-    placeArgs(offs: Array<int>, floats: Array<bool>): void {
+    placeArgs(offs: Vector<int>, floats: Vector<bool>): void {
         if !this.win {
             /* SysV：整数与浮点各自计数（6 / 8），超出按顺序入栈 */
             var ic2 = 0
@@ -431,7 +431,7 @@ class X64Backend implements AsmBackend {
 
     /* C ABI：整数与浮点寄存器各自独立计数；栈上按参数顺序
      * Win64 = 4/4 寄存器 + 32 字节影子空间；SysV = 6/8 寄存器，栈从 0 开始 */
-    placeArgsC(offs: Array<int>, floats: Array<bool>): void {
+    placeArgsC(offs: Vector<int>, floats: Vector<bool>): void {
         var ic = 0
         var fc = 0
         var sc = 0
@@ -473,7 +473,7 @@ class X64Backend implements AsmBackend {
     }
 
     /* 系统调用：rax=号，随后按 ABI 放实参（Linux 用 rdi/rsi/rdx/r10/r8/r9），syscall 返回 rax */
-    syscall(offs: Array<int>): void {
+    syscall(offs: Vector<int>): void {
         var i = 0
         while i < offs.length && i < 7 {
             this.e("  movq " + (string)offs[i] + "(%rbp), " + this.sysReg(i))

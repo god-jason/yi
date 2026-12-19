@@ -38,7 +38,7 @@ struct Type {
     TypeKind kind;
     int32_t width;       /* 位宽：整数/浮点 */
     bool is_unsigned;
-    Type *elem;          /* Ptr / 固定数组 / Array<T> / Task<T> */
+    Type *elem;          /* Ptr / 固定数组 / Vector<T> / Task<T> */
     Type *elem2;         /* Map<K,V> 的 V */
     int64_t count;       /* 固定数组长度 */
     ClassInfo *cls;      /* struct/enum/class/interface */

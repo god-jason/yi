@@ -41,7 +41,7 @@ function main(): void {
 
     // 整数与浮点混合
     var total = 0.0
-    var xs: Array<int> = [1, 2, 3, 4]
+    var xs: Vector<int> = [1, 2, 3, 4]
     for v in xs {
         total += (float)v
     }

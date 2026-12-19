@@ -1,0 +1,104 @@
+{
+  "name": "yi-language",
+  "displayName": "YI Language",
+  "description": "YI 语言支持：语法高亮、编码提示、语法分析",
+  "version": "0.1.0",
+  "publisher": "benyi",
+  "license": "GPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/god-jason/yi.git",
+    "directory": "vscode-yi"
+  },
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "keywords": [
+    "yi",
+    "self-hosted",
+    "compiler"
+  ],
+  "main": "./out/extension.js",
+  "activationEvents": [
+    "onLanguage:yi"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "yi",
+        "aliases": [
+          "YI",
+          "yi"
+        ],
+        "extensions": [
+          ".y"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "yi",
+        "scopeName": "source.yi",
+        "path": "./syntaxes/yi.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "YI",
+      "properties": {
+        "yi.compilerPath": {
+          "type": "string",
+          "default": "bin/y.exe",
+          "description": "YI 编译器路径（相对于工作区根目录或绝对路径）"
+        },
+        "yi.enableCompilerDiagnostics": {
+          "type": "boolean",
+          "default": true,
+          "description": "调用编译器 --emit=check 获取词法/语法/语义诊断"
+        },
+        "yi.compilerTimeoutMs": {
+          "type": "number",
+          "default": 5000,
+          "description": "编译器诊断超时（毫秒）"
+        },
+        "yi.diagnosticsDelayMs": {
+          "type": "number",
+          "default": 300,
+          "description": "输入后触发诊断的延迟（毫秒）"
+        },
+        "yi.showInternalDiagnostics": {
+          "type": "boolean",
+          "default": true,
+          "description": "显示插件内置词法/结构诊断（未闭合字符串、括号不匹配等）"
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "yi.checkDocument",
+        "title": "YI: 检查当前文件"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "yi.checkDocument",
+        "key": "ctrl+shift+y",
+        "when": "editorLangId == yi"
+      }
+    ]
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "package": "vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "^1.75.0",
+    "typescript": "^5.4.0",
+    "@vscode/vsce": "^3.2.0"
+  }
+}

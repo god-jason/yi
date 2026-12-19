@@ -8,7 +8,7 @@ class EvalError {
 }
 
 class Rpn {
-    var stack: Array<float> = []
+    var stack: Vector<float> = []
 
     push(v: float): void {
         this.stack.add(v)

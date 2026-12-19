@@ -53,9 +53,9 @@ class ElfPlace {
 class ElfLinker {
     var objPath: string = ""
     /* 参与链接的目标文件（用户单元 + 各库单元） */
-    var objs: Array<string>
-    var images: Array<CoffImage>
-    var places: Array<ElfPlace>
+    var objs: Vector<string>
+    var images: Vector<CoffImage>
+    var places: Vector<ElfPlace>
     var text: ElfSec
     var rodata: ElfSec
     var dataSec: ElfSec
@@ -115,10 +115,10 @@ class ElfLinker {
     }
 
     /* 未解析符号（按重定位扫描顺序，保证可复现） */
-    neededOrder(): Array<string> {
+    neededOrder(): Vector<string> {
         var defs = this.definedNames()
         var seen = new Map<string, int>()
-        var order: Array<string> = []
+        var order: Vector<string> = []
         for img in this.images {
             for sec in img.secs {
                 for r in sec.relocs {

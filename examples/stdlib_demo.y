@@ -24,7 +24,7 @@ function main(): void {
     print("trimLeft   '" + str_trimLeft("   x") + "'")
 
     // 数组
-    var xs: Array<int> = [5, 1, 4, 2, 3]
+    var xs: Vector<int> = [5, 1, 4, 2, 3]
     print("sum        " + (string)arr_sum(xs))
     print("max/min    " + (string)arr_max(xs) + "/" + (string)arr_min(xs))
     print("sorted     " + arr_joinInts(arr_sortedInts(xs), ","))
@@ -43,11 +43,11 @@ function main(): void {
 
     // 文件
     var dir = "build/tmp"
-    file_ensureDir(dir)
+    file_ensureDir_sync(dir)
     var p = path_join(dir, "demo.txt")
     File.writeText(p, "第一行\n第二行\n第三行")
-    print("lines      " + (string)file_lineCount(p))
-    print("first      " + file_readLines(p)[0])
+    print("lines      " + (string)file_lineCount_sync(p))
+    print("first      " + file_readLines_sync(p)[0])
     File.remove(p)
 
     // 时间

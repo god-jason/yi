@@ -26,11 +26,11 @@ static ClassInfo *builtin_ci(Sema *S, const char *name) {
 }
 
 Type *sema_array_type(Sema *S, Type *elem) {
-    ClassInfo *ci = builtin_ci(S, "Array");
+    ClassInfo *ci = builtin_ci(S, "Vector");
     Type *t = ty_new(S, TY_CLASS);
     t->cls = ci;
     t->elem = elem;
-    t->name = arena_printf(S->a, "Array<%s>", type_display(elem));
+    t->name = arena_printf(S->a, "Vector<%s>", type_display(elem));
     return t;
 }
 
@@ -399,7 +399,7 @@ static Node *maybe_instantiate_generic(Sema *S, Node *callee, Node *fn_decl, Nod
                     found = (Type *)a->type;
                     break;
                 }
-                /* Array<T> 形式的推导 */
+                /* Vector<T> 形式的推导 */
                 if (p->a && p->a->kind == N_TYPE_GENERIC && p->a->a &&
                     p->a->a->kind == N_TYPE_NAME && p->a->a->name &&
                     strcmp(p->a->a->name, tp->name) == 0) {
@@ -572,7 +572,7 @@ static Type *call_expr(Sema *S, Node *call) {
                     return check_args_against(S, call, m->fn_type, "静态方法");
                 }
             }
-            /* 内建静态：Set.from / Array.from / File.open */
+            /* 内建静态：Set.from / Vector.from / File.open */
             char buf[256];
             snprintf(buf, sizeof(buf), "%s.%s", ci->name, callee->name);
             Sym *bs = (Sym *)map_get(&S->global->names, buf);
@@ -584,8 +584,8 @@ static Type *call_expr(Sema *S, Node *call) {
                 Type *ret = check_args_against(S, call, bf->type, "内建静态方法");
                 if (strcmp(ci->name, "Set") == 0 && strcmp(callee->name, "from") == 0)
                     ret = builtin_instance(S, "Set", S->t_any);
-                if (strcmp(ci->name, "Array") == 0 && strcmp(callee->name, "from") == 0)
-                    ret = builtin_instance(S, "Array", S->t_any);
+                if (strcmp(ci->name, "Vector") == 0 && strcmp(callee->name, "from") == 0)
+                    ret = builtin_instance(S, "Vector", S->t_any);
                 if (strcmp(ci->name, "File") == 0 && strcmp(callee->name, "open") == 0)
                     ret = ci->type;
                 return ret;
@@ -967,7 +967,7 @@ Type *sema_expr(Sema *S, Node *e) {
             }
             ClassInfo *ci = ct->cls;
             if (ci->is_builtin) {
-                /* 内建类构造：Buffer/Set/Map/Array/List/Task */
+                /* 内建类构造：Buffer/Set/Map/Vector/List/Task */
                 for (Node *a = e->b; a; a = a->next) sema_expr(S, a);
                 t = ct;
                 e->info = ci;

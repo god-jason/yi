@@ -1,5 +1,5 @@
 // 快速排序（递归 + 下标读写，与 sort.c / sort.go 算法一致）
-function qsort2(a: Array<int>, lo: int, hi: int): void {
+function qsort2(a: Vector<int>, lo: int, hi: int): void {
     if lo >= hi {
         return
     }
@@ -30,7 +30,7 @@ function main(): void {
     if os.argc() > 1 {
         n = os.argv(1).toInt()
     }
-    var a: Array<int> = []
+    var a: Vector<int> = []
     var seed = 12345
     var i = 0
     while i < n {

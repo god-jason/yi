@@ -83,7 +83,7 @@ REPS=5 bash benchmarks/compile.sh
   再取 `REPS` 次最小值，降低调度噪声。
 - 各语言输出 `RESULT <校验值>`，脚本会核对三种语言结果一致，确保没有
   “被优化掉”或算法不一致导致的误判。
-- C 的 `array` 基准使用 `malloc` 预分配（贴近 C 的常规写法），YI 使用 `Array<T>.add`
+- C 的 `array` 基准使用 `malloc` 预分配（贴近 C 的常规写法），YI 使用 `Vector<T>.add`
   动态追加（贴近 YI 的常规写法）；`map` / `hashstr` 基准 C 使用开放寻址自实现，
   Go 使用内置 `map`，YI 使用运行时 `Map<K,V>`。
 - `obj` 基准：C 用 `malloc` + 函数指针，Go 用接口 + 结构体指针，YI 用 `class` +

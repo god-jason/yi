@@ -10,7 +10,7 @@ class AppConfig {
     }
 
     toJson(): string {
-        var pairs: Array<string> = []
+        var pairs: Vector<string> = []
         pairs.add("name")
         pairs.add(json_quote(this.name))
         pairs.add("port")
@@ -56,13 +56,13 @@ function main(): void {
     print("导出 " + text)
 
     var dir = "examples/build/tmp"
-    file_ensureDir(dir)
+    file_ensureDir_sync(dir)
     var path = path_join(dir, "app.json")
-    file_writeText(path, text)
-    print("写入长度 " + (string)file_size(path))
+    file_writeText_sync(path, text)
+    print("写入长度 " + (string)file_size_sync(path))
 
     var loaded = new AppConfig("空")
-    loaded.merge(file_readOr(path, "{}"))
+    loaded.merge(file_readOr_sync(path, "{}"))
     print("重新加载 " + loaded.show())
 
     print("键 " + str_join(json_keys(text), "/"))

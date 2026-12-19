@@ -14,7 +14,6 @@ extern function GetCurrentThreadId(): int
 extern function Sleep(ms: int): void
 extern function ExitThread(code: int): void
 /* runtime/plat_windows.y 提供：闭包 env → 线程 */
-extern function rt_task_start(env: int): int
 
 export function thread_start(body: function(): void): int {
     return rt_task_start(Memory.ptr(body))

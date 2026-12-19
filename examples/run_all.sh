@@ -43,6 +43,8 @@ modules/encoding/encoding.y \
 modules/encoding/json.y \
 modules/encoding/yaml.y \
 modules/encoding/base64.y \
+modules/reflect/meta.y \
+modules/reflect/reflect.y \
 modules/net/net.y \
 modules/net/net_stream.y \
 modules/net/net_windows.y"

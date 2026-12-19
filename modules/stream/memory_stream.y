@@ -1,11 +1,12 @@
 // ============================================================================
 // YI 标准库 —— stream/memory_stream
 //
-// MemoryStream：基于 Buffer 的内存流（可读可写、可 seek）。常用于：
+// MemoryStream：基于字节缓冲的内存流（可读可写、可 seek）。常用于：
 //   * 把一段文本/字节当作流交给只接收 Stream 的 API
 //   * 单元测试：不落盘即可验证流式编解码
 //
 // 语义：读位置 pos 与写入长度 len 分离；写入总是追加到尾部。
+// 内部的 append 缓冲用可增长的 Buffer，对外 read/write 仍按 byte[] 收发。
 // ============================================================================
 
 export class MemoryStream {
@@ -23,10 +24,10 @@ export class MemoryStream {
         return m
     }
 
-    static fromBuffer(b: Buffer): MemoryStream {
+    static fromBytes(b: byte[]): MemoryStream {
         var m = new MemoryStream()
         if b != nil {
-            m.buf.appendBytes(b, 0, b.length())
+            m.buf.appendBytes(b, 0, b.length)
         }
         return m
     }
@@ -57,31 +58,31 @@ export class MemoryStream {
         return this.buf.textAt(0, this.buf.length())
     }
 
-    read(buf: Buffer, size: int): int {
-        if this.closed {
-            buf.resize(0)
+    read(buf: byte[], size: int): int {
+        if this.closed || buf == nil {
             return -1
+        }
+        if size <= 0 {
+            return 0
         }
         var avail = this.buf.length() - this.pos
         var n = size
         if avail < n {
             n = avail
         }
-        if n <= 0 || size <= 0 {
-            buf.resize(0)
+        if n <= 0 {
             return 0
         }
-        buf.resize(n)
         rt_memcpy(buf.data, this.buf.data + this.pos, n)
         this.pos += n
         return n
     }
 
-    write(buf: Buffer): int {
+    write(buf: byte[]): int {
         if this.closed || buf == nil {
             return -1
         }
-        var n = buf.length()
+        var n = buf.length
         this.buf.appendBytes(buf, 0, n)
         return n
     }

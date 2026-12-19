@@ -39,12 +39,12 @@ class Opt {
     /* 内联嵌套深度上限，避免递归函数互相展开导致代码爆炸 */
     var inl_depth: int = 0
     /* 常量传播表（sym ↔ 常量节点），按 block 作用域进出 */
-    var cp_syms: Array<Sym>
-    var cp_vals: Array<Node>
+    var cp_syms: Vector<Sym>
+    var cp_vals: Vector<Node>
     /* 写入/读取统计表（每个函数重算） */
-    var st_syms: Array<Sym>
-    var st_w: Array<int>
-    var st_r: Array<int>
+    var st_syms: Vector<Sym>
+    var st_w: Vector<int>
+    var st_r: Vector<int>
 
     init(s: Sema, lv: int) {
         this.sema = s
@@ -425,7 +425,7 @@ class Opt {
             this.deadSub(b.kids[i])
             i += 1
         }
-        var out: Array<Node> = []
+        var out: Vector<Node> = []
         for s in b.kids {
             if s.kind == "var" && s.sym != nil && s.sym.kind == "var" &&
                this.stGet(this.st_r, s.sym) == 0 && this.pure(s.a) {
@@ -595,7 +595,7 @@ class Opt {
         this.st_w[i] = this.st_w[i] + 1
     }
 
-    stGet(arr: Array<int>, s: Sym): int {
+    stGet(arr: Vector<int>, s: Sym): int {
         var i = this.stIndex(s)
         if i < 0 {
             return 0

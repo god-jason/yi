@@ -56,7 +56,7 @@ function main(): void {
     print(statusText(Status.Stopped))
 
     // 枚举数组与遍历
-    var all: Array<Color> = [Color.Red, Color.Green, Color.Blue, Color.White]
+    var all: Vector<Color> = [Color.Red, Color.Green, Color.Blue, Color.White]
     var mask = 0
     for c in all {
         mask = mask | (int)c

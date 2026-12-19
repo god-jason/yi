@@ -75,21 +75,18 @@ export class FileStream {
         return end
     }
 
-    read(buf: Buffer, size: int): int {
-        if !this.isOpen() {
-            buf.resize(0)
+    read(buf: byte[], size: int): int {
+        if !this.isOpen() || buf == nil {
             return -1
         }
-        buf.resize(size)
-        var n = File.read(this.h, buf, size)
-        if n < 0 {
-            buf.resize(0)
-            return -1
+        if size <= 0 {
+            return 0
         }
-        return n
+        /* 只写数据区，不修改数组长度（原生数组长度不可变） */
+        return rt_file_read_into(this.h, buf, size)
     }
 
-    write(buf: Buffer): int {
+    write(buf: byte[]): int {
         if !this.isOpen() {
             return -1
         }
@@ -138,11 +135,11 @@ export function file_stream_readText(path: string, chunk: int): string {
     return text
 }
 
-/* 流式读取整个文件为 Buffer */
-export function file_stream_readBuffer(path: string, chunk: int): Buffer {
+/* 流式读取整个文件为字节数组 */
+export function file_stream_readBytes(path: string, chunk: int): byte[] {
     var fs = FileStream.open(path)
     if !fs.isOpen() {
-        return new Buffer()
+        return new byte[](0)
     }
     var b = stream_readAll(fs, chunk)
     fs.close()
@@ -189,10 +186,10 @@ export function file_stream_copy(src: string, dst: string, chunk: int): int {
 }
 
 /* 流式读取所有行 */
-export function file_stream_lines(path: string, chunk: int): Array<string> {
+export function file_stream_lines(path: string, chunk: int): Vector<string> {
     var fs = FileStream.open(path)
     if !fs.isOpen() {
-        var empty: Array<string> = []
+        var empty: Vector<string> = []
         return empty
     }
     var lines = stream_lines(fs, chunk)
@@ -200,7 +197,4 @@ export function file_stream_lines(path: string, chunk: int): Array<string> {
     return lines
 }
 
-/* 读取文件前 n 行写回同一个文件（流式扫描，不整体载入） */
-export function file_stream_head(path: string, n: int): int {
-    return file_head(path, n)
-}
+/* 读取文件前 n 行写回同一个文件：见 file_ext.y 的 file_head / file_head_sync */

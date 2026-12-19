@@ -11,7 +11,7 @@ class Config {
     }
 
     toText(): string {
-        var pairs: Array<string> = []
+        var pairs: Vector<string> = []
         pairs.add("host")
         pairs.add(json_quote(this.host))
         pairs.add("port")

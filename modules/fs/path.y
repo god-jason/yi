@@ -114,15 +114,15 @@ export function path_parent(p: string): string {
 }
 
 /* 拆分：返回 [目录, 文件名] */
-export function path_split(p: string): Array<string> {
-    var out: Array<string> = []
+export function path_split(p: string): Vector<string> {
+    var out: Vector<string> = []
     out.add(path_dir(p))
     out.add(path_base(p))
     return out
 }
 
 /* 逐级拼接（自动少一个分隔符） */
-export function path_joinAll(parts: Array<string>): string {
+export function path_joinAll(parts: Vector<string>): string {
     var out = ""
     for p in parts {
         out = path_join(out, p)

@@ -74,7 +74,7 @@ function main(): void {
     print(p.parentSpeak())
 
     // 通过父类类型持有子类对象，方法按实际类型派发
-    var zoo: Array<Animal> = [a, d, c, p]
+    var zoo: Vector<Animal> = [a, d, c, p]
     for animal in zoo {
         print(animal.kind() + "：" + animal.speak())
     }

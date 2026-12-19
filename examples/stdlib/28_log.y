@@ -1,7 +1,7 @@
 // 28 标准库 log：Logger 接口、DefaultLogger 实现、可替换的全局默认日志
 /* 自定义日志器：实现 Logger 的四个方法即可（这里把日志收集到数组里） */
 class MemoryLogger {
-    var lines: Array<string>
+    var lines: Vector<string>
     var level: LogLevel = LogLevel.DEBUG
 
     init() {

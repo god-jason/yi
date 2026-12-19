@@ -47,13 +47,13 @@ function main(): void {
     s2.addScore("语文", 91)
     s2.addScore("英语", 80)
 
-    var all: Array<Student> = [s1, s2]
+    var all: Vector<Student> = [s1, s2]
     for s in all {
         print(s.name + " 平均 " + (string)s.average() + " 最强 " + s.best())
     }
 
     // 科目 -> 分数数组
-    var bySubject = new Map<string, Array<int>>()
+    var bySubject = new Map<string, Vector<int>>()
     for k in ["数学", "语文", "英语"] {
         bySubject.set(k, [])
     }

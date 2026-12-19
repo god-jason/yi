@@ -175,8 +175,8 @@ function rbeReg(name: string): int {
     return dbgParseInt(f[idx])
 }
 
-function rbeRead(addr: int, n: int): Array<int> {
-    var out: Array<int> = []
+function rbeRead(addr: int, n: int): Vector<int> {
+    var out: Vector<int> = []
     var ln = rbeSend("M " + (string)addr + " " + (string)n)
     if ln.startsWith("OK ") {
         out = dbgBytesFromHex(ln.substring(3, ln.length - 3))
@@ -184,7 +184,7 @@ function rbeRead(addr: int, n: int): Array<int> {
     return out
 }
 
-function rbeWrite(addr: int, bytes: Array<int>): bool {
+function rbeWrite(addr: int, bytes: Vector<int>): bool {
     var ln = rbeSend("W " + (string)addr + " " + dbgHexBytes(bytes))
     return ln.startsWith("OK")
 }
@@ -198,8 +198,8 @@ function rbeBreak(addr: int, enable: bool): bool {
     return ln.startsWith("OK")
 }
 
-function rbeBt(n: int): Array<int> {
-    var out: Array<int> = []
+function rbeBt(n: int): Vector<int> {
+    var out: Vector<int> = []
     var ln = rbeSend("T " + (string)n)
     if ln.startsWith("OK ") {
         var payload = ln.substring(3, ln.length - 3)

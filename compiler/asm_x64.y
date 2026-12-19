@@ -32,7 +32,7 @@ class Fixup {
 
 class X64Asm {
     var file: string = ""
-    var lines: Array<string>
+    var lines: Vector<string>
     var bag: DiagBag
     var w: CoffWriter
     var text: CoffSec
@@ -41,17 +41,17 @@ class X64Asm {
     var cur: CoffSec
     var labels: Map<string, string>     /* 名字 → "节名|偏移" */
     var globals: Map<string, int>       /* .globl 声明过的名字 */
-    var fixups: Array<Fixup>
+    var fixups: Vector<Fixup>
     var errors: int = 0
     var lineNo: int = 0
     var code: Buffer                    /* 当前指令的字节缓冲 */
     /* 调试信息收集：文件表 / 符号表（相对 .text 偏移）/ 行号表 */
-    var dbgFiles: Array<string>
-    var dbgSyms: Array<string>          /* "名字|偏移" */
-    var dbgLocs: Array<string>          /* "偏移|文件下标|行号" */
+    var dbgFiles: Vector<string>
+    var dbgSyms: Vector<string>          /* "名字|偏移" */
+    var dbgLocs: Vector<string>          /* "偏移|文件下标|行号" */
     var curFileIdx: int = 0
 
-    init(file: string, lines: Array<string>, bag: DiagBag) {
+    init(file: string, lines: Vector<string>, bag: DiagBag) {
         this.file = file
         this.lines = lines
         this.bag = bag
@@ -730,7 +730,7 @@ class X64Asm {
      *   # YI DEBUG 1 / TEXTLEN n / FILE i path / SYM name offset / LINE offset file line */
     writeDbg(path: string): void {
         /* 行号表在自举规模下可达几十万条：先收集成行数组，再二分拼接分块写盘 */
-        var lines: Array<string> = []
+        var lines: Vector<string> = []
         lines.add("# YI DEBUG 1")
         lines.add("TEXTLEN " + (string)this.text.data.length())
         var i = 0
@@ -901,8 +901,8 @@ class X64Asm {
     }
 
     /* 拆分操作数（按逗号，注意括号内不拆） */
-    splitOps(rest: string): Array<string> {
-        var out: Array<string> = []
+    splitOps(rest: string): Vector<string> {
+        var out: Vector<string> = []
         var depth = 0
         var start = 0
         var i = 0

@@ -61,7 +61,7 @@ function main(): void {
     print("区间 " + (string)r.lo + ".." + (string)r.hi + " 长度 " + (string)r.length())
     print("含 15 " + (string)r.contains(15) + " 含 25 " + (string)r.contains(25))
 
-    var staff: Array<Employee> = []
+    var staff: Vector<Employee> = []
     staff.add(new Employee("张三", 30, 12000))
     staff.add(new Employee("李四", 25, 9000))
     staff.add(new Employee("王五", 41, 21000))

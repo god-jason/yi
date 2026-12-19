@@ -1,6 +1,6 @@
 // 09 数组：字面量、下标、遍历、增删查、嵌套
 function main(): void {
-    var xs: Array<int> = [3, 1, 4, 1, 5, 9]
+    var xs: Vector<int> = [3, 1, 4, 1, 5, 9]
     print("长度 " + (string)xs.length)
     print("首尾 " + (string)xs[0] + " " + (string)xs[xs.length - 1])
 
@@ -21,15 +21,15 @@ function main(): void {
     print("包含 5 " + (string)xs.contains(5))
     print("54 的下标 " + (string)xs.indexOf(54))
 
-    var names: Array<string> = ["甲", "乙", "丙"]
+    var names: Vector<string> = ["甲", "乙", "丙"]
     for n in names {
         print("名字 " + n)
     }
 
     // 二维：数组的数组
-    var grid: Array<Array<int>> = []
+    var grid: Vector<Vector<int>> = []
     for r in 0..3 {
-        var row: Array<int> = []
+        var row: Vector<int> = []
         for c in 0..3 {
             row.add(r * 4 + c)
         }

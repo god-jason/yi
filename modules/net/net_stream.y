@@ -36,26 +36,26 @@ export class NetStream {
         return !this.closed && this.s >= 0
     }
 
-    read(buf: Buffer, size: int): int {
-        if !this.isOpen() {
-            buf.resize(0)
-            return -1
-        }
-        buf.resize(size)
-        var n = net_recv_bytes(this.s, buf.data, size)
-        if n < 0 {
-            buf.resize(0)
-            return -1
-        }
-        buf.resize(n)
-        return n
-    }
-
-    write(buf: Buffer): int {
+    read(buf: byte[], size: int): int {
         if !this.isOpen() || buf == nil {
             return -1
         }
-        var n = buf.length()
+        if size <= 0 {
+            return 0
+        }
+        /* 只写数据区，不修改数组长度（原生数组长度不可变） */
+        var n = net_recv_bytes(this.s, buf.data, size)
+        if n < 0 {
+            return -1
+        }
+        return n
+    }
+
+    write(buf: byte[]): int {
+        if !this.isOpen() || buf == nil {
+            return -1
+        }
+        var n = buf.length
         if n <= 0 {
             return 0
         }
@@ -93,34 +93,33 @@ export class NetStream {
 
 /* 一次写出文本，返回写出的字节数（失败 -1） */
 export function net_stream_writeText(st: NetStream, text: string): int {
-    var b = new Buffer()
-    b.writeString(text)
+    var b: byte[] = bytes_ofString(text)
     return st.write(b)
 }
 
 /* 读恰好 n 字节（对端提前关闭则返回已读部分）；二进制协议用 */
 export function net_stream_readExact(st: NetStream, n: int): string {
     var out = new Buffer()
-    var tmp = new Buffer()
     var left = n
     while left > 0 {
         var want = left
         if want > 8192 {
             want = 8192
         }
+        var tmp: byte[] = new byte[](want)
         var got = st.read(tmp, want)
         if got <= 0 {
             break
         }
-        out.appendBytes(tmp, 0, got)
+        out.writeBytes(tmp.data, got)
         left = left - got
     }
-    return out.textAt(0, out.length())
+    return out.text()
 }
 
 /* 读一个字节；对端关闭返回 -1 */
 export function net_stream_readByte(st: NetStream): int {
-    var one = new Buffer()
+    var one: byte[] = new byte[](1)
     var n = st.read(one, 1)
     if n <= 0 {
         return -1
@@ -131,7 +130,7 @@ export function net_stream_readByte(st: NetStream): int {
 /* 读一行（\n 结束，去掉行尾 \r），适合行协议。
  * 这里自带实现，net 包因此不依赖 stream 包（NetStream 只是"结构上"满足 Stream）。 */
 export function net_stream_readLine(st: NetStream): string {
-    var one = new Buffer()
+    var one: byte[] = new byte[](1)
     var out = new Buffer()
     var n = st.read(one, 1)
     while n > 0 {
@@ -145,7 +144,7 @@ export function net_stream_readLine(st: NetStream): string {
         }
         n = st.read(one, 1)
     }
-    var line = out.textAt(0, out.length())
+    var line = out.text()
     if line.endsWith("\r") {
         return line.substring(0, line.length - 1)
     }
@@ -159,11 +158,11 @@ export function net_stream_readText(st: NetStream, chunk: int): string {
         size = 8192
     }
     var out = new Buffer()
-    var tmp = new Buffer()
+    var tmp: byte[] = new byte[](size)
     var n = st.read(tmp, size)
     while n > 0 {
-        out.appendBytes(tmp, 0, n)
+        out.writeBytes(tmp.data, n)
         n = st.read(tmp, size)
     }
-    return out.textAt(0, out.length())
+    return out.text()
 }

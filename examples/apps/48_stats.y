@@ -1,8 +1,8 @@
 // 48 统计：均值、中位数、众数、方差、标准差、分位数
 class Stats {
-    var xs: Array<int> = []
+    var xs: Vector<int> = []
 
-    init(xs: Array<int>) {
+    init(xs: Vector<int>) {
         this.xs = arr_sortedInts(xs)
     }
 

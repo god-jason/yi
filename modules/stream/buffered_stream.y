@@ -2,14 +2,14 @@
 // YI 标准库 —— stream/buffered_stream
 //
 // 装饰流：把任意 Stream 包一层缓冲，减少底层 read/write 次数。
-//   BufferedReader  : 预读一块，按需切片返回
-//   BufferedWriter  : 累积到阈值再写底层，flush() 强制写出
+//   BufferedReader  : 预读一块（定长 byte[]），按需切片返回
+//   BufferedWriter  : 累积到阈值再写底层（内部 Buffer），flush() 强制写出
 // 两者都实现完整的 Stream 方法集，可继续被别的装饰流包裹。
 // ============================================================================
 
 export class BufferedReader {
     var inner: Stream
-    var buf: Buffer
+    var cache: byte[]
     var pos: int = 0
     var filled: int = 0
     var cap: int = 8192
@@ -18,10 +18,10 @@ export class BufferedReader {
 
     init(inner: Stream, size: int = 8192) {
         this.inner = inner
-        this.buf = new Buffer()
         if size > 0 {
             this.cap = size
         }
+        this.cache = new byte[](this.cap)
     }
 
     isOpen(): bool {
@@ -37,8 +37,7 @@ export class BufferedReader {
         if this.eof || this.closed {
             return 0
         }
-        this.buf.resize(this.cap)
-        var n = this.inner.read(this.buf, this.cap)
+        var n = this.inner.read(this.cache, this.cap)
         if n <= 0 {
             this.eof = true
             this.pos = 0
@@ -50,27 +49,24 @@ export class BufferedReader {
         return n
     }
 
-    read(buf: Buffer, size: int): int {
-        if this.closed {
-            buf.resize(0)
+    read(buf: byte[], size: int): int {
+        if this.closed || buf == nil {
             return -1
         }
         var avail = this.fill()
         if avail <= 0 || size <= 0 {
-            buf.resize(0)
             return 0
         }
         var n = size
         if avail < n {
             n = avail
         }
-        buf.resize(n)
-        rt_memcpy(buf.data, this.buf.data + this.pos, n)
+        rt_memcpy(buf.data, this.cache.data + this.pos, n)
         this.pos += n
         return n
     }
 
-    write(buf: Buffer): int {
+    write(buf: byte[]): int {
         return this.inner.write(buf)
     }
 
@@ -113,11 +109,11 @@ export class BufferedWriter {
         return !this.closed && this.inner != nil
     }
 
-    write(buf: Buffer): int {
+    write(buf: byte[]): int {
         if this.closed || buf == nil {
             return -1
         }
-        var n = buf.length()
+        var n = buf.length
         this.buf.appendBytes(buf, 0, n)
         if this.buf.length() >= this.cap {
             this.flush()
@@ -130,10 +126,10 @@ export class BufferedWriter {
             return
         }
         var n = this.buf.length()
+        var all = this.buf.toArray()
         var done = 0
         while done < n {
-            var part = new Buffer()
-            part.appendBytes(this.buf, done, n - done)
+            var part = all.slice(done, n - done)
             var w = this.inner.write(part)
             if w <= 0 {
                 break
@@ -143,7 +139,7 @@ export class BufferedWriter {
         this.buf.clear()
     }
 
-    read(buf: Buffer, size: int): int {
+    read(buf: byte[], size: int): int {
         return this.inner.read(buf, size)
     }
 

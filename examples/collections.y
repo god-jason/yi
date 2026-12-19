@@ -38,7 +38,7 @@ class Square extends Rect {
 
 class Inventory {
     var items: Map<string, int>
-    var order: Array<string>
+    var order: Vector<string>
 
     init() {
         this.items = new Map<string, int>()
@@ -71,7 +71,7 @@ class Inventory {
 }
 
 function main(): void {
-    var shapes: Array<Shape> = []
+    var shapes: Vector<Shape> = []
     shapes.add(new Rect(3.0, 4.0))
     shapes.add(new Square(5.0))
 
@@ -82,7 +82,7 @@ function main(): void {
         i += 1
     }
 
-    var nums: Array<int> = [5, 3, 9, 1]
+    var nums: Vector<int> = [5, 3, 9, 1]
     var total = 0
     for v in nums {
         total += v
@@ -99,7 +99,7 @@ function main(): void {
     inv.report()
 }
 
-function maxOf(xs: Array<int>): int {
+function maxOf(xs: Vector<int>): int {
     var best = xs[0]
     for v in xs {
         if v > best {

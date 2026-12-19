@@ -1,0 +1,9 @@
+size 30
+lines 3
+read 30 字节
+count 3
+first 第一行
+t1 30
+t2 3
+sync size 30
+sync lines 3

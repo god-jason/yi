@@ -11,7 +11,7 @@
 //       Windows 走 msvcrt/kernel32 导入，Linux 走 Sys.call 系统调用。
 //
 //   统一对象布局（RtObj，用固定偏移访问，避免每类一套结构）：
-//     24 kind  1=字符串 2=Array 3=Map 4=Set 5=Buffer 6=Bytes 7=File 8=Error 9=Event
+//     24 kind  1=字符串 2=Vector 3=Map 4=Set 5=Buffer 7=File 8=Error 9=Event
 //     32 len   40 cap   48 data（数据指针） 56 aux（句柄/描述符/标志） 64 aux2
 //
 //   平台层契约（由 rt_plat_<os>.y 提供）：
@@ -25,7 +25,7 @@
 // ============================================================================
 
 /* 统一运行时对象：所有内置类型共用一个布局 */
-class RtObj {
+export class RtObj {
     var kind: int = 0
     var len: int = 0
     var cap: int = 0
@@ -35,37 +35,37 @@ class RtObj {
 }
 
 /* 模块级状态（顶层全局变量：编译器为每个 var 生成 8 字节 .data 槽） */
-var g_heap_lo: int = 0
-var g_heap_hi: int = 0
-var g_bump: int = 0
-var g_bump_end: int = 0
-var g_argc: int = 0
-var g_argv: int = 0
-var g_nilbox: int = 0
-var g_test_total: int = 0
-var g_test_done: int = 0
-var g_err_runtime: int = 0
-var g_err_range: int = 0
-var g_err_type: int = 0
-var g_err_assert: int = 0
-var g_err_io: int = 0
-var g_err_overflow: int = 0
-var g_rand_seeded: int = 0
+export var g_heap_lo: int = 0
+export var g_heap_hi: int = 0
+export var g_bump: int = 0
+export var g_bump_end: int = 0
+export var g_argc: int = 0
+export var g_argv: int = 0
+export var g_nilbox: int = 0
+export var g_test_total: int = 0
+export var g_test_done: int = 0
+export var g_err_runtime: int = 0
+export var g_err_range: int = 0
+export var g_err_type: int = 0
+export var g_err_assert: int = 0
+export var g_err_io: int = 0
+export var g_err_overflow: int = 0
+export var g_rand_seeded: int = 0
 /* 异常处理链：当前 handler 帧地址 / 最近抛出的值（try/catch/finally 用） */
-var g_exc_top: int = 0
-var g_exc_val: int = 0
+export var g_exc_top: int = 0
+export var g_exc_val: int = 0
 /* 内存统计（--leak-check / --memstat 用）：分配次数、累计字节、平台块 */
-var g_mem_calls: int = 0
-var g_mem_bytes: int = 0
-var g_mem_chunks: int = 0
-var g_mem_chunk_bytes: int = 0
-var g_mem_big: int = 0
+export var g_mem_calls: int = 0
+export var g_mem_bytes: int = 0
+export var g_mem_chunks: int = 0
+export var g_mem_chunk_bytes: int = 0
+export var g_mem_big: int = 0
 
 /* ---------------------------------------------------------------- 内存分配 */
 
 /* 启动初始化：由 codegen 生成的入口桩调用一次。
  * 具体动作在平台层（Windows 切 UTF-8 控制台代码页，Linux 为空操作）。 */
-function rt_init(): void {
+export function rt_init(): void {
     rt_plat_init()
 }
 
@@ -75,7 +75,7 @@ function rt_init(): void {
  * 块用尽再取新块。YI 没有 GC，运行时的旧缓冲区不再归还（rt_free 为空操作），
  * 进程退出时由系统统一回收。这样把每次 malloc 的链锁/簿记开销降到零，
  * 是字符串/装箱密集程序的主要提速点。 */
-function rt_alloc(n: int): int {
+export function rt_alloc(n: int): int {
     var sz = (n + 15) & (0 - 16)
     if sz < 16 {
         sz = 16
@@ -117,7 +117,7 @@ function rt_alloc(n: int): int {
 
 /* 内存使用报告：分配次数/字节 + 平台块占用（bump 分配器不回收，驻留即峰值）。
  * 由 --leak-check（目标程序退出前）或 --memstat（编译器自身结束前）触发。 */
-function rt_mem_report(): void {
+export function rt_mem_report(): void {
     var calls = g_mem_calls
     var bytes = g_mem_bytes
     var chunks = g_mem_chunks
@@ -133,7 +133,7 @@ function rt_mem_report(): void {
 }
 
 /* 释放：bump 分配器不回收内存，保持为空操作（接口保留给上层代码） */
-function rt_free(p: int): void {
+export function rt_free(p: int): void {
 }
 
 /* ------------------------------------------------------- 任务（async/await） */
@@ -141,7 +141,7 @@ function rt_free(p: int): void {
 /* 任务上下文：[0]=线程句柄 [8]=结果 [16+8*i]=第 i 个实参。
  * 线程入口与等待由平台层提供（rt_task_spawn / rt_task_join）：
  * Windows 上是真正的线程，无线程平台退化为同步执行。 */
-function rt_task_new(n: int): int {
+export function rt_task_new(n: int): int {
     var ctx = rt_alloc(8 * (n + 2))
     Memory.store(ctx, 0, 0)
     Memory.store(ctx, 8, 0)
@@ -150,7 +150,7 @@ function rt_task_new(n: int): int {
 
 /* ---------------------------------------------------------------- 输出 */
 
-function rt_write(fd: int, buf: int, n: int): void {
+export function rt_write(fd: int, buf: int, n: int): void {
     if n <= 0 {
         return
     }
@@ -158,18 +158,18 @@ function rt_write(fd: int, buf: int, n: int): void {
 }
 
 /* 写 YI 字符串（对象）到指定流：-11=stdout，-12=stderr */
-function rt_write_str(fd: int, s: int): void {
+export function rt_write_str(fd: int, s: int): void {
     if s == 0 {
         return
     }
     rt_write(fd, Memory.load(s, 48), Memory.load(s, 32))
 }
 
-function rt_write_out(s: int): void {
+export function rt_write_out(s: int): void {
     rt_write_str(-11, s)
 }
 
-function rt_write_err(s: int): void {
+export function rt_write_err(s: int): void {
     rt_write_str(-12, s)
 }
 
@@ -177,7 +177,7 @@ function rt_write_err(s: int): void {
 
 /* 新建指定长度的字符串对象（内容未初始化，末尾补 0）
  * 返回类型写作 string，避免调用点做 int→string 的数值转换；实际是对象指针。 */
-function rt_str_alloc(n: int): string {
+export function rt_str_alloc(n: int): string {
     var o = new RtObj()
     o.kind = 1
     o.len = n
@@ -186,7 +186,7 @@ function rt_str_alloc(n: int): string {
     return o
 }
 
-function rt_str_from_cstr(p: int, n: int): string {
+export function rt_str_from_cstr(p: int, n: int): string {
     var o = rt_str_alloc(n)
     if n > 0 {
         rt_memcpy(Memory.load(o, 48), p, n)
@@ -194,15 +194,15 @@ function rt_str_from_cstr(p: int, n: int): string {
     return o
 }
 
-function rt_string_new_static(cstr: int): string {
+export function rt_string_new_static(cstr: int): string {
     return rt_str_from_cstr(cstr, rt_strlen(cstr))
 }
 
-function rt_string_new(cstr: int): string {
+export function rt_string_new(cstr: int): string {
     return rt_str_from_cstr(cstr, rt_strlen(cstr))
 }
 
-function rt_string_from_bool(v: int): string {
+export function rt_string_from_bool(v: int): string {
     if v != 0 {
         return "true"
     }
@@ -211,7 +211,7 @@ function rt_string_from_bool(v: int): string {
 
 /* 十进制整数格式化（不依赖 printf）：一次分配字符串对象，
  * 数字从缓冲区尾部向前写，最后把数据指针前移到位（不再复制）。 */
-function rt_string_from_i64(v: int): string {
+export function rt_string_from_i64(v: int): string {
     var cap = 24
     var o = rt_str_alloc(cap)
     var d = Memory.load(o, 48)
@@ -242,7 +242,7 @@ function rt_string_from_i64(v: int): string {
 }
 
 /* 浮点格式化：自实现 %g 风格（6 位有效数字，去掉尾随 0） */
-function rt_string_from_f64(v: float): string {
+export function rt_string_from_f64(v: float): string {
     var buf = rt_alloc(64)
     var o = 0
     var x = v
@@ -389,21 +389,21 @@ function rt_string_from_f64(v: float): string {
     return rt_str_from_cstr(buf, o)
 }
 
-function rt_string_len(s: int): int {
+export function rt_string_len(s: int): int {
     if s == 0 {
         return 0
     }
     return Memory.load(s, 32)
 }
 
-function rt_string_is_empty(s: int): int {
+export function rt_string_is_empty(s: int): int {
     if rt_string_len(s) == 0 {
         return 1
     }
     return 0
 }
 
-function rt_string_eq(a: int, b: int): int {
+export function rt_string_eq(a: int, b: int): int {
     if a == b {
         return 1
     }
@@ -424,7 +424,7 @@ function rt_string_eq(a: int, b: int): int {
     return 0
 }
 
-function rt_string_cmp(a: int, b: int): int {
+export function rt_string_cmp(a: int, b: int): int {
     var la = rt_string_len(a)
     var lb = rt_string_len(b)
     var n = la
@@ -452,7 +452,7 @@ function rt_string_cmp(a: int, b: int): int {
     return 0
 }
 
-function rt_string_concat(a: int, b: int): string {
+export function rt_string_concat(a: int, b: int): string {
     var la = rt_string_len(a)
     var lb = rt_string_len(b)
     var o = rt_str_alloc(la + lb)
@@ -466,7 +466,7 @@ function rt_string_concat(a: int, b: int): string {
     return o
 }
 
-function rt_string_at(s: int, i: int): int {
+export function rt_string_at(s: int, i: int): int {
     var n = rt_string_len(s)
     if i < 0 || i >= n {
         return ""
@@ -474,7 +474,7 @@ function rt_string_at(s: int, i: int): int {
     return rt_string_substring(s, i, 1)
 }
 
-function rt_string_char_code_at(s: int, i: int): int {
+export function rt_string_char_code_at(s: int, i: int): int {
     var n = rt_string_len(s)
     if i < 0 || i >= n {
         return -1
@@ -483,7 +483,7 @@ function rt_string_char_code_at(s: int, i: int): int {
 }
 
 /* 截取子串：返回类型写作 string（实际是字符串对象指针） */
-function rt_string_substring(s: int, start: int, len: int): string {
+export function rt_string_substring(s: int, start: int, len: int): string {
     var n = rt_string_len(s)
     var st = start
     if st < 0 {
@@ -503,7 +503,7 @@ function rt_string_substring(s: int, start: int, len: int): string {
     return o
 }
 
-function rt_string_index_of(s: int, sub: int): int {
+export function rt_string_index_of(s: int, sub: int): int {
     var n = rt_string_len(s)
     var m = rt_string_len(sub)
     if m == 0 {
@@ -522,14 +522,14 @@ function rt_string_index_of(s: int, sub: int): int {
     return -1
 }
 
-function rt_string_contains(s: int, sub: int): int {
+export function rt_string_contains(s: int, sub: int): int {
     if rt_string_index_of(s, sub) >= 0 {
         return 1
     }
     return 0
 }
 
-function rt_string_starts_with(s: int, pre: int): int {
+export function rt_string_starts_with(s: int, pre: int): int {
     var m = rt_string_len(pre)
     if m > rt_string_len(s) {
         return 0
@@ -540,7 +540,7 @@ function rt_string_starts_with(s: int, pre: int): int {
     return 0
 }
 
-function rt_string_ends_with(s: int, suf: int): int {
+export function rt_string_ends_with(s: int, suf: int): int {
     var n = rt_string_len(s)
     var m = rt_string_len(suf)
     if m > n {
@@ -552,7 +552,7 @@ function rt_string_ends_with(s: int, suf: int): int {
     return 0
 }
 
-function rt_string_trim(s: int): string {
+export function rt_string_trim(s: int): string {
     var n = rt_string_len(s)
     var d = Memory.load(s, 48)
     var a = 0
@@ -574,7 +574,7 @@ function rt_string_trim(s: int): string {
     return rt_string_substring(s, a, b - a)
 }
 
-function rt_string_upper(s: int): string {
+export function rt_string_upper(s: int): string {
     var n = rt_string_len(s)
     var o = rt_str_alloc(n)
     var i = 0
@@ -589,7 +589,7 @@ function rt_string_upper(s: int): string {
     return o
 }
 
-function rt_string_lower(s: int): string {
+export function rt_string_lower(s: int): string {
     var n = rt_string_len(s)
     var o = rt_str_alloc(n)
     var i = 0
@@ -604,11 +604,11 @@ function rt_string_lower(s: int): string {
     return o
 }
 
-function rt_string_self(s: int): int {
+export function rt_string_self(s: int): int {
     return s
 }
 
-function rt_string_replace(s: int, from: int, to: int): string {
+export function rt_string_replace(s: int, from: int, to: int): string {
     var n = rt_string_len(s)
     var m = rt_string_len(from)
     if m == 0 {
@@ -632,7 +632,7 @@ function rt_string_replace(s: int, from: int, to: int): string {
 }
 
 /* 装箱值转字符串：按标签分派（泛型值拼接/打印用） */
-function rt_box_text(b: int): int {
+export function rt_box_text(b: int): int {
     if b == 0 {
         return ""
     }
@@ -654,15 +654,15 @@ function rt_box_text(b: int): int {
 }
 
 /* 把字符串打包成 16 字节装箱值（运行时内部往泛型容器里放字符串用） */
-function rt_box_str(s: int): int {
+export function rt_box_str(s: int): int {
     var b = rt_alloc(16)
     Memory.store(b, 0, 5)
     Memory.store(b, 8, s)
     return b
 }
 
-function rt_string_split(s: string, sep: string): int {
-    var arr = new Array<string>()
+export function rt_string_split(s: string, sep: string): int {
+    var arr = new Vector<string>()
     var n = rt_string_len(s)
     var m = rt_string_len(sep)
     if m == 0 {
@@ -685,7 +685,7 @@ function rt_string_split(s: string, sep: string): int {
 }
 
 /* 十进制解析（替代 strtoll） */
-function rt_parse_i64(p: int): int {
+export function rt_parse_i64(p: int): int {
     var i = 0
     while 1 == 1 {
         var c = Memory.load8(p, i)
@@ -718,7 +718,7 @@ function rt_parse_i64(p: int): int {
     return r
 }
 
-function rt_string_to_int(s: int): int {
+export function rt_string_to_int(s: int): int {
     if s == 0 {
         return 0
     }
@@ -726,7 +726,7 @@ function rt_string_to_int(s: int): int {
 }
 
 /* 十进制浮点解析（替代 atof）：[+-]ddd[.ddd][eE[+-]ddd] */
-function rt_parse_f64(p: int): float {
+export function rt_parse_f64(p: int): float {
     var i = 0
     while 1 == 1 {
         var c = Memory.load8(p, i)
@@ -808,7 +808,7 @@ function rt_parse_f64(p: int): float {
     return v
 }
 
-function rt_string_to_float(s: int): float {
+export function rt_string_to_float(s: int): float {
     if s == 0 {
         return 0.0
     }
@@ -817,25 +817,25 @@ function rt_string_to_float(s: int): float {
 
 /* ---------------------------------------------------------------- 装箱 */
 
-function rt_box_tag(b: int): int {
+export function rt_box_tag(b: int): int {
     return Memory.load(b, 0)
 }
 
-function rt_box_val(b: int): int {
+export function rt_box_val(b: int): int {
     return Memory.load(b, 8)
 }
 
-function rt_box_set(b: int, tag: int, v: int): void {
+export function rt_box_set(b: int, tag: int, v: int): void {
     Memory.store(b, 0, tag)
     Memory.store(b, 8, v)
 }
 
-function rt_box_copy(dst: int, src: int): void {
+export function rt_box_copy(dst: int, src: int): void {
     Memory.store(dst, 0, Memory.load(src, 0))
     Memory.store(dst, 8, Memory.load(src, 8))
 }
 
-function rt_nil_box(): int {
+export function rt_nil_box(): int {
     if g_nilbox == 0 {
         g_nilbox = rt_alloc(16)
         rt_box_set(g_nilbox, 0, 0)
@@ -844,7 +844,7 @@ function rt_nil_box(): int {
 }
 
 /* 静态类型未知（any）时的装箱：按堆区间判断是否为对象指针 */
-function rt_box_auto(box: int, payload: int): void {
+export function rt_box_auto(box: int, payload: int): void {
     if payload == 0 {
         rt_box_set(box, 0, 0)
         return
@@ -858,7 +858,7 @@ function rt_box_auto(box: int, payload: int): void {
 
 /* ---------------------------------------------------------------- 对象模型 */
 
-function rt_new_object(desc: int): int {
+export function rt_new_object(desc: int): int {
     var sz = 32
     if desc != 0 {
         sz = Memory.load(desc, 24)
@@ -873,14 +873,149 @@ function rt_new_object(desc: int): int {
     return p
 }
 
-function rt_retain(o: int): void {
+export function rt_retain(o: int): void {
 }
 
-function rt_release(o: int): void {
+export function rt_release(o: int): void {
+}
+
+/* ---------------------------------------------------------------- 反射 / 元数据
+ * @meta 标注的类型会生成元数据表（codegen 的 genMeta）：
+ *   [0] 字段数  [8] 类型名(cstr)  [16] 字段表
+ *   字段表每项 32 字节：[0] 名字(cstr) [8] 标签 [16] 元素标签 [24] 偏移
+ * 类型描述符的 [64] 指向元数据表（未标 @meta 为 0）。
+ * 标签：0 int 1 uint 2 float 3 bool 4 string 5 array 6 map 7 set 8 object 9 any */
+
+/* C 字符串 → YI 字符串 */
+export function rt_cstr_str(p: int): string {
+    if p == 0 {
+        return ""
+    }
+    return rt_str_from_cstr(p, rt_strlen(p))
+}
+
+/* 对象 → 元数据（没有 @meta 返回 0） */
+export function rt_meta_of(obj: int): int {
+    if obj == 0 {
+        return 0
+    }
+    var d = Memory.load(obj, 0)
+    if d == 0 {
+        return 0
+    }
+    return Memory.load(d, 64)
+}
+
+export function rt_meta_count(m: int): int {
+    if m == 0 {
+        return 0
+    }
+    return Memory.load(m, 0)
+}
+
+export function rt_meta_name(m: int): string {
+    if m == 0 {
+        return ""
+    }
+    return rt_cstr_str(Memory.load(m, 8))
+}
+
+/* 第 i 个字段记录的地址（内部）；每项 40 字节：
+ *   名字(cstr) / 标签 / 元素标签 / 元素2标签(Map 的值) / 偏移 */
+function rt_meta_fld(m: int, i: int): int {
+    if m == 0 {
+        return 0
+    }
+    var n = Memory.load(m, 0)
+    if i < 0 || i >= n {
+        return 0
+    }
+    return Memory.load(m, 16) + i * 40
+}
+
+export function rt_meta_fieldName(m: int, i: int): string {
+    var f = rt_meta_fld(m, i)
+    if f == 0 {
+        return ""
+    }
+    return rt_cstr_str(Memory.load(f, 0))
+}
+
+export function rt_meta_fieldTag(m: int, i: int): int {
+    var f = rt_meta_fld(m, i)
+    if f == 0 {
+        return 9
+    }
+    return Memory.load(f, 8)
+}
+
+export function rt_meta_fieldElem(m: int, i: int): int {
+    var f = rt_meta_fld(m, i)
+    if f == 0 {
+        return 9
+    }
+    return Memory.load(f, 16)
+}
+
+export function rt_meta_fieldElem2(m: int, i: int): int {
+    var f = rt_meta_fld(m, i)
+    if f == 0 {
+        return 9
+    }
+    return Memory.load(f, 24)
+}
+
+export function rt_meta_fieldOff(m: int, i: int): int {
+    var f = rt_meta_fld(m, i)
+    if f == 0 {
+        return 0
+    }
+    return Memory.load(f, 32)
+}
+
+/* 读字段原始 8 字节（引用类型得到指针，浮点得到位模式） */
+export function rt_meta_get(obj: int, i: int): int {
+    if obj == 0 {
+        return 0
+    }
+    var m = rt_meta_of(obj)
+    var f = rt_meta_fld(m, i)
+    if f == 0 {
+        return 0
+    }
+    return Memory.load(obj, Memory.load(f, 32))
+}
+
+export function rt_meta_set(obj: int, i: int, v: int): void {
+    if obj == 0 {
+        return
+    }
+    var m = rt_meta_of(obj)
+    var f = rt_meta_fld(m, i)
+    if f == 0 {
+        return
+    }
+    Memory.store(obj, Memory.load(f, 32), v)
+}
+
+/* 按名字找字段下标（找不到返回 -1） */
+export function rt_meta_indexOf(m: int, name: string): int {
+    if m == 0 {
+        return -1
+    }
+    var n = Memory.load(m, 0)
+    var i = 0
+    while i < n {
+        if rt_meta_fieldName(m, i) == name {
+            return i
+        }
+        i += 1
+    }
+    return -1
 }
 
 /* 接口表查找：沿类型描述符的 parent 链找匹配的 iface id */
-function rt_itab(obj: int, ifaceId: int): int {
+export function rt_itab(obj: int, ifaceId: int): int {
     if obj == 0 {
         return 0
     }
@@ -901,7 +1036,7 @@ function rt_itab(obj: int, ifaceId: int): int {
 }
 
 /* 类型判定：对象描述符链上是否存在 desc（供 is / as 使用） */
-function rt_is_instance(obj: int, desc: int): int {
+export function rt_is_instance(obj: int, desc: int): int {
     if obj == 0 || desc == 0 {
         return 0
     }
@@ -917,7 +1052,7 @@ function rt_is_instance(obj: int, desc: int): int {
     return 0
 }
 
-function rt_set_error_descs(a: int, b: int, c: int, d: int, e: int, f: int): void {
+export function rt_set_error_descs(a: int, b: int, c: int, d: int, e: int, f: int): void {
     g_err_runtime = a
     g_err_range = b
     g_err_type = c
@@ -927,7 +1062,7 @@ function rt_set_error_descs(a: int, b: int, c: int, d: int, e: int, f: int): voi
 }
 
 /* 对象头里的类型描述符名字（用户类打印用） */
-function rt_type_name(o: int): int {
+export function rt_type_name(o: int): int {
     var t = Memory.load(o, 0)
     if t == 0 {
         return 0
@@ -937,26 +1072,26 @@ function rt_type_name(o: int): int {
 
 /* ---------------------------------------------------------------- 打印 */
 
-function rt_print_str(s: int): void {
+export function rt_print_str(s: int): void {
     rt_write_out(s)
 }
 
 /* 打印 C 字符串（运行时内部用） */
-function rt_print_cstr(p: int): void {
+export function rt_print_cstr(p: int): void {
     rt_write(-11, p, rt_strlen(p))
 }
 
-function rt_print_nl(): void {
+export function rt_print_nl(): void {
     var nl = rt_alloc(1)
     Memory.store8(nl, 0, 10)
     rt_write(-11, nl, 1)
 }
 
-function rt_print_value(box: int): void {
+export function rt_print_value(box: int): void {
     rt_print_value_d(box, 0)
 }
 
-function rt_print_value_d(box: int, depth: int): void {
+export function rt_print_value_d(box: int, depth: int): void {
     if box == 0 {
         rt_write_out("nil")
         return
@@ -1048,14 +1183,8 @@ function rt_print_value_d(box: int, depth: int): void {
         rt_write_out("}")
         return
     }
-    if kind == 5 || kind == 6 {
-        rt_write_out("<")
-        if kind == 5 {
-            rt_write_out("Buffer")
-        } else {
-            rt_write_out("Bytes")
-        }
-        rt_write_out(" len=")
+    if kind == 5 {
+        rt_write_out("<Buffer len=")
         rt_print_str(rt_string_from_i64(Memory.load(v, 32)))
         rt_write_out(">")
         return
@@ -1095,7 +1224,7 @@ function rt_print_value_d(box: int, depth: int): void {
 
 /* ---------------------------------------------------------------- 断言 */
 
-function rt_panic(msg: int): void {
+export function rt_panic(msg: int): void {
     rt_write_err("panic: ")
     if msg != 0 {
         rt_write_err(msg)
@@ -1104,7 +1233,7 @@ function rt_panic(msg: int): void {
     rt_plat_exit(2)
 }
 
-function rt_assert(cond: int, msg: int): void {
+export function rt_assert(cond: int, msg: int): void {
     if cond != 0 {
         return
     }
@@ -1118,7 +1247,7 @@ function rt_assert(cond: int, msg: int): void {
 
 /* ---------------------------------------------------------------- 测试运行器 */
 
-function rt_test_begin(total: int): void {
+export function rt_test_begin(total: int): void {
     g_test_total = total
     g_test_done = 0
     rt_write_out("运行测试 ")
@@ -1127,12 +1256,12 @@ function rt_test_begin(total: int): void {
     rt_print_nl()
 }
 
-function rt_test_step(): void {
+export function rt_test_step(): void {
     g_test_done += 1
     rt_write_out(".")
 }
 
-function rt_test_end(): void {
+export function rt_test_end(): void {
     rt_print_nl()
     rt_write_out("通过 ")
     rt_write_out(rt_string_from_i64(g_test_done))
@@ -1142,7 +1271,7 @@ function rt_test_end(): void {
 
 /* ---------------------------------------------------------------- 启动 */
 
-function rt_set_args(argc: int, argv: int): void {
+export function rt_set_args(argc: int, argv: int): void {
     g_argc = argc
     g_argv = argv
 }
@@ -1151,11 +1280,11 @@ function rt_set_args(argc: int, argv: int): void {
  * 平台差异：Windows 解析 GetCommandLineA（rt_plat_windows.y），
  *           Linux 直接使用入口桩通过 rt_set_args 传入的 argc/argv。 */
 
-function rt_os_argc(): int {
+export function rt_os_argc(): int {
     return g_argc
 }
 
-function rt_os_argv(i: int): int {
+export function rt_os_argv(i: int): int {
     if i < 0 || i >= g_argc {
         return ""
     }

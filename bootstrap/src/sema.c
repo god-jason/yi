@@ -468,7 +468,7 @@ static Type *type_from_code(Sema *S, const char *c) {
 }
 
 static const BMethod kBMethods[] = {
-    /* Array */
+    /* Vector */
     {BI_ARRAY, "add", "yi_array_add", "v", "a", NULL, NULL, 1},
     {BI_ARRAY, "get", "yi_array_get_box", "a", "i", NULL, NULL, 1},
     {BI_ARRAY, "set", "yi_array_set", "v", "i", "a", NULL, 2},
@@ -770,7 +770,7 @@ Sema *sema_new(Arena *a, SourceFile *sf, bool color) {
     def_type(S, "size_t", S->t_uint);
 
     /* 内建类 */
-    builtin_class(S, "Array", BI_ARRAY);
+    builtin_class(S, "Vector", BI_ARRAY);
     builtin_class(S, "Map", BI_MAP);
     builtin_class(S, "List", BI_LIST);
     builtin_class(S, "Set", BI_SET);
@@ -881,7 +881,7 @@ Sema *sema_new(Arena *a, SourceFile *sf, bool color) {
 
         /* 泛型集合构造辅助 */
         def_builtin_fn(S, "Set.from", "yi_set_from", S->t_any, (const char *[]){"a"}, 1);
-        def_builtin_fn(S, "Array.from", "yi_array_from", S->t_any, (const char *[]){"a"}, 1);
+        def_builtin_fn(S, "Vector.from", "yi_array_from", S->t_any, (const char *[]){"a"}, 1);
     }
     return S;
 }

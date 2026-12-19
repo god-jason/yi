@@ -1,0 +1,19 @@
+len 8 cap 8
+buf3 30 sum 280
+fx 1,8,9,10 len 4
+a+b 1,2,3,4,5 len 5
+a 不变 1,2,3 b 不变 4,5
+concat 1-2-3-4-5
+map 1,4,9
+filter 3,4,5
+reduce 15
+  each 1
+  each 2
+  each 3
+  each 4
+  each 5
+slice 2,3,4 has4 1
+names alice|bob bob
+text hello len 5
+head he
+empty 0

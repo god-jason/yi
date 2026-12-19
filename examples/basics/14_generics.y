@@ -30,7 +30,7 @@ class Pair<A, B> {
 }
 
 class Stack<T> {
-    var items: Array<T> = []
+    var items: Vector<T> = []
 
     push(v: T): void {
         this.items.add(v)
@@ -88,7 +88,7 @@ function main(): void {
     print("字符串栈 " + ss.pop() + ss.pop())
 
     // 内建泛型容器
-    var m = new Map<string, Array<int>>()
+    var m = new Map<string, Vector<int>>()
     m.set("奇", [1, 3, 5])
     m.set("偶", [2, 4, 6])
     for k in m.keys() {

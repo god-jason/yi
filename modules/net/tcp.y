@@ -3,17 +3,20 @@
 //
 // TCP 监听器与连接（IPv4），数据收发统一用 NetStream（字节流）。
 //
+// 异步优先：
+//   var st = await tcp_connect("127.0.0.1", 8080)   // 连接（工作线程执行）
+//   var c = await l.accept()                        // 等待连接
+// 每个阻塞接口都有对应的同步版本（tcp_connect_sync / l.acceptSync），
+// 供入口初始化或同步适配层使用。
+//
 //   var l = new TcpListener(0, 8)          // 0 端口 = 让系统分配
 //   if l.isOpen() {
 //       var port = l.port()               // 实际端口
-//       var st = l.accept()               // 阻塞等待一个连接 → NetStream
+//       var st = l.acceptSync()           // 阻塞等待一个连接 → NetStream
 //       st.write(buf) / st.read(buf, n)
 //       st.close()
 //       l.close()
 //   }
-//
-//   var st = tcp_connect("127.0.0.1", 8080)   // 失败返回 nil
-//   var l2 = tcp_listen(8080, 8)              // 失败时 isOpen() 为 false
 //
 // 平台实现：net_windows.y（ws2_32）/ net_linux.y / net_none.y。
 // ============================================================================
@@ -44,8 +47,13 @@ export class TcpListener {
         return p
     }
 
-    /* 阻塞等待一个连接；失败返回 nil */
-    accept(): NetStream {
+    /* 等待一个连接（异步）；失败返回 nil */
+    async accept(): NetStream {
+        return this.acceptSync()
+    }
+
+    /* 阻塞等待一个连接（同步）；失败返回 nil */
+    acceptSync(): NetStream {
         if !this.isOpen() {
             return nil
         }
@@ -73,7 +81,12 @@ export function tcp_listen(port: int, backlog: int): TcpListener {
     return new TcpListener(port, backlog)
 }
 
-/* 连接远端，失败返回 nil */
-export function tcp_connect(host: string, port: int): NetStream {
+/* 连接远端（异步），失败返回 nil */
+export async function tcp_connect(host: string, port: int): NetStream {
+    return NetStream.connect(host, port)
+}
+
+/* 连接远端（同步），失败返回 nil */
+export function tcp_connect_sync(host: string, port: int): NetStream {
     return NetStream.connect(host, port)
 }

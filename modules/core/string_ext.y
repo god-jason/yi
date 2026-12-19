@@ -117,8 +117,8 @@ export function str_count(s: string, sub: string): int {
 }
 
 /* 按分隔符切分为数组 */
-export function str_splitTo(s: string, sep: string): Array<string> {
-    var out: Array<string> = []
+export function str_splitTo(s: string, sep: string): Vector<string> {
+    var out: Vector<string> = []
     if sep.length == 0 {
         out.add(s)
         return out
@@ -139,7 +139,7 @@ export function str_splitTo(s: string, sep: string): Array<string> {
 }
 
 /* 用分隔符连接字符串数组 */
-export function str_join(xs: Array<string>, sep: string): string {
+export function str_join(xs: Vector<string>, sep: string): string {
     var out = ""
     var i = 0
     while i < xs.length {

@@ -49,7 +49,11 @@ export class Net {
     /* 便捷接收：最多 maxBytes 字节 → 文本（对端关闭返回 ""） */
     static recv(s: int, maxBytes: int): string {
         var st = new NetStream(s)
-        var b = new Buffer()
+        var cap = maxBytes
+        if cap <= 0 {
+            cap = 1
+        }
+        var b: byte[] = new byte[](cap)
         var n = st.read(b, maxBytes)
         if n <= 0 {
             return ""

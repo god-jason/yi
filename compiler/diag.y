@@ -35,7 +35,7 @@ class Diagnostic {
 }
 
 class DiagBag {
-    var items: Array<Diagnostic>
+    var items: Vector<Diagnostic>
     var errors: int = 0
     var warnings: int = 0
 

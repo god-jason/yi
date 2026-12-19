@@ -68,8 +68,8 @@ class Inventory {
         return sum
     }
 
-    lowStock(threshold: int): Array<string> {
-        var out: Array<string> = []
+    lowStock(threshold: int): Vector<string> {
+        var out: Vector<string> = []
         for k in this.items.keys() {
             if this.items[k].qty < threshold {
                 out.add(k)

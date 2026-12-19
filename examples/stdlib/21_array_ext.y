@@ -1,6 +1,6 @@
 // 21 标准库 array_ext：数组工具集
 function main(): void {
-    var xs: Array<int> = [5, 3, 9, 3, 1, 7]
+    var xs: Vector<int> = [5, 3, 9, 3, 1, 7]
     print("sum " + (string)arr_sum(xs))
     print("max " + (string)arr_max(xs) + " min " + (string)arr_min(xs))
     print("avg " + (string)arr_average(xs))
@@ -17,12 +17,12 @@ function main(): void {
     print("binarySearch 9 -> " + (string)arr_binarySearchInt(sorted, 9))
     print("binarySearch 8 -> " + (string)arr_binarySearchInt(sorted, 8))
 
-    var names: Array<string> = ["pear", "apple", "orange"]
+    var names: Vector<string> = ["pear", "apple", "orange"]
     print("sortedStr " + str_join(arr_sortedStr(names), ","))
     print("containsStr " + (string)arr_containsStr(names, "apple"))
     print("indexOfStr " + (string)arr_indexOfStr(names, "orange"))
 
-    var fs: Array<float> = [1.5, 2.25, 3.75]
+    var fs: Vector<float> = [1.5, 2.25, 3.75]
     print("sumFloat " + (string)arr_sumFloat(fs))
     print("maxFloat " + (string)arr_maxFloat(fs) + " minFloat " + (string)arr_minFloat(fs))
 

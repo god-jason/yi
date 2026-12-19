@@ -12,9 +12,11 @@
 
 class TypeRef {
     var name: string = ""
-    var args: Array<TypeRef>
-    /* 固定长度数组 T[N] 的 N（0 表示不是固定长度数组） */
+    var args: Vector<TypeRef>
+    /* 固定长度数组 T[N] 的 N */
     var count: int = 0
+    /* 是否写了 [N] 后缀（区分 T[0] 与没有后缀） */
+    var hasLen: bool = false
     /* 泛型单态化：直接绑定的已解析类型（非 nil 时 resolveType 直接用） */
     var rt: T
 
@@ -22,11 +24,12 @@ class TypeRef {
         this.name = name
         this.args = []
         this.count = 0
+        this.hasLen = false
         this.rt = nil
     }
 
     isArray(): bool {
-        return this.name == "Array" || this.name == "List"
+        return this.name == "Vector" || this.name == "List"
     }
 }
 
@@ -51,8 +54,8 @@ class Node {
     var b: Node
     var c: Node
     var d: Node
-    var kids: Array<Node>
-    var params: Array<Node>
+    var kids: Vector<Node>
+    var params: Vector<Node>
     var tref: TypeRef
     // 语义分析结果
     var ty: T
@@ -60,11 +63,11 @@ class Node {
     var slot: int = 0
     var extra: int = 0
     /* 泛型：类型参数名（class 声明）与调用点实参类型（方法调用） */
-    var tparams: Array<string>
-    var ptys: Array<T>
+    var tparams: Vector<string>
+    var ptys: Vector<T>
     /* 泛型约束 where T: I（与 tparams 按下标对齐；无约束为空串） */
-    var where_tps: Array<string>
-    var where_ifs: Array<string>
+    var where_tps: Vector<string>
+    var where_ifs: Vector<string>
     /* 固定长度数组的长度（T[N] 表达式级使用） */
     var count: int = 0
     /* 成员是否带 override 修饰符 */
@@ -75,6 +78,10 @@ class Node {
     var is_weak: bool = false
     /* 声明所在的源文件（调试信息用） */
     var src: string = ""
+    /* private：仅当前文件（顶层声明）或当前类（成员）可见 */
+    var priv: bool = false
+    /* 注解：@meta 等（挂在声明上，语义阶段读取） */
+    var annotations: Vector<string>
 
     init(kind: string, line: int, col: int) {
         this.kind = kind
@@ -97,24 +104,31 @@ class Node {
         this.inline_hint = false
         this.is_async = false
         this.is_weak = false
+        this.priv = false
+        this.annotations = []
     }
 }
 
 class Parser {
     var path: string = ""
-    var toks: Array<Token>
+    var toks: Vector<Token>
     var i: int = 0
     var bag: DiagBag
     var eof: Token
     var errors: int = 0
+    /* 已读到 private，等下一个顶层声明挂上 */
+    var pendingPriv: bool = false
+    /* 已读到的注解，等下一个顶层声明挂上 */
+    var pendingAnnots: Vector<string>
 
-    init(path: string, toks: Array<Token>, bag: DiagBag) {
+    init(path: string, toks: Vector<Token>, bag: DiagBag) {
         this.path = path
         this.toks = toks
         this.bag = bag
         this.i = 0
         this.eof = new Token(TokenKind.EOF, "", 0, 0)
         this.errors = 0
+        this.pendingAnnots = []
     }
 
     atEnd(): bool {
@@ -303,7 +317,12 @@ class Parser {
                 var cnt = this.parseIntLiteral(this.advance().text)
                 this.acceptOp("]")
                 tr.count = cnt
+                tr.hasLen = true
             } else {
+                this.errHere("数组长度必须是编译期整型常量（运行期长度请写 new T[](n)）")
+                while !this.atEnd() && !this.isOp("]") {
+                    this.i += 1
+                }
                 this.acceptOp("]")
             }
         }
@@ -322,8 +341,18 @@ class Parser {
             var d = this.parseTopDecl()
             if d != nil {
                 d.src = this.path
+                if this.pendingPriv {
+                    d.priv = true
+                    this.pendingPriv = false
+                }
+                for an in this.pendingAnnots {
+                    d.annotations.add(an)
+                }
+                this.pendingAnnots = []
                 prog.kids.add(d)
             } else {
+                this.pendingPriv = false
+                this.pendingAnnots = []
                 this.skipToLineEnd()
             }
         }
@@ -335,9 +364,28 @@ class Parser {
         if t.kind == TokenKind.EOF {
             return nil
         }
+        /* 注解：@meta / @deprecated ...（挂在紧随其后的声明上） */
+        while this.isOp("@") {
+            this.i += 1
+            this.pendingAnnots.add(this.expectName("注解名"))
+            if this.acceptOp("(") {
+                /* 注解参数暂未使用：跳过到 ')' */
+                var depth = 1
+                while !this.atEnd() && depth > 0 {
+                    if this.isOp(")") {
+                        depth -= 1
+                    }
+                    this.i += 1
+                }
+            }
+        }
         var exported = false
         if this.acceptWord("export") {
             exported = true
+        }
+        /* private：仅当前文件可见 */
+        if this.acceptWord("private") {
+            this.pendingPriv = true
         }
         /* async function f(...)：调用点起任务（线程）执行 */
         if this.isWord("async") && this.peekTok(1).isWord("function") {
@@ -452,12 +500,12 @@ class Parser {
         return nil
     }
 
-    parseParams(): Array<Node> {
-        var ps: Array<Node> = []
+    parseParams(): Vector<Node> {
+        var ps: Vector<Node> = []
         this.expectOp("(", "参数列表")
         while !this.atEnd() && !this.isOp(")") {
             var p = new Node("param", this.cur().line, this.cur().col)
-            /* 可变参数：...rest: T（必须是最后一个形参，调用点收集为 Array<T>） */
+            /* 可变参数：...rest: T（必须是最后一个形参，调用点收集为 Vector<T>） */
             if this.acceptOp("...") {
                 p.op = "..."
             }
@@ -502,7 +550,7 @@ class Parser {
         var fn = new Node("function", kw.line, kw.col)
         fn.is_async = isAsync
         fn.name = this.expectName("函数名")
-        /* 类型参数：function first<T>(a: Array<T>): T */
+        /* 类型参数：function first<T>(a: Vector<T>): T */
         if this.acceptOp("<") {
             while !this.atEnd() && !this.isOp(">") {
                 fn.tparams.add(this.expectName("类型参数名"))
@@ -539,7 +587,7 @@ class Parser {
         var kw = this.advance()
         var c = new Node(kind, kw.line, kw.col)
         c.name = this.expectName(kind + " 名")
-        /* 类型参数：class Array<T> / class Map<K, V> */
+        /* 类型参数：class Vector<T> / class Map<K, V> */
         if this.acceptOp("<") {
             while !this.atEnd() && !this.isOp(">") {
                 c.tparams.add(this.expectName("类型参数名"))
@@ -613,9 +661,16 @@ class Parser {
         var isStatic = false
         var isOverride = false
         var isWeak = false
+        var isAsync = false
+        var isPrivate = false
         while modified {
             modified = false
-            if this.isWord("private") || this.isWord("protected") || this.isWord("public") {
+            if this.isWord("private") {
+                this.i += 1
+                isPrivate = true
+                modified = true
+            }
+            if this.isWord("protected") || this.isWord("public") {
                 this.i += 1
                 modified = true
             }
@@ -634,6 +689,12 @@ class Parser {
                 isOverride = true
                 modified = true
             }
+            /* async 方法：调用点起任务（与顶层 async function 同一语义） */
+            if this.isWord("async") {
+                this.i += 1
+                isAsync = true
+                modified = true
+            }
         }
         var t = this.cur()
         if t.isOp(";") {
@@ -645,6 +706,7 @@ class Parser {
             f.kind = "field"
             f.flag = isStatic
             f.is_weak = isWeak
+            f.priv = isPrivate
             return f
         }
         if this.isName() && this.cur().text == "init" {
@@ -685,6 +747,11 @@ class Parser {
         }
         if this.isWord("function") {
             this.i += 1
+            /* function async f() 也接受（与顶层一致） */
+            if this.isWord("async") {
+                this.i += 1
+                isAsync = true
+            }
         }
         if this.isName() {
             var m = new Node("method", t.line, t.col)
@@ -695,6 +762,8 @@ class Parser {
             }
             m.flag = isStatic
             m.ovr = isOverride
+            m.is_async = isAsync
+            m.priv = isPrivate
             if this.isOp("{") {
                 m.a = this.parseBlock()
             } else {
@@ -880,7 +949,7 @@ class Parser {
         if this.isOp("(") {
             /* 解构声明：var (a, b) = 表达式 */
             this.i += 1
-            var names: Array<Node> = []
+            var names: Vector<Node> = []
             while !this.atEnd() && !this.isOp(")") {
                 var dv = new Node("var", this.cur().line, this.cur().col)
                 dv.op = kw.text
@@ -1213,7 +1282,7 @@ class Parser {
     }
 
     /* 当前二元运算符；">" ">" 或 "<" "<" 相邻时按移位运算处理
-     *（词法层不合并，避免破坏 Array<Map<string,Sym>> 这种类型写法） */
+     *（词法层不合并，避免破坏 Vector<Map<string,Sym>> 这种类型写法） */
     binOpAt(): string {
         if this.cur().kind != TokenKind.OP {
             return ""
@@ -1300,8 +1369,8 @@ class Parser {
         return this.parsePostfix()
     }
 
-    parseArgs(): Array<Node> {
-        var args: Array<Node> = []
+    parseArgs(): Vector<Node> {
+        var args: Vector<Node> = []
         this.expectOp("(", "实参列表")
         while !this.atEnd() && !this.isOp(")") {
             /* 命名实参 name: value（语义阶段按形参名重排） */

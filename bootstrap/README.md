@@ -61,7 +61,7 @@ gcc $CFLAGS -Isrc -Iruntime src/*.c -L. -lyirt -o by.exe
 | [src/x64.c](src/x64.c) | YIR → x86-64（Win64）汇编文本，含异常帧（`YI_TRY_BEGIN`）与 `yi_rt_*` 调用 |
 | [src/driver.c](src/driver.c) | 命令行、源文件组装（平台后缀 + 多文件合并）、调用 gcc 汇编/链接 |
 | [src/yir.h](src/yir.h) | YIR 指令定义（与 `x64.c`、`yir.c` 共享） |
-| [runtime/yi_rt.c](runtime/yi_rt.c) | stage-0 运行时：字符串、Array/Map/Set/Buffer/Bytes、对象模型、异常、打印、测试运行器 |
+| [runtime/yi_rt.c](runtime/yi_rt.c) | stage-0 运行时：字符串、Vector/Map/Set/Buffer/Bytes、对象模型、异常、打印、测试运行器 |
 | [runtime/yi_jump.c](runtime/yi_jump.c) | `yi_jump_ctx`：恢复 `{rsp, rbp, rip}` 跳到 catch 入口（异常展开，x86-64 内联汇编） |
 | [tests/unit/unit_main.c](tests/unit/unit_main.c) | 单元测试：arena / 容器 / 词法 / 语法 / 语义 / YIR 校验（43 项断言） |
 | [tests/e2e/](tests/e2e/) | 端到端用例：`t01_basic` ~ `t04_advanced`（编译 + 运行 + 比对 `.expect`） |

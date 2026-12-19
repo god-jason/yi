@@ -28,7 +28,7 @@ interface Platform {
     sectionData(): string
 
     /* 运行时静态库候选路径 */
-    runtimeLibs(): Array<string>
+    runtimeLibs(): Vector<string>
 
     /* 汇编与链接命令（%1=汇编文件 %2=目标文件 %3=可执行文件 %4=运行库） */
     assembleCmd(asmPath: string, objPath: string, triple: string): string
@@ -80,7 +80,7 @@ class WindowsPlatform implements Platform {
         return "  .section .data"
     }
 
-    runtimeLibs(): Array<string> {
+    runtimeLibs(): Vector<string> {
         return ["bootstrap/libyirt.a", "libyirt.a", "../bootstrap/libyirt.a"]
     }
 
@@ -146,7 +146,7 @@ class LinuxPlatform implements Platform {
         return "  .section .data"
     }
 
-    runtimeLibs(): Array<string> {
+    runtimeLibs(): Vector<string> {
         return ["modules/libyirt-linux.a", "bootstrap/libyirt-linux.a"]
     }
 
@@ -206,7 +206,7 @@ class DarwinPlatform implements Platform {
         return "  .section __DATA,__data"
     }
 
-    runtimeLibs(): Array<string> {
+    runtimeLibs(): Vector<string> {
         return ["modules/libyirt-darwin.a", "bootstrap/libyirt-darwin.a"]
     }
 

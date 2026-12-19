@@ -30,9 +30,9 @@ class ModFile {
     var platform: string = ""
     var entry: string = ""
     var output: string = ""
-    var sources: Array<string>
-    var deps: Array<string>
-    var modules: Array<string>
+    var sources: Vector<string>
+    var deps: Vector<string>
+    var modules: Vector<string>
 
     init() {
         this.sources = []
@@ -119,7 +119,7 @@ class ModFile {
 
     /* 从当前目录向上查找 y.mod（新名）或 yi.mod（兼容旧名），最多三级 */
     static find(): ModFile {
-        var cands: Array<string> = ["y.mod", "yi.mod", "../y.mod", "../yi.mod",
+        var cands: Vector<string> = ["y.mod", "yi.mod", "../y.mod", "../yi.mod",
                                     "../../y.mod", "../../yi.mod"]
         for c in cands {
             var m = ModFile.load(c)

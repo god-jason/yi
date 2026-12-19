@@ -11,7 +11,7 @@ function main(): void {
     print(msg.substring(0, 5))
     print("a-b-c".split("-"))
 
-    var nums: Array<int> = [1, 2, 3]
+    var nums: Vector<int> = [1, 2, 3]
     nums.add(4)
     print(nums.length, nums[0], nums[3])
     nums[1] = 20

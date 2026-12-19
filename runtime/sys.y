@@ -15,7 +15,7 @@
 // ============================================================================
 
 /* 字符串 → C 字符串指针（内部数据以 0 结尾） */
-function rt_cstr(s: int): int {
+export function rt_cstr(s: int): int {
     if s == 0 {
         return rt_alloc(1)
     }
@@ -23,7 +23,7 @@ function rt_cstr(s: int): int {
 }
 
 /* 两位/四位补零输出到缓冲 */
-function rt_put_num(buf: int, at: int, v: int, width: int): int {
+export function rt_put_num(buf: int, at: int, v: int, width: int): int {
     var p = at
     var div = 1
     var i = 1
@@ -42,7 +42,7 @@ function rt_put_num(buf: int, at: int, v: int, width: int): int {
 }
 
 /* 读 32 位有符号字段（Memory.load 是 8 字节读，C 结构体字段只占 4 字节） */
-function rt_ld32(p: int, off: int): int {
+export function rt_ld32(p: int, off: int): int {
     var v = Memory.load(p, off) & 4294967295
     if v > 2147483647 {
         return v - 4294967296
@@ -51,12 +51,12 @@ function rt_ld32(p: int, off: int): int {
 }
 
 /* 当前时间（毫秒），基于平台给的秒级时间 */
-function rt_time_now(): int {
+export function rt_time_now(): int {
     return rt_time_seconds() * 1000
 }
 
 /* 支持 %Y %y %m %d %H %M %S %j %e，其余原样输出 */
-function rt_time_format(ts: int, fmt: int): int {
+export function rt_time_format(ts: int, fmt: int): int {
     var t = ts / 1000
     var tm = rt_localtime(t)
     if tm == 0 {
@@ -108,39 +108,39 @@ function rt_time_format(ts: int, fmt: int): int {
     return rt_str_from_cstr(buf, o)
 }
 
-function rt_timer_sleep(ms: int): int {
+export function rt_timer_sleep(ms: int): int {
     rt_plat_sleep(ms)
     return 0
 }
 
 /* ---------------------------------------------------------------- 数学 */
 
-function rt_math_abs(v: int): int {
+export function rt_math_abs(v: int): int {
     if v < 0 {
         return 0 - v
     }
     return v
 }
 
-function rt_math_min(a: int, b: int): int {
+export function rt_math_min(a: int, b: int): int {
     if a < b {
         return a
     }
     return b
 }
 
-function rt_math_max(a: int, b: int): int {
+export function rt_math_max(a: int, b: int): int {
     if a > b {
         return a
     }
     return b
 }
 
-function rt_math_round(v: float): float {
+export function rt_math_round(v: float): float {
     return rt_math_floor(v + 0.5)
 }
 
-function rt_math_clamp(v: float, lo: float, hi: float): float {
+export function rt_math_clamp(v: float, lo: float, hi: float): float {
     if v < lo {
         return lo
     }
@@ -150,7 +150,7 @@ function rt_math_clamp(v: float, lo: float, hi: float): float {
     return v
 }
 
-function rt_math_random(): float {
+export function rt_math_random(): float {
     if g_rand_seeded == 0 {
         g_rand_seeded = 1
         rt_rand_seed(rt_time_seconds())
@@ -160,14 +160,14 @@ function rt_math_random(): float {
 
 /* ---------------------------------------------------------------- 数字 */
 
-function rt_number_parse_int(s: int): int {
+export function rt_number_parse_int(s: int): int {
     return rt_string_to_int(s)
 }
 
-function rt_number_parse_float(s: int): float {
+export function rt_number_parse_float(s: int): float {
     return rt_string_to_float(s)
 }
 
-function rt_number_to_string(v: int): int {
+export function rt_number_to_string(v: int): int {
     return rt_string_from_i64(v)
 }

@@ -18,7 +18,7 @@ function main(): void {
     var t1 = time_nowMs()
     print("循环 2000000 次 合计 " + (string)total + " 耗时 " + (string)(t1 - t0) + "ms")
 
-    var xs: Array<int> = []
+    var xs: Vector<int> = []
     i = 0
     while i < 20000 {
         xs.add(i)

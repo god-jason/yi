@@ -309,8 +309,8 @@ export class YamlScalarCodec {
 
 /* ------------------------------------------------------------ 注册表 */
 
-export function encoding_formats(): Array<string> {
-    var out: Array<string> = []
+export function encoding_formats(): Vector<string> {
+    var out: Vector<string> = []
     out.add("raw")
     out.add("base64")
     out.add("json")

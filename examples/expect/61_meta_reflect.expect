@@ -1,0 +1,29 @@
+has 1
+type User
+desc User { id: int, name: string, score: float, active: bool, tags: Vector<string> }
+fields 5
+field0 id tag 0
+json {"id":7,"name":"yi","score":9.5,"active":true,"tags":["lang","compiler"]}
+yaml id: 7
+name: yi
+score: 9.5
+active: true
+tags: ["lang","compiler"]
+
+nested {"title":"yilang","stars":12,"owner":{"id":7,"name":"yi","score":9.5,"active":true,"tags":["lang","compiler"]}}
+get yi 7
+set YI 8
+decode 42 abc 1.25 1
+decode2 demo 3 5 zed
+yamlDec 77 yaml-user 1
+mapdesc Env { name: string, tags: Set<string>, limits: Map<string,int>, flags: Map<string,bool> }
+mapjson {"name":"prod","tags":["web","edge"],"limits":{"cpu":4,"mem":16},"flags":{"trace":false,"debug":true}}
+mapyaml name: prod
+tags: ["web","edge"]
+limits: {"cpu":4,"mem":16}
+flags: {"trace":false,"debug":true}
+
+mapdec prod tags 2 has 1 cpu 4 debug 1
+patch cpu 8 mem 16 tags 3
+mapyamlDec 4 2
+plain <无 @meta> "<无 @meta>"

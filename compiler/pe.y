@@ -77,7 +77,7 @@ class PeImp {
 /* 一个 DLL 的导入分组 */
 class PeDll {
     var dll: string = ""
-    var imps: Array<PeImp>
+    var imps: Vector<PeImp>
     var iltOff: int = 0
     var iatOff: int = 0
     var nameOff: int = 0
@@ -105,9 +105,9 @@ class PeCtor {
 class PeLinker {
     var objPath: string = ""
     /* 参与链接的目标文件（用户单元 + 各库单元） */
-    var objs: Array<string>
-    var images: Array<CoffImage>
-    var places: Array<PePlace>
+    var objs: Vector<string>
+    var images: Vector<CoffImage>
+    var places: Vector<PePlace>
     var text: PeSec
     var rdata: PeSec
     var pdata: PeSec
@@ -115,19 +115,19 @@ class PeLinker {
     var dataSec: PeSec
     var idata: PeSec
     var edata: PeSec
-    var outs: Array<PeSec>
+    var outs: Vector<PeSec>
     var globals: Map<string, int>
-    var imports: Array<PeImp>
-    var dlls: Array<PeDll>
+    var imports: Vector<PeImp>
+    var dlls: Vector<PeDll>
     /* 导出表："导出名 内部符号名"（export 函数） */
-    var exports: Array<string>
+    var exports: Vector<string>
     var dllName: string = "program.exe"
     var errors: int = 0
     var stubSize: int = 0
     var thunkSize: int = 0
     var imageBase: int = 0
     var entryRva: int = 0
-    var ctors: Array<PeCtor>
+    var ctors: Vector<PeCtor>
     var verbose: bool = false
 
     init(objPath: string) {
@@ -185,10 +185,10 @@ class PeLinker {
     }
 
     /* 未解析符号，按重定位扫描顺序返回（与哈希表遍历顺序无关，保证可复现） */
-    neededOrder(): Array<string> {
+    neededOrder(): Vector<string> {
         var defs = this.definedNames()
         var need = new Map<string, int>()
-        var order: Array<string> = []
+        var order: Vector<string> = []
         for img in this.images {
             for sec in img.secs {
                 for r in sec.relocs {
@@ -720,8 +720,8 @@ class PeLinker {
     }
 
     /* 去重 + 按导出名字典序排序（PE 规范要求名字表有序） */
-    exportList(): Array<string> {
-        var out: Array<string> = []
+    exportList(): Vector<string> {
+        var out: Vector<string> = []
         for e in this.exports {
             var nm = this.expName(e)
             var dup = false

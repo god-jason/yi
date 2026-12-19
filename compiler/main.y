@@ -20,7 +20,7 @@
 // ============================================================================
 
 class Options {
-    var inputs: Array<string>
+    var inputs: Vector<string>
     var targetName: string = ""
     var archName: string = ""
     var platformName: string = ""
@@ -307,7 +307,7 @@ function pkgOfPath(path: string): string {
     return ""
 }
 
-function containsStr(xs: Array<string>, s: string): bool {
+function containsStr(xs: Vector<string>, s: string): bool {
     for x in xs {
         if x == s {
             return true
@@ -341,10 +341,10 @@ function suffixMatches(path: string, t: Target, testMode: bool): bool {
     return true
 }
 
-function addCompanions(files: Array<string>, path: string, t: Target, testMode: bool): void {
+function addCompanions(files: Vector<string>, path: string, t: Target, testMode: bool): void {
     var dir = dirOf(path)
     var stem = stemOf(fileOf(path))
-    var sfx: Array<string> = []
+    var sfx: Vector<string> = []
     if t.os == "windows" {
         sfx.add("_windows")
     }
@@ -371,8 +371,8 @@ function addCompanions(files: Array<string>, path: string, t: Target, testMode: 
     }
 }
 
-function gatherInputs(o: Options, t: Target, bag: DiagBag): Array<string> {
-    var files: Array<string> = []
+function gatherInputs(o: Options, t: Target, bag: DiagBag): Vector<string> {
+    var files: Vector<string> = []
     if o.inputs.length == 0 {
         return files
     }
@@ -474,7 +474,7 @@ function dumpDecls(prog: Node): void {
 
 /* 运行时库查找 */
 function findRuntime(): string {
-    var cands: Array<string> = ["bootstrap/libyirt.a", "libyirt.a", "../bootstrap/libyirt.a"]
+    var cands: Vector<string> = ["bootstrap/libyirt.a", "libyirt.a", "../bootstrap/libyirt.a"]
     for c in cands {
         if File.exists(c) {
             return c
@@ -486,7 +486,7 @@ function findRuntime(): string {
 /* 运行时源码根前缀：编译器可能在仓库根目录、compiler/ 或 examples/ 下运行。
  * 运行时位于仓库根目录的 runtime/（不放在 modules/ 之下）。 */
 function findRtRoot(): string {
-    var cands: Array<string> = ["", "../", "../../"]
+    var cands: Vector<string> = ["", "../", "../../"]
     for c in cands {
         if File.exists(c + "runtime/core.y") {
             return c
@@ -591,7 +591,7 @@ function joinPathOf(base: string, rel: string): string {
 }
 
 /* 扫描源文件里的 import "..." 行：解析路径、并入 files（支持传递导入） */
-function expandImports(files: Array<string>, bag: DiagBag): void {
+function expandImports(files: Vector<string>, bag: DiagBag): void {
     var i = 0
     while i < files.length && i < 2000 {
         var f = files[i]
@@ -675,8 +675,8 @@ function compilerFingerprint(): int {
 }
 
 /* export function 的导出条目："导出名 内部符号名" */
-function exportPairs(sema: Sema): Array<string> {
-    var out: Array<string> = []
+function exportPairs(sema: Sema): Vector<string> {
+    var out: Vector<string> = []
     for s in sema.exports {
         var nm = s.cname
         if nm.length == 0 {
@@ -703,7 +703,7 @@ function baseNameOf(p: string): string {
 function buildOneUnit(sema: Sema, pf: Platform, bag: DiagBag, target: Target,
                       selfHosted: bool, unit: string, emitMain: bool,
                       outBase: string, tag: string, verbose: bool, leakCheck: bool): string {
-    var out: Array<string> = []
+    var out: Vector<string> = []
     var be = new BackendTable().create(target.arch, target.os, out)
     var cg = new Cg(sema, emitMain, be, pf, out)
     cg.selfHosted = selfHosted
@@ -732,8 +732,8 @@ function buildOneUnit(sema: Sema, pf: Platform, bag: DiagBag, target: Target,
 
 /* ------------------------------------------------------------ 调试信息合并 */
 
-function dbgFields(ln: string): Array<string> {
-    var out: Array<string> = []
+function dbgFields(ln: string): Vector<string> {
+    var out: Vector<string> = []
     var cur = ""
     var i = 0
     while i < ln.length {
@@ -778,16 +778,16 @@ function dbgHex(v: int): string {
 }
 
 /* 把各单元的 .dbg（相对偏移）叠加 .text 最终基址，合并成最终 .dbg 与 .map */
-function writeDbgFiles(exePath: string, objs: Array<string>, ld: PeLinker): void {
+function writeDbgFiles(exePath: string, objs: Vector<string>, ld: PeLinker): void {
     var imageBase = 0x140000000
     if ld != nil {
         imageBase = ld.imageBase
     }
-    var fileTab: Array<string> = []
+    var fileTab: Vector<string> = []
     var fmap = new Map<string, int>()
-    var symLines: Array<string> = []
-    var lineLines: Array<string> = []
-    var mapLines: Array<string> = []
+    var symLines: Vector<string> = []
+    var lineLines: Vector<string> = []
+    var mapLines: Vector<string> = []
     var i = 0
     while i < objs.length {
         var baseRva = 0
@@ -834,7 +834,7 @@ function writeDbgFiles(exePath: string, objs: Array<string>, ld: PeLinker): void
 
     /* 分批写盘：行号表在大工程下可达几十万行，逐行字符串累加是 O(n^2) */
     var dbgPath = replaceExt(exePath, ".dbg")
-    var dbgOut: Array<string> = []
+    var dbgOut: Vector<string> = []
     dbgOut.add("# YI DEBUG 1")
     dbgOut.add("IMAGEBASE " + dbgHex(imageBase))
     var fi = 0
@@ -857,7 +857,7 @@ function writeDbgFiles(exePath: string, objs: Array<string>, ld: PeLinker): void
     writeLinesBatched(dbgPath, dbgOut)
 
     var mapPath = replaceExt(exePath, ".map")
-    var mapOut: Array<string> = []
+    var mapOut: Vector<string> = []
     mapOut.add("# YI 链接映射（函数符号，按单元顺序）")
     mapOut.add("IMAGEBASE " + dbgHex(imageBase))
     for e3 in mapLines {
@@ -875,12 +875,12 @@ function writeDbgFiles(exePath: string, objs: Array<string>, ld: PeLinker): void
 /* 按包分单元编译并链接：runtime 与每个 modules/<包> 各自一个目标文件，
  * 命中的 .yar 缓存直接复用（跳过代码生成与汇编）。 */
 function buildUnits(sema: Sema, bag: DiagBag, o: Options, target: Target, selfHosted: bool,
-                    files: Array<string>, wantMain: bool, outBase: string): void {
+                    files: Vector<string>, wantMain: bool, outBase: string): void {
     var pf = new PlatformTable().create(target.arch, target.os)
 
     /* 分组："" 用户单元；"runtime" 运行时；其它为 modules 下的包名 */
-    var units: Array<string> = []
-    var groups: Map<string, Array<string>> = new Map<string, Array<string>>()
+    var units: Vector<string> = []
+    var groups: Map<string, Vector<string>> = new Map<string, Vector<string>>()
     for f in files {
         var pkg = pkgOfPath(f)
         if !groups.has(pkg) {
@@ -913,8 +913,8 @@ function buildUnits(sema: Sema, bag: DiagBag, o: Options, target: Target, selfHo
     }
     var tagBase = tdir + "/" + fileOf(replaceExt(outBase, ""))
 
-    var objs: Array<string> = []
-    var locks: Array<string> = []
+    var objs: Vector<string> = []
+    var locks: Vector<string> = []
 
     /* 用户单元（永不缓存） */
     var userObj = buildOneUnit(sema, pf, bag, target, selfHosted, "", wantMain, tagBase, "user",
@@ -927,7 +927,7 @@ function buildUnits(sema: Sema, bag: DiagBag, o: Options, target: Target, selfHo
     locks.add(tagBase + ".user.s")
 
     /* 库单元顺序固定：runtime 先行，其余按首次出现顺序 */
-    var order: Array<string> = []
+    var order: Vector<string> = []
     if groups.has("runtime") {
         order.add("runtime")
     }
@@ -1007,6 +1007,30 @@ function buildUnits(sema: Sema, bag: DiagBag, o: Options, target: Target, selfHo
 
 /* ------------------------------------------------------------ 清理 */
 
+/* 递归收集 dir 下的 .y 源文件（子目录如 net/http、net/mqtt 也要收进来） */
+function collectYFiles(dir: string, out: Vector<string>): void {
+    var names = File.listDir(dir)
+    if names.length == 0 {
+        return
+    }
+    var ls = names.split("\n")
+    var i = 0
+    while i < ls.length {
+        var nm = ls[i]
+        if nm.length > 0 {
+            var p = dir + "/" + nm
+            if nm.endsWith(".y") {
+                if !containsStr(out, p) {
+                    out.add(p)
+                }
+            } else {
+                collectYFiles(p, out)
+            }
+        }
+        i += 1
+    }
+}
+
 /* 删除 dir 下文件名以 suffix 结尾的条目（suffix 为空表示全部），返回删除个数 */
 function cleanDirFiles(dir: string, suffix: string): int {
     var names = File.listDir(dir)
@@ -1034,7 +1058,7 @@ function cleanDirFiles(dir: string, suffix: string): int {
 /* y clean：删除工程输出（含 .dbg）、库缓存 .yar、中间产物 */
 function doClean(o: Options, mod: ModFile): void {
     var total = 0
-    var outs: Array<string> = []
+    var outs: Vector<string> = []
     if o.output.length > 0 {
         outs.add(o.output)
     } else if mod.present && mod.output.length > 0 {
@@ -1145,6 +1169,41 @@ function main(): void {
                   (string)o.inputs.length + " 个源文件）")
         }
     }
+    /* 依赖模块：deps / modules 里的每个名字都自动收集
+     * modules/<包>/ 下的全部 .y（含子目录，如 net/http、net/mqtt），
+     * 也接受直接写的目录路径；平台后缀不匹配的文件由 gatherInputs 过滤。 */
+    if mod.present {
+        var root = findRtRoot()
+        var deps: Vector<string> = []
+        for d in mod.deps {
+            deps.add(d)
+        }
+        for d2 in mod.modules {
+            deps.add(d2)
+        }
+        for d3 in deps {
+            /* 目录不能用 File.exists 判定（Exists 只认普通文件），
+             * 直接按 listDir 收集：空目录/不存在都会安静返回。
+             * 依次尝试 modules/<名>、<根>/<名>（runtime 就在仓库根）、y.mod 同级目录。 */
+            var before = o.inputs.length
+            collectYFiles(root + "modules/" + d3, o.inputs)
+            if o.inputs.length == before {
+                collectYFiles(root + d3, o.inputs)
+            }
+            if o.inputs.length == before {
+                collectYFiles(mod_join(mod.dir, d3), o.inputs)
+            }
+            if o.inputs.length == before {
+                bag.error("yi", 0, 0, "C0009", "找不到依赖模块 '" + d3 + "'（查找 " +
+                          root + "modules/" + d3 + "、" + root + d3 + " 与 " +
+                          mod_join(mod.dir, d3) + "）")
+            }
+        }
+        if o.verbose && deps.length > 0 {
+            print("yi: 依赖模块 " + (string)deps.length + " 个，累计 " +
+                  (string)o.inputs.length + " 个源文件")
+        }
+    }
     if o.inputs.length == 0 {
         usage()
         os.exit(2)
@@ -1191,13 +1250,13 @@ function main(): void {
         }
         if !hasRt {
             var rtRoot = findRtRoot()
-            var rtFiles: Array<string> = [rtRoot + "runtime/core.y",
+            var rtFiles: Vector<string> = [rtRoot + "runtime/core.y",
+                                          rtRoot + "runtime/vector.y",
                                           rtRoot + "runtime/array.y",
                                           rtRoot + "runtime/list.y",
                                           rtRoot + "runtime/map.y",
                                           rtRoot + "runtime/set.y",
                                           rtRoot + "runtime/buffer.y",
-                                          rtRoot + "runtime/bytes.y",
                                           rtRoot + "runtime/error.y",
                                           rtRoot + "runtime/event.y",
                                           rtRoot + "runtime/sys.y",
@@ -1343,7 +1402,7 @@ function main(): void {
 
     /* 选择平台与指令后端：同一份 AST 走不同实现 */
     var pf = new PlatformTable().create(target.arch, target.os)
-    var out: Array<string> = []
+    var out: Vector<string> = []
     var be = new BackendTable().create(target.arch, target.os, out)
     var cg = new Cg(sema, wantMain, be, pf, out)
     cg.selfHosted = selfHosted
@@ -1419,7 +1478,7 @@ function main(): void {
             print("yi: 链接失败")
             os.exit(1)
         }
-        var oneProps: Array<string> = []
+        var oneProps: Vector<string> = []
         oneProps.add(objPath)
         writeDbgFiles(exePath, oneProps, ld)
         if !o.keep {

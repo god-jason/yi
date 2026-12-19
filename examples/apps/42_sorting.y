@@ -1,5 +1,5 @@
 // 42 排序算法集合：冒泡、选择、插入、归并、快速
-function bubbleSort(xs: Array<int>): Array<int> {
+function bubbleSort(xs: Vector<int>): Vector<int> {
     var out = arr_copyInts(xs)
     var n = out.length
     var i = 0
@@ -18,7 +18,7 @@ function bubbleSort(xs: Array<int>): Array<int> {
     return out
 }
 
-function selectionSort(xs: Array<int>): Array<int> {
+function selectionSort(xs: Vector<int>): Vector<int> {
     var out = arr_copyInts(xs)
     var n = out.length
     var i = 0
@@ -41,7 +41,7 @@ function selectionSort(xs: Array<int>): Array<int> {
     return out
 }
 
-function insertionSort(xs: Array<int>): Array<int> {
+function insertionSort(xs: Vector<int>): Vector<int> {
     var out = arr_copyInts(xs)
     var i = 1
     while i < out.length {
@@ -57,8 +57,8 @@ function insertionSort(xs: Array<int>): Array<int> {
     return out
 }
 
-function mergeSorted(a: Array<int>, b: Array<int>): Array<int> {
-    var out: Array<int> = []
+function mergeSorted(a: Vector<int>, b: Vector<int>): Vector<int> {
+    var out: Vector<int> = []
     var i = 0
     var j = 0
     while i < a.length && j < b.length {
@@ -81,7 +81,7 @@ function mergeSorted(a: Array<int>, b: Array<int>): Array<int> {
     return out
 }
 
-function mergeSort(xs: Array<int>): Array<int> {
+function mergeSort(xs: Vector<int>): Vector<int> {
     if xs.length <= 1 {
         return arr_copyInts(xs)
     }
@@ -91,14 +91,14 @@ function mergeSort(xs: Array<int>): Array<int> {
     return mergeSorted(left, right)
 }
 
-function quickSort(xs: Array<int>): Array<int> {
+function quickSort(xs: Vector<int>): Vector<int> {
     if xs.length <= 1 {
         return arr_copyInts(xs)
     }
     var pivot = xs[xs.length / 2]
-    var less: Array<int> = []
-    var equal: Array<int> = []
-    var more: Array<int> = []
+    var less: Vector<int> = []
+    var equal: Vector<int> = []
+    var more: Vector<int> = []
     for v in xs {
         if v < pivot {
             less.add(v)
@@ -120,7 +120,7 @@ function quickSort(xs: Array<int>): Array<int> {
 }
 
 function main(): void {
-    var xs: Array<int> = [9, 4, 7, 4, 1, 8, 2, 6, 5, 3, 0]
+    var xs: Vector<int> = [9, 4, 7, 4, 1, 8, 2, 6, 5, 3, 0]
     print("原始   " + arr_joinInts(xs, ","))
     print("冒泡   " + arr_joinInts(bubbleSort(xs), ","))
     print("选择   " + arr_joinInts(selectionSort(xs), ","))

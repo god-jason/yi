@@ -83,7 +83,7 @@ class Triangle implements Shape {
 }
 
 function main(): void {
-    var shapes: Array<Shape> = []
+    var shapes: Vector<Shape> = []
     shapes.add(new Rect(3, 4))
     shapes.add(new Square(5))
     shapes.add(new Triangle(3, 4, 5))

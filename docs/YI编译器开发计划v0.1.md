@@ -188,13 +188,13 @@ yi/
 
 ### 5.4 运行时库
 
-顺序即依赖顺序：`allocator` → `object/type` → `arc`（含弱引用表）→ `string` → `collection`（Array/Map/List/Set/Buffer）→ `exception`（Error 体系 + 展开）→ `startup`（`main` 前后 + 模块 init/dispose 注册表）→ `native`（extern 绑定）→ `debug`（ARC 计数、环检测、`print` 实现）。
+顺序即依赖顺序：`allocator` → `object/type` → `arc`（含弱引用表）→ `string` → `collection`（Vector/Map/List/Set/Buffer）→ `exception`（Error 体系 + 展开）→ `startup`（`main` 前后 + 模块 init/dispose 注册表）→ `native`（extern 绑定）→ `debug`（ARC 计数、环检测、`print` 实现）。
 
 落地形态分两层：
 
 - **stage-0（`bootstrap/src/*.c` + `bootstrap/runtime/*.c` 构建的 `bootstrap/libyirt.a`）**：只用于构建初代编译器 `bootstrap/by.exe`。
 - **正式（根目录 `runtime/*.y`，YI）**：`core.y`（分配/输出/字符串/装箱/对象模型/打印/测试运行器/启动）、
-  `array.y`/`list.y`/`map.y`/`set.y`/`buffer.y`/`bytes.y`/`error.y`/`event.y`（容器与对象类型）、
+  `vector.y`/`list.y`/`map.y`/`set.y`/`buffer.y`/`error.y`/`event.y`（容器与对象类型）、
   `sys.y`（File/os/time/math/number）与 `plat_<os>.y`/`sys_<os>.y`。
   `yi` 编译任何程序时自动并入这三个文件，符号前缀 `_YI_F_rt_`，不链接任何运行时静态库；
   统一对象头 `kind/len/cap/data/aux/aux2` + 16 字节装箱值 `{tag,payload}`。
@@ -210,7 +210,7 @@ yi/
 类型：_YI_T_<module>_<TypeName>[__<generic_args>]（类型描述符）
 ```
 
-`param_sig` 用单字符编码表（`i`int32 `l`int64 `u`uint64 `f`float64 `p`Ptr `s`string `o`Object `a`Array…），保证稳定、可读、无歧义。
+`param_sig` 用单字符编码表（`i`int32 `l`int64 `u`uint64 `f`float64 `p`Ptr `s`string `o`Object `a`Vector…），保证稳定、可读、无歧义。
 
 ---
 
@@ -240,7 +240,7 @@ yi/
 
 ### M4 完整类型与全语法语义（不含对象系统）
 
-- 交付：固定宽度整数与溢出检查、`int`/`uint` 目标字长、浮点、转换规则表（§6.4）、`struct`（布局/对齐/pack/`sizeof`/`offsetof`）、`enum`、`Ptr<T>`（`& * -> []` + `unsafe`）、`T[N]`、`alias`、Callback/Lambda/闭包、重载/默认参数/命名参数/可变参数、`switch`（整数/Enum/string）、Range/foreach/`defer`/`using`、Array/Map/List/Set/Buffer/String 方法。
+- 交付：固定宽度整数与溢出检查、`int`/`uint` 目标字长、浮点、转换规则表（§6.4）、`struct`（布局/对齐/pack/`sizeof`/`offsetof`）、`enum`、`Ptr<T>`（`& * -> []` + `unsafe`）、`T[N]`、`alias`、Callback/Lambda/闭包、重载/默认参数/命名参数/可变参数、`switch`（整数/Enum/string）、Range/foreach/`defer`/`using`、Vector/Map/List/Set/Buffer/String 方法。
 - 验收：`tests/run` 下每个特性至少 1 个端到端用例；§6.4 类型兼容表逐条对应测试；整数溢出/移位越界/空指针检查均能按规范抛错。
 
 ### M5 YIR 完整化、校验与优化
@@ -332,11 +332,11 @@ yi/
 | # | 待澄清项 | 出处 | 建议取值 | 影响里程碑 |
 | --- | --- | --- | --- | --- |
 | 1 | `Wrap` 算术的具体语法 | §6.4 / §7.3 只说"提供显式 Wrap 操作" | 用标准库函数形式：`math.wrap_add(a, b)` 等；不引入语言级关键字，避免语法面继续膨胀 | M4 |
-| 2 | `bytes` 的字面量与构造语法 | §14.5 仅说明"不可变字节序列" | 字面量 `b"..."` + `bytes.from(Array<uint8>)`；`b"..."` 内的 `\xNN` 为原始字节 | M4 |
+| 2 | `bytes` 的字面量与构造语法 | §14.5 仅说明"不可变字节序列" | 字面量 `b"..."` + `bytes.from(Vector<uint8>)`；`b"..."` 内的 `\xNN` 为原始字节 | M4 |
 | 3 | `.yar` 是否为标准 `ar` 归档 | §3.1 只说"YI 目标文件归档" | 是，标准 `ar` 格式仅换扩展名，`apack` 只是封装，系统 `ld`/`ar` 可直接处理 | M8 |
 | 4 | `int`/`uint` 在 `x86_64-windows-gnu` 上的宽度 | §6.1 "等价 `intptr_t`" | 64 位（与指针同宽），写入 `TargetInfo`；LP64/LLP64 差异不影响该结论 | M3（最先用到） |
 | 5 | `switch` 分支是否强制 `break` | §8.2 说"需显式 break"，§32 示例只用 `return` | 规则改为：每个 `case` 必须以 `break`/`return`/`throw`/`continue` 结尾，否则编译错误；`default` 可空 | M4 |
-| 6 | `print` 对 Struct/Class/集合的精确输出格式 | §9.13 只说"调试格式" | 固定为：Struct `MotorConfig{speed=1000, mode=0}`；Class `Motor#3{speed=1200}`（`#` 后为对象序号）；Array `[1, 2, 3]`；Map `{"tom": 18}`；`nil` 打印 `nil`。格式一经确定不再改，作为黄金测试基线 | M3（`print` 最小版）/ M4 |
+| 6 | `print` 对 Struct/Class/集合的精确输出格式 | §9.13 只说"调试格式" | 固定为：Struct `MotorConfig{speed=1000, mode=0}`；Class `Motor#3{speed=1200}`（`#` 后为对象序号）；Vector `[1, 2, 3]`；Map `{"tom": 18}`；`nil` 打印 `nil`。格式一经确定不再改，作为黄金测试基线 | M3（`print` 最小版）/ M4 |
 | 7 | `eventBus`、`Timer` 的归属 | §19 用全局 `eventBus`，§22.1 中 `event` 是模块 | 二者都属标准库（`event`、`time` 模块）；§19 的 `eventBus` 视为 `import event` 后由模块提供的单例，不是语言内置全局 | M6 |
 | 8 | `test "name" { ... }` 的编译产物形态 | §28.2 + §4 保留字说明 | `atest` 编译时把每个 `test` 块登记进测试注册表并生成独立入口，不进入普通可执行文件；普通 `ac` 编译遇到 `test` 报错，`ac --test` 才收集 | M8 |
 

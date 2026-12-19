@@ -44,7 +44,7 @@ export function yaml_trimRight(s: string): string {
     return s.substring(0, b)
 }
 
-export function yaml_lines(text: string): Array<string> {
+export function yaml_lines(text: string): Vector<string> {
     return text.split("\n")
 }
 
@@ -161,8 +161,8 @@ export function yaml_has(text: string, key: string): bool {
     return false
 }
 
-export function yaml_keys(text: string): Array<string> {
-    var out: Array<string> = []
+export function yaml_keys(text: string): Vector<string> {
+    var out: Vector<string> = []
     var ls = yaml_lines(text)
     var i = 0
     while i < ls.length {
@@ -215,7 +215,7 @@ export function yaml_getBool(text: string, key: string, fallback: bool): bool {
 }
 
 /* pairs 形如 ["host", "localhost", "port", "8080"]，值原样输出 */
-export function yaml_object(pairs: Array<string>): string {
+export function yaml_object(pairs: Vector<string>): string {
     var out = ""
     var i = 0
     while i + 1 < pairs.length {
@@ -298,7 +298,7 @@ export function yaml_fromJson(jsonText: string): string {
 /* 扁平 YAML → JSON 对象文本；裸标量按类型输出，其余按字符串加引号 */
 export function json_fromYaml(yamlText: string): string {
     var keys = yaml_keys(yamlText)
-    var pairs: Array<string> = []
+    var pairs: Vector<string> = []
     var i = 0
     while i < keys.length {
         var k = keys[i]

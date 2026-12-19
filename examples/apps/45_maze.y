@@ -12,7 +12,7 @@ class Point {
 class Maze {
     var rows: int = 0
     var cols: int = 0
-    var cells: Array<int> = []
+    var cells: Vector<int> = []
 
     init(rows: int, cols: int) {
         this.rows = rows
@@ -34,7 +34,7 @@ class Maze {
     /* BFS：返回最短步数，不可达返回 -1 */
     shortest(sr: int, sc: int, tr: int, tc: int): int {
         var dist = arr_fill(this.rows * this.cols, -1)
-        var queue: Array<Point> = []
+        var queue: Vector<Point> = []
         queue.add(new Point(sr, sc))
         dist[sr * this.cols + sc] = 0
         var head = 0
@@ -45,7 +45,7 @@ class Maze {
             if cur.x == tr && cur.y == tc {
                 return base
             }
-            var dirs: Array<Point> = [new Point(-1, 0), new Point(1, 0),
+            var dirs: Vector<Point> = [new Point(-1, 0), new Point(1, 0),
                                       new Point(0, -1), new Point(0, 1)]
             for d in dirs {
                 var nr = cur.x + d.x

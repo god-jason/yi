@@ -15,14 +15,14 @@ class Point {
     }
 }
 
-function firstOf<T>(a: Array<T>): T {
+function firstOf<T>(a: Vector<T>): T {
     if a.isEmpty() {
         return nil
     }
     return a[0]
 }
 
-function lastOf<T>(a: Array<T>): T {
+function lastOf<T>(a: Vector<T>): T {
     if a.isEmpty() {
         return nil
     }
@@ -34,15 +34,15 @@ function pickSecond<T>(a: T, b: T): T {
 }
 
 function main(): void {
-    var ints: Array<int> = [3, 1, 4, 1]
+    var ints: Vector<int> = [3, 1, 4, 1]
     print("首 " + (string)firstOf(ints) + " 尾 " + (string)lastOf(ints))
     print("第二个 " + (string)pickSecond(7, 9))
 
-    var names: Array<string> = ["甲", "乙", "丙"]
+    var names: Vector<string> = ["甲", "乙", "丙"]
     print("首 " + firstOf(names) + " 尾 " + lastOf(names))
     print("第二个 " + pickSecond("左", "右"))
 
-    var pts: Array<Point> = []
+    var pts: Vector<Point> = []
     pts.add(new Point(1, 2))
     pts.add(new Point(3, 4))
     print("首个点 " + firstOf(pts).text())

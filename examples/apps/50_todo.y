@@ -29,7 +29,7 @@ class Task {
 }
 
 class TodoList {
-    var tasks: Array<Task> = []
+    var tasks: Vector<Task> = []
     var nextId: int = 1
 
     add(title: string, priority: int): Task {
@@ -69,8 +69,8 @@ class TodoList {
         return false
     }
 
-    pending(): Array<Task> {
-        var out: Array<Task> = []
+    pending(): Vector<Task> {
+        var out: Vector<Task> = []
         for t in this.tasks {
             if !t.done {
                 out.add(t)
@@ -80,8 +80,8 @@ class TodoList {
     }
 
     /* 按优先级升序（P1 最高）排序副本 */
-    sortedByPriority(): Array<Task> {
-        var out: Array<Task> = []
+    sortedByPriority(): Vector<Task> {
+        var out: Vector<Task> = []
         for t in this.tasks {
             out.add(t)
         }
@@ -113,16 +113,16 @@ class TodoList {
     }
 
     save(path: string): void {
-        var lines: Array<string> = []
+        var lines: Vector<string> = []
         for t in this.tasks {
             lines.add(t.serialize())
         }
-        file_writeLines(path, lines)
+        file_writeLines_sync(path, lines)
     }
 
     load(path: string): void {
         this.tasks = []
-        var lines = file_readLines(path)
+        var lines = file_readLines_sync(path)
         var maxId = 0
         for line in lines {
             var cells = line.split("|")
@@ -162,10 +162,10 @@ function main(): void {
     }
 
     var dir = "examples/build/tmp"
-    file_ensureDir(dir)
+    file_ensureDir_sync(dir)
     var path = path_join(dir, "todo.txt")
     list.save(path)
-    print("保存行数 " + (string)file_lineCount(path))
+    print("保存行数 " + (string)file_lineCount_sync(path))
 
     var other = new TodoList()
     other.load(path)
