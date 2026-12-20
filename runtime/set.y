@@ -128,6 +128,7 @@ export class Set<T> {
             return
         }
         rt_box_copy(this.data + slot * 32, v)
+        rt_coll_retainBox(this.data + slot * 32)
         this.len += 1
     }
 
@@ -145,6 +146,7 @@ export class Set<T> {
     }
 
     clear(): void {
+        /* 只清空槽位，不释放元素：借出去的元素可能仍被调用方持有 */
         var i = 0
         while i < this.cap {
             Memory.store(this.data, i * 32, -1)

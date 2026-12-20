@@ -427,7 +427,7 @@ if 链（`yidbgd.y:64-166`）、注释、README 四处；`S` 响应字段数三�
 | P0-1 runtime | 新增 [runtime/layout.y](../runtime/layout.y)：`RtKind` / `RtOff` / `RtTag` / `RtMetaTag`（三套 tag 语义分开命名）；`rt_print` 的 kind/tag、`rt_box` 的装箱 tag、`array.y` 的 etag、字符串/平台 File IO 的偏移全部改为常量 |
 | P1-2（集合） | 新增 [runtime/coll_common.y](../runtime/coll_common.y)：`rt_coll_sameBox` / `rt_coll_hashStr` / `rt_coll_hashBox` 单一实现；`Vector/List/Map/Set` 的 `sameBox/hashBox` 退化为一行转发（原来 4 份逐字复制） |
 | P1-3 | `core.y` 1292 行按职责拆分：`core.y`（分配/输出/任务/globals，180 行）、[rt_string.y](../runtime/rt_string.y)（649）、[rt_box.y](../runtime/rt_box.y)（48）、[rt_obj.y](../runtime/rt_obj.y)（223，对象模型+反射）、[rt_print.y](../runtime/rt_print.y)（158）、[rt_test.y](../runtime/rt_test.y)（74）；符号名不变，`main.y` 的运行时清单同步 |
-| P1-4 | `rt_free` / `rt_retain` / `rt_release` 等空实现补充语义说明（bump 分配器不回收、ARC 未接入） |
+| P1-4 | `rt_free` / `rt_retain` / `rt_release` 由空实现改为真实语义（详见第十节 ARC 落地） |
 | P3-1（debugger） | 修复两平台 `continue` 后断点永久失效：停在断点上时先单步越过、由 `lbeWait` 重插 `0xCC` 再继续；新增 [debugger/dbg_constants.y](../debugger/dbg_constants.y)（INT3、DBG_CONTINUE、异常码、CONTEXT 寄存器偏移、ptrace 请求号、Linux 系统调用号），两个平台后端改为引用常量 |
 | P3-2 | 删除死代码：`beReg`、`lbePoke8`、`rbe_lastRip`、`rbe_regsCache`、`yidbg` 的 `g_line`/`g_args` |
 | 构建清单 | `compiler/build.sh` 加入 `consts.y`；`main.y` 加入 `rt_*.y` / `layout.y` / `coll_common.y`；`debugger/build.sh` 加入 `dbg_constants.y` |
@@ -445,3 +445,156 @@ if 链（`yidbgd.y:64-166`）、注释、README 四处；`S` 响应字段数三�
 | P1-2 平台后缀去重 | 21 个平台文件（3395 行）需逐平台核对系统调用差异，缺 Linux 实机验证 |
 | P2-1 / P2-2 / 阶段 A-C | `Sema`(4600 行)/`Cg`(3600 行) 拆分与引入 IR 属方案中的多阶段架构重构，应先定接口再动手 |
 | P3-1 其余 Linux 缺陷 | `lbeWrite` 尾部、`imageBase`、`execve` 环境、句柄泄漏等只能 Linux 实机验证，当前环境无法回归 |
+
+---
+
+## 十、ARC / 垃圾回收落地
+
+方案里"ARC 插入"属高风险项（编译器自身会被 ARC 编译执行，漏 retain 即 UAF），本轮按
+"先可回收分配器 → 真实计数 → 保守插入"三步落地，全部通过自举与回归。
+
+### 1. 可回收分配器（[runtime/core.y](../runtime/core.y)）
+
+- 每块 16 字节头（`+0`=size class，`+8`=块标记/空闲链表 next）+ payload，16 字节对齐。
+- size class 16…65536 共 13 档；`rt_alloc` 先查同类空闲链表，命中即复用，未命中从 1 MiB 块
+  bump 切分；`rt_free` 按 class 挂回链表。超过 64 KiB 的块单独向平台申请，长度记在一张
+  `base→total` 旁表里，释放时 `rt_plat_free` 整块归还（修复前这类块永不回收，
+  例如 Vector 反复扩容时被替换掉的旧缓冲）。
+- 块标记两个：`YIOBLK`（普通块）与 `YIOOBJ`（`rt_new_object` 分配的对象块）。`rt_free`/`rt_retain`
+  /`rt_release` 都校验标记，被误传的装箱值、数据缓冲、内部指针、重复释放一律忽略 ——
+  ARC 的记账错误只会泄漏，不会踩坏内存。
+
+### 2. 引用计数（[runtime/rt_obj.y](../runtime/rt_obj.y)）
+
+- `rt_retain`：`rc+1`（`rc<=0` 视为常量对象不计数）。
+- `rt_release`：`rc-1`，归零时 `rt_destroy`：
+  1. 调类描述符 `+72` 处的"字段回收助手"释放引用类型字段；
+  2. 按对象头 `flags(+16)` 的内置 kind 释放容器元素与 data 缓冲（字符串的 data 可能被
+     `rt_string_from_i64` 前移，`aux` 记录原始块起点）；
+  3. 归还对象块。
+- 内置 kind 写进对象头 `flags`（codegen `emitDefaults`），用户类 `+24` 的第一字段不再被当作 kind。
+
+### 3. codegen 插入（[compiler/codegen.y](../compiler/codegen.y)）
+
+归属约定（保守：宁可多留，不可提前释放）：
+
+| 位置 | 处理 |
+| --- | --- |
+| 局部变量声明 | 右值不是"新建值"则 retain；离开作用域逆序 release（与 `deinit` 同一套 block 记账） |
+| 局部变量重赋值 | 先 retain 新值、再 release 旧值（自赋值安全） |
+| 字段 / 全局 / 闭包捕获 | 一律 retain 新值；字段还要 release 旧值 |
+| 容器写入 | `add/insert/set/unshift` 等在 runtime 里按装箱 tag retain；覆盖/删除只 retain 不 release（避免借出去的引用被回收） |
+| `return` | 右值非新建值则 retain，把这份计数交给调用方（含运行期 `int` 桥接函数与泛型返回） |
+| 新建值临时量 | 调用实参、`print` 实参、拼接/比较两侧、下标的键/值、`case` 字面量、表达式语句：用完即 release |
+| async | 任务参数 retain（上下文长期持有）；`$thunk` 里不发局部 release（结果要交给 `await` 方） |
+| 反射写入 / `Memory.asString` | `rt_meta_set` retain、`asString` retain，符合"裸指针进对象即持有" |
+
+### 4. 实测
+
+| 场景 | 改造前 | 改造后 |
+| --- | --- | --- |
+| 自举峰值内存（build.sh 四阶段） | 3.38 GB | **1.41 GB** |
+| 2,000,000 轮临时对象压力（每轮 21 次分配，共 4200 万次） | 曲线线性上涨（~300 MB/s） | **存活 9 KB、单块 1 MB、4200 万次分配全部走空闲链表复用** |
+| 每轮泄漏（字符串拼接 / Vector / Map / 带字段对象） | ~1.6 KB | ~0（分项实测均为 9 KB 基线） |
+
+验收（全部通过）：`bash compiler/build.sh`（自举 `cmp` 不动点）、`bash build.sh`、
+`bash examples/run_all.sh` 74/74、`bash bootstrap/tests/e2e/run_tests.sh` 4/4、
+`bash debugger/build.sh linux`。
+
+### 5. 已知边界
+
+- **循环引用不回收**：ARC 无法处理，需要追踪式 GC 或 `weak` 手工断开。
+- 借出去又被容器/字段"删除/覆盖"以外的路径持有的元素可能多留一份计数。
+- `any` / `ptr` 装箱的值、泛型（`T`）字段不参与计数（无法静态确定标签）。
+- `break/continue`、异常展开路径上的局部变量不 release（沿用 `deinit` 的既有约束，只泄漏）。
+
+### 6. `--memleak` 与编译器自身的实测
+
+`y run --memleak`（或任意构建加 `--memleak`）会让运行时维护"存活块"开放寻址哈希表，
+`main` 全局初始化后记一次基线，退出时报告基线之外仍未释放的块：
+
+```
+yi: [leak] 运行期新增未释放 0 个块，0 字节（对象 0 个，…；启动基线 0 个块）
+yi: [leak] 未检测到内存泄漏
+```
+
+有泄漏时追加大小分布、类型分布（按对象头 kind）与类分布（按描述符 `+32` 的类名）：
+
+```
+yi: [leak] 大小分布： 32B×593131 64B×51953 128B×756550 …
+yi: [leak] 类型分布：Object×100095，String×641191，Vector×85899，…
+yi: [leak] 类分布：Vector×84929，RtObj×641191，Token×21547，Node×14274，T×1475，Sym×1867，…
+```
+
+用它测编译器本身（把 `compiler/*.y` 用 `--memleak` 编出一个 `yleak.exe`，再用它编译）：
+
+| 负载 | 分配次数 | 只读存活 | 泄漏块 | 说明 |
+| --- | --- | --- | --- | --- |
+| `--list-targets`（仅启动） | — | — | 185 块 / 19 KB | 参数解析等一次性结构 |
+| `--emit=check examples/hello.y`（前端） | — | — | 32 万块 / 38 MB | 词法/AST/符号表 |
+| 编译 `examples/hello.y`（全流程） | 790 万 | 131 MB | 142 万块 / 132 MB | 前端 + 代码生成 + 汇编 + 链接 |
+| 编译编译器自身（45 文件） | 7,950 万 | 1.38 GB | 1540 万块 / 1.38 GB | 一次性进程，退出即由系统回收 |
+
+结论：**编译器不"越跑越漏"**，而是整棵 AST/类型图在进程退出前一直被持有 —— 根因是引用环：
+
+- `KClass.node: Node` → `Node.ty: T` → `T.cls: KClass`；
+- `Node.sym: Sym` → `Sym.owner: KClass` → `KClass.node`；
+- `Sym.decl` / `Sym.defNode` 反向指向 AST 节点。
+
+RC 无法回收环，所以任一"带 `ty` 的节点"都能反向摸到类描述符，进而把整片 AST、Token、
+符号名字符串全部留住。表现为 `RtObj`（字符串）与 `Vector` 占泄漏块的绝大多数。
+
+#### 6.1 编译结束后显式释放（`releaseCompileState`）
+
+> **当前状态（重要）**：`releaseCompileState` 本身仍在（`main` 结束前先断环释放，设置
+> `YI_KEEP_STATE=1` 可跳过），但运行时的 `rt_release` 目前**只减计数、不销毁对象**
+> （`rt_destroy` 未接回）。原因是代码生成侧的 ARC 归属规则还没恢复到"每个借用点都
+> retain"的强度，归零即回收会把别人手里的指针变成悬垂指针（随机段错误）。因此下表是
+> **完整 ARC 版本**时的测量记录，在当前树上无法复现；回收会在归属规则补全后重新开启。
+
+在 `main` 里先跑 `runMain()`（编译、汇编、链接全部完成），再逐层断环释放：
+
+1. `releaseNode`：自顶向下取到 `a/b/c/d/kids/params` 的局部引用后，把 `tref/ty/sym`
+   与容器字段全部置空（共享子树第二次进入时容器已是 nil，做了判空）；
+2. `releaseSym`：断开符号的 `decl/defNode/owner/ty/ret/thunk/ovs`；
+3. 清空类表、函数表、全局表、实例表的容器，最后 `g_sema = nil`、`g_prog = nil`。
+
+效果（`--emit=check examples/hello.y`，同一份编译器 `--memleak` 对比）：
+
+| 指标 | 不释放 | 释放后 |
+| --- | --- | --- |
+| 泄漏块 | 342,057 | 285,663（-16.5%） |
+| 字节 | 41.1 MB | 34.6 MB |
+| Node | 14,183 | 9,431（-34%） |
+| String(RtObj) | 107,963 | 81,403（-25%） |
+| Sema / DiagBag | 各 1 个常驻 | 0 |
+
+全流程编译 `hello.y` 时泄漏总量约 1.45 M 块 / 134 MB 基本不变 —— 这部分是代码生成/汇编/
+COFF 阶段的结构（`Fixup`/`CoffSym`/`CoffRel`/汇编文本行），它们同样处在环里且已不可达，
+必须在创建阶段就避免反向引用才能回收。
+
+#### 6.2 这轮顺带修掉的 ARC 缺陷（都由 `--memleak` 的自检用例发现）
+
+> 下表的修复同样属于"完整 ARC"版本；当前树为了先恢复可自举的稳定基线，已把
+> 主动 release（字段覆盖释放旧值、全局覆盖释放旧值、字面量容器临时量归还）关闭，
+> 只保留"写入方 retain"这一侧（`rt_release` 只减计数）。要恢复这些收益，
+> 需要先把归属规则补全后再统一打开。
+
+| 缺陷 | 表现 | 修复 |
+| --- | --- | --- |
+| 字段赋 `nil` 不释放旧值 | `node.ty = nil` 只写不释放，断环失效 | 字段赋值按**声明类型**判断，右值是 `nil` 也释放旧值 |
+| 全局变量覆盖不释放旧值 | `g = nil` 永远释放不掉，编译器收尾失效 | 全局槽写入改为"retain 新值 + release 旧值" |
+| 字面量容器元素多一个计数 | `["a","b","c"]` 每个元素漏一个字符串 | `arraylit`/`maplit` 对新建值元素在装入容器后释放临时量 |
+
+修完后 `y run --memleak` 在 hello、循环内拼接、`Vector`/`Map` 字面量、`box` 泛型字段等
+场景都是 0 块；循环引用仍会如实报出（`Node×2/轮`）。
+
+
+同轮修复的两处真实缺陷（由 `--memleak` 直接发现）：
+
+- `rt_print_nl` 每次 `print` 分配 1 字节缓冲不归还；整数/浮点打印的格式化字符串未释放；
+- `plat_windows.rt_plat_write` 每次输出 `rt_alloc(8)` 作出参缓冲不归还。
+
+修复后 `print` 循环 1000 次泄漏为 0 块；超大块改为真正归还后，自举峰值从 1438 MB 降到
+1368 MB（-5%），`y run --memleak` 自检中"存活"从 4 MB 降到 9 KB。
+

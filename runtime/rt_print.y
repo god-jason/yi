@@ -6,6 +6,9 @@
 
 /* ---------------------------------------------------------------- 打印 */
 
+/* 换行字节缓冲区（首次使用时建，走平台内存：不参与 ARC 记账） */
+var g_nl_buf: int = 0
+
 export function rt_print_str(s: int): void {
     rt_write_out(s)
 }
@@ -16,9 +19,11 @@ export function rt_print_cstr(p: int): void {
 }
 
 export function rt_print_nl(): void {
-    var nl = rt_alloc(1)
-    Memory.store8(nl, 0, 10)
-    rt_write(-11, nl, 1)
+    if g_nl_buf == 0 {
+        g_nl_buf = rt_plat_alloc(1)
+        Memory.store8(g_nl_buf, 0, 10)
+    }
+    rt_write(-11, g_nl_buf, 1)
 }
 
 export function rt_print_value(box: int): void {
@@ -45,12 +50,16 @@ export function rt_print_value_d(box: int, depth: int): void {
         return
     }
     if tag == RtTag.Int || tag == RtTag.Uint {
-        rt_print_str(rt_string_from_i64(v))
+        var si = rt_string_from_i64(v)
+        rt_print_str(si)
+        rt_release(si)
         return
     }
     if tag == RtTag.Float {
         var d = Memory.bitsF64(v)
-        rt_print_str(rt_string_from_f64(d))
+        var sf = rt_string_from_f64(d)
+        rt_print_str(sf)
+        rt_release(sf)
         return
     }
     if v == 0 {

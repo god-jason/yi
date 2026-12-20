@@ -181,12 +181,16 @@ export class Map<K, V> {
         }
         var slot = pr >> 1
         if pr & 1 == 1 {
-            rt_box_copy(this.data + slot * 32 + 16, v)
+            var ev = this.data + slot * 32 + 16
+            rt_box_copy(ev, v)
+            rt_coll_retainBox(ev)
             return
         }
         var e = this.data + slot * 32
         rt_box_copy(e, k)
         rt_box_copy(e + 16, v)
+        rt_coll_retainBox(e)
+        rt_coll_retainBox(e + 16)
         this.len += 1
     }
 
@@ -198,7 +202,10 @@ export class Map<K, V> {
         if pr & 1 == 0 {
             return rt_nil_box()
         }
-        return this.data + (pr >> 1) * 32 + 16
+        var e = this.data + (pr >> 1) * 32 + 16
+        /* 返回的是借用箱：补 retain，让调用方按"调用返回值自带计数"接管 */
+        rt_coll_retainBox(e)
+        return e
     }
 
     has(k: K): bool {
@@ -217,11 +224,13 @@ export class Map<K, V> {
         if pr & 1 == 0 {
             return
         }
-        Memory.store(this.data + (pr >> 1) * 32, 0, -1)
+        var e2 = this.data + (pr >> 1) * 32
+        Memory.store(e2, 0, -1)
         this.len -= 1
     }
 
     clear(): void {
+        /* 只清空槽位，不释放元素：借出去的键/值可能仍被调用方持有 */
         var i = 0
         while i < this.cap {
             Memory.store(this.data, i * 32, -1)

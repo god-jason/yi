@@ -32,6 +32,8 @@ extern function ReleaseMutex(h: int): int
 
 /* 堆分配锁的互斥量句柄（rt_plat_init 中创建；0 表示未创建） */
 export var g_heap_mutex: int = 0
+/* WriteFile 的"已写字节数"缓冲区（首次写时建，避免每次输出都分配） */
+var g_write_done: int = 0
 
 /* 启动初始化：把控制台输入/输出代码页切到 UTF-8（65001）。
  * 程序内部字符串一律 UTF-8，Windows 控制台默认 GBK，不切换就会乱码。 */
@@ -54,8 +56,13 @@ export function rt_plat_free(p: int): void {
 
 export function rt_plat_write(fd: int, buf: int, n: int): void {
     var h = GetStdHandle(fd)
-    var done = rt_alloc(8)
-    WriteFile(h, buf, n, done, 0)
+    /* 已写字节数缓冲区只建一次：以前每次 write 都 rt_alloc(8) 且不归还，
+     * 每次输出都会漏一个堆块（--memleak 能直接看到）。 */
+    if g_write_done == 0 {
+        g_write_done = rt_plat_alloc(8)
+        Memory.store(g_write_done, 0, 0)
+    }
+    WriteFile(h, buf, n, g_write_done, 0)
 }
 
 export function rt_plat_exit(code: int): void {

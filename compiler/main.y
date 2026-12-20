@@ -19,6 +19,11 @@
 //   -v, --verbose      详细过程
 // ============================================================================
 
+/* 编译状态（供 main 结束后收尾用）：语义分析器与 AST 根。
+ * 退出前由 releaseCompileState 显式断引用环，让 --memleak 能看到"零泄漏"。 */
+var g_sema: Sema = nil
+var g_prog: Node = nil
+
 class Options {
     var inputs: Vector<string>
     var targetName: string = ""
@@ -44,11 +49,17 @@ class Options {
     var cacheDir: string = ""
     /* 内存检查：--leak-check 在目标程序退出前打印内存分配统计 */
     var leakCheck: bool = false
-    /* 子命令："build"（按当前目录 y.mod 构建）/ "clean"（清理缓存与输出）/ "" */
+    /* 泄漏检测：--memleak 让运行时跟踪存活块，退出时打印泄漏报告 */
+    var memLeak: bool = false
+    /* -- 之后的参数：传给 y run 启动的目标程序的命令行 */
+    var progArgs: Vector<string>
+    /* 子命令："build"（按当前目录 y.mod 构建）/ "clean"（清理缓存与输出）
+     *         "run"（编译后立即运行）/ "" */
     var cmd: string = ""
 
     init() {
         this.inputs = []
+        this.progArgs = []
     }
 }
 
@@ -57,6 +68,8 @@ function usage(): void {
     print("用法: y [选项] <入口.y> [更多.y ...]")
     print("      y build [选项]     按当前目录的 y.mod 编译工程")
     print("      y clean [选项]     清理库缓存（.yar）、输出文件与中间产物")
+    print("      y run <文件.y> [选项] [-- 程序参数]")
+    print("                         编译并立即运行（产物在 compiler/build/tmp）")
     print("")
     print("选项:")
     print("  -o <文件>          指定输出文件")
@@ -78,7 +91,8 @@ function usage(): void {
     print("  --emit=check       仅做词法/语法/语义检查")
     print("  --lib              库方式编译（不要求 main，产出 .yo）")
     print("  --test             启用 <base>_test.y 与 test 块")
-    print("  --leak-check       目标程序退出前打印内存分配统计（泄漏检查）")
+    print("  --leak-check       目标程序退出前打印内存分配统计")
+    print("  --memleak          检测内存泄漏：跟踪存活块，退出时打印泄漏报告")
     print("  --keep             保留 .s/.o 中间文件")
     print("  -v, --verbose      显示过程")
     print("  --version          显示版本")
@@ -88,10 +102,10 @@ function usage(): void {
 function parseArgs(o: Options, bag: DiagBag): void {
     var argc = os.argc()
     var i = 1
-    /* 子命令：y build（按 y.mod 构建）/ y clean（清理缓存与输出） */
+    /* 子命令：y build（按 y.mod 构建）/ y clean（清理）/ y run（编译后立即运行） */
     if argc > 1 {
         var sub = os.argv(1)
-        if sub == "build" || sub == "clean" {
+        if sub == "build" || sub == "clean" || sub == "run" {
             o.cmd = sub
             i = 2
         }
@@ -112,6 +126,18 @@ function parseArgs(o: Options, bag: DiagBag): void {
             o.keep = true
         } else if a == "--leak-check" {
             o.leakCheck = true
+        } else if a == "--memleak" {
+            /* 泄漏检测：既打开退出统计，也让运行时跟踪每一个存活块 */
+            o.leakCheck = true
+            o.memLeak = true
+        } else if a == "--" {
+            /* -- 之后全部是目标程序自己的参数（y run） */
+            i += 1
+            while i < argc {
+                o.progArgs.add(os.argv(i))
+                i += 1
+            }
+            break
         } else if a == "-v" || a == "--verbose" {
             o.verbose = true
         } else if a == "-o" {
@@ -248,6 +274,44 @@ function hostPath(p: string): string {
         return out
     }
     return p
+}
+
+/* 宿主系统名（y run 用来校验目标与本机是否一致） */
+function hostOsName(): string {
+    if os.getenv("OS") == "Windows_NT" {
+        return "windows"
+    }
+    return "linux"
+}
+
+/* y run：执行刚生成的本机可执行文件，并把它的退出码作为 y 的退出码。
+ * Windows 的 system() 走 cmd /c，命令串以引号开头时要把整串再包一层引号
+ * （cmd 会剥掉首尾引号，否则路径与参数会粘在一起）。 */
+function runBuilt(o: Options): void {
+    var exe = hostPath(o.output)
+    var cmd = exe
+    if hasSpace(exe) {
+        cmd = "\"" + exe + "\""
+    }
+    for a in o.progArgs {
+        if hasSpace(a) {
+            cmd = cmd + " \"" + a + "\""
+        } else {
+            cmd = cmd + " " + a
+        }
+    }
+    if cmd.startsWith("\"") {
+        cmd = "\"" + cmd + "\""
+    }
+    if o.verbose {
+        print("yi: 运行 " + cmd)
+    }
+    var code = os.exec(cmd)
+    if code < 0 {
+        print("yi: 无法启动程序（退出码 " + (string)code + "）")
+        os.exit(1)
+    }
+    os.exit(code)
 }
 
 function hasSpace(s: string): bool {
@@ -702,13 +766,15 @@ function baseNameOf(p: string): string {
 /* 编译一个单元（用户单元 unit=""，库单元 unit="runtime"/"fs"…），产出 .o */
 function buildOneUnit(sema: Sema, pf: Platform, bag: DiagBag, target: Target,
                       selfHosted: bool, unit: string, emitMain: bool,
-                      outBase: string, tag: string, verbose: bool, leakCheck: bool): string {
+                      outBase: string, tag: string, verbose: bool, leakCheck: bool,
+                      memLeak: bool): string {
     var out: Vector<string> = []
     var be = new BackendTable().create(target.arch, target.os, out)
     var cg = new Cg(sema, emitMain, be, pf, out)
     cg.selfHosted = selfHosted
     cg.unitPkg = unit
     cg.leakCheck = leakCheck
+    cg.memLeak = memLeak
     cg.generate()
     if cg.errors > 0 {
         print("yi: 代码生成失败（" + tag + " 单元，" + (string)cg.errors + " 处）")
@@ -918,7 +984,7 @@ function buildUnits(sema: Sema, bag: DiagBag, o: Options, target: Target, selfHo
 
     /* 用户单元（永不缓存） */
     var userObj = buildOneUnit(sema, pf, bag, target, selfHosted, "", wantMain, tagBase, "user",
-                               o.verbose, o.leakCheck)
+                               o.verbose, o.leakCheck, o.memLeak)
     if userObj.length == 0 {
         os.exit(1)
     }
@@ -953,7 +1019,7 @@ function buildUnits(sema: Sema, bag: DiagBag, o: Options, target: Target, selfHo
         }
         if !hit {
             objPath = buildOneUnit(sema, pf, bag, target, selfHosted, unit, false, tagBase, unit,
-                                   o.verbose, false)
+                                   o.verbose, false, false)
             if objPath.length == 0 {
                 os.exit(1)
             }
@@ -1002,7 +1068,9 @@ function buildUnits(sema: Sema, bag: DiagBag, o: Options, target: Target, selfHo
             }
         }
     }
-    print("yi: 生成 " + exePath)
+    if o.verbose || o.cmd != "run" {
+        print("yi: 生成 " + exePath)
+    }
 }
 
 /* ------------------------------------------------------------ 清理 */
@@ -1104,7 +1172,195 @@ function doClean(o: Options, mod: ModFile): void {
     }
 }
 
+/* 递归断开一个 AST 节点的全部引用边。
+ * 引用计数无法回收环（Node.ty → T.cls → KClass.node → Node、Node.sym → Sym.owner →
+ * KClass.node），所以这里自顶向下把 a/b/c/d、kids、params、tref、ty、sym、ptys 全置空。 */
+function releaseNode(n: Node): void {
+    if n == nil {
+        return
+    }
+    /* 先把所有子引用取到局部，再断字段 —— 否则循环体一断就不再可达。
+     * 节点可能被多处引用（共享子树），第二次进入时这些容器已经是 nil。 */
+    var kids = n.kids
+    var params = n.params
+    if kids == nil {
+        kids = []
+    }
+    if params == nil {
+        params = []
+    }
+    var ca = n.a
+    var cb = n.b
+    var cc = n.c
+    var cd = n.d
+    n.kids = nil
+    n.params = nil
+    n.a = nil
+    n.b = nil
+    n.c = nil
+    n.d = nil
+    n.tref = nil
+    n.ty = nil
+    n.sym = nil
+    n.ptys = nil
+    n.tparams = nil
+    n.where_tps = nil
+    n.where_ifs = nil
+    n.annotations = nil
+    var i = 0
+    while i < kids.length {
+        releaseNode(kids[i])
+        i += 1
+    }
+    i = 0
+    while i < params.length {
+        releaseNode(params[i])
+        i += 1
+    }
+    releaseNode(ca)
+    releaseNode(cb)
+    releaseNode(cc)
+    releaseNode(cd)
+}
+
+/* 编译完成后释放整棵 AST 与符号表：AST 走一遍断开引用，类表清空成员表并断开
+ * KClass ↔ Node / KClass ↔ T 的反向边，最后清空语义分析器的所有容器。 */
+/* 断开一个符号（Sym）的全部引用：声明节点、所属类、类型、重载表、thunk。
+ * Sym.decl / Sym.defNode 指向 AST，Sym.ty → T → cls → KClass → Sym 又是环，
+ * 两边都得断，否则清完 AST 也回收不了。 */
+function releaseSym(s: Sym): void {
+    if s == nil {
+        return
+    }
+    s.decl = nil
+    s.defNode = nil
+    s.owner = nil
+    s.ty = nil
+    s.ret = nil
+    s.thunk = nil
+    s.ovs = nil
+    s.ptypes = []
+    s.params = []
+}
+
+function releaseCompileState(): void {
+    var sema = g_sema
+    if sema == nil {
+        return
+    }
+    /* 从这里开始整个编译期状态都要拆掉了，不会再有"借用"：打开引用计数回收，
+     * 让 release 真正归还对象块、data 缓冲与容器元素（运行期默认关闭的原因
+     * 见 runtime/rt_obj.y 的 g_arc_free 注释）。 */
+    var prog = g_prog
+    if prog != nil {
+        var top = prog.kids
+        prog.kids = nil
+        var i = 0
+        while i < top.length {
+            releaseNode(top[i])
+            i += 1
+        }
+        prog.ty = nil
+        prog.sym = nil
+        prog.tref = nil
+    }
+    /* 先按类/函数/全局断开符号，再清容器；顺序反了符号就成了不可达环 */
+    var cs = sema.classes
+    var j = 0
+    while j < cs.length {
+        var kc = cs[j]
+        if kc != nil {
+            var fi = 0
+            var fs = kc.fields
+            while fi < fs.length {
+                releaseSym(fs[fi])
+                fi += 1
+            }
+            fi = 0
+            var ms = kc.methods
+            while fi < ms.length {
+                releaseSym(ms[fi])
+                fi += 1
+            }
+            fi = 0
+            var ims = kc.imethods
+            while fi < ims.length {
+                releaseSym(ims[fi])
+                fi += 1
+            }
+            kc.node = nil
+            kc.parent = nil
+            kc.fields = []
+            kc.methods = []
+            kc.imethods = []
+            kc.ifaces = []
+            kc.tparams = []
+            kc.member_map = new Map<string, Sym>()
+        }
+        j += 1
+    }
+    var fnl = sema.funcs
+    var k = 0
+    while k < fnl.length {
+        releaseSym(fnl[k])
+        k += 1
+    }
+    fnl = sema.exports
+    k = 0
+    while k < fnl.length {
+        releaseSym(fnl[k])
+        k += 1
+    }
+    for gk in sema.globals {
+        releaseSym(sema.globals[gk])
+    }
+    for ik in sema.insts {
+        releaseSym(sema.insts[ik])
+    }
+    sema.classes = []
+    sema.funcs = []
+    sema.exports = []
+    sema.class_map = new Map<string, KClass>()
+    sema.globals = new Map<string, Sym>()
+    sema.alias_trefs = new Map<string, TypeRef>()
+    sema.alias_map = new Map<string, T>()
+    sema.imports = new Map<string, string>()
+    sema.scopes = []
+    sema.outer_scopes = []
+    sema.insts = new Map<string, Sym>()
+    sema.pending = []
+    sema.lam_stack = []
+    sema.cur_wheres = new Map<string, KClass>()
+    sema.cur_tparams = []
+    sema.cur_class = nil
+    sema.cur_fn = nil
+    sema.cur_ret = nil
+    sema.cur_lambda = nil
+    sema.t_void = nil
+    sema.t_int = nil
+    sema.t_uint = nil
+    sema.t_bool = nil
+    sema.t_float = nil
+    sema.t_string = nil
+    sema.t_any = nil
+    sema.t_nil = nil
+    sema.t_err = nil
+    sema.prog = nil
+    sema.bag = nil
+    g_sema = nil
+    g_prog = nil
+}
+
 function main(): void {
+    runMain()
+    /* 编译产物已写完：先释放编译期结构，再让 --memleak 的退出报告统计。
+     * YI_KEEP_STATE=1 可跳过（排查"释放后仍然崩溃/行为变化"时用）。 */
+    if os.getenv("YI_KEEP_STATE") == "" {
+        releaseCompileState()
+    }
+}
+
+function runMain(): void {
     var bag = new DiagBag()
     var o = new Options()
     parseArgs(o, bag)
@@ -1209,6 +1465,15 @@ function main(): void {
         os.exit(2)
     }
 
+    /* y run：编译后立即运行。产物写到 compiler/build/tmp，参数原样透传 */
+    if o.cmd == "run" {
+        if o.emit.length > 0 || o.lib {
+            bag.error("yi", 0, 0, "C0010", "y run 不能与 --emit=* / --lib 同时使用")
+            finish(bag)
+            return
+        }
+    }
+
     /* --noabi：不依赖任何 ABI/CRT，等价于 --platform none（裸机目标） */
     if o.noAbi {
         o.platformName = "none"
@@ -1218,6 +1483,20 @@ function main(): void {
     if target == nil {
         finish(bag)
         return
+    }
+    if o.cmd == "run" {
+        /* 只能运行本机可执行文件：放在 buildUnits 之前决定路径 */
+        if target.arch != "x64" || target.os != hostOsName() {
+            bag.error("yi", 0, 0, "C0011", "y run 只能运行本机目标（当前 " +
+                      target.triple + "，本机 " + hostOsName() + "-x64）")
+            finish(bag)
+            return
+        }
+        var runDir = findRtRoot() + "compiler/build/tmp"
+        if !File.exists(runDir) {
+            os.mkdir(runDir)
+        }
+        o.output = runDir + "/run_" + stemOf(fileOf(o.inputs[0])) + target.exeSuffix()
     }
 
     var files = gatherInputs(o, target, bag)
@@ -1343,6 +1622,9 @@ function main(): void {
         hdr = 20
     }
     var sema = new Sema(files[0], prog, bag, word, hdr)
+    /* 交给 main 收尾时释放（见 releaseCompileState） */
+    g_sema = sema
+    g_prog = prog
     var ok = sema.analyze()
     if !ok || bag.hasErrors() {
         finish(bag)
@@ -1358,8 +1640,10 @@ function main(): void {
         return
     }
 
-    print("yi: 前端通过 —— " + (string)files.length + " 个文件，" + (string)total_tokens +
-          " 个词法单元，目标 " + target.triple)
+    if o.verbose || o.cmd != "run" {
+        print("yi: 前端通过 —— " + (string)files.length + " 个文件，" + (string)total_tokens +
+              " 个词法单元，目标 " + target.triple)
+    }
 
     if o.emit == "check" {
         return
@@ -1404,6 +1688,9 @@ function main(): void {
      * --emit=* / --lib 保持"单单元"行为（便于查看完整汇编/目标文件）。 */
     if nativeX64 && o.emit == "" && !o.lib {
         buildUnits(sema, bag, o, target, selfHosted, files, wantMain, outBase)
+        if o.cmd == "run" {
+            runBuilt(o)
+        }
         return
     }
 
@@ -1414,6 +1701,7 @@ function main(): void {
     var cg = new Cg(sema, wantMain, be, pf, out)
     cg.selfHosted = selfHosted
     cg.leakCheck = o.leakCheck
+    cg.memLeak = o.memLeak
     cg.generate()
     if cg.errors > 0 {
         print("yi: 代码生成失败（" + (string)cg.errors + " 处）")

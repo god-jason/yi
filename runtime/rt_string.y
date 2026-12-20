@@ -15,6 +15,8 @@ export function rt_str_alloc(n: int): string {
     o.len = n
     o.data = rt_alloc(n + 1)
     Memory.store8(o.data, n, 0)
+    /* 对象头 flags 标记"字符串"：rt_destroy 据此归还 data 缓冲 */
+    Memory.store(o, 16, 1)
     return o
 }
 
@@ -70,7 +72,19 @@ export function rt_string_from_i64(v: int): string {
     }
     Memory.store(o, RtOff.Len, cap - pos)
     Memory.store(o, RtOff.Data, d + pos)
+    /* 数据指针前移了：把缓冲块起点记到 aux，销毁时按它归还整块 */
+    Memory.store(o, RtOff.Aux, d)
     return o
+}
+
+/* 浮点格式化收尾：复制出字符串后归还临时缓冲区（ARC 之外的显式回收） */
+function rt_f64_finish(buf: int, dig: int, n: int): string {
+    var s = rt_str_from_cstr(buf, n)
+    if dig != 0 {
+        rt_free(dig)
+    }
+    rt_free(buf)
+    return s
 }
 
 /* 浮点格式化：自实现 %g 风格（6 位有效数字，去掉尾随 0） */
@@ -99,7 +113,7 @@ export function rt_string_from_f64(v: float): string {
     if x == 0.0 {
         Memory.store8(buf, o, 48)
         o += 1
-        return rt_str_from_cstr(buf, o)
+        return rt_f64_finish(buf, 0, o)
     }
     /* 数量级：x = t * 10^k，t ∈ [1,10) */
     var k = 0
@@ -165,7 +179,7 @@ export function rt_string_from_f64(v: float): string {
             o += 1
         }
         o = rt_put_num(buf, o, e2, 2)
-        return rt_str_from_cstr(buf, o)
+        return rt_f64_finish(buf, dig, o)
     }
     if k >= 0 {
         /* 定点：整数部分 k+1 位，其余为小数 */
@@ -192,7 +206,7 @@ export function rt_string_from_f64(v: float): string {
                 i += 1
             }
         }
-        return rt_str_from_cstr(buf, o)
+        return rt_f64_finish(buf, dig, o)
     }
     /* 0.00ddd */
     Memory.store8(buf, o, 48)
@@ -218,7 +232,7 @@ export function rt_string_from_f64(v: float): string {
         o += 1
         i += 1
     }
-    return rt_str_from_cstr(buf, o)
+    return rt_f64_finish(buf, dig, o)
 }
 
 export function rt_string_len(s: int): int {

@@ -55,6 +55,8 @@ bash debugger/build.sh linux           # 另出 bin/ydb-linux + bin/ydbd-linux
 （`y0..y3`、`cache/`、`tmp/`）。
 
 ```bash
+./bin/y.exe run examples/hello.y                                # 编译并直接运行
+./bin/y.exe run examples/hello.y --memleak                      # 运行 + 内存泄漏检测
 ./bin/y.exe examples/hello.y -o out/hello.exe                  # 自带汇编 + 自带链接
 ./bin/y.exe examples/hello.y --platform linux -o out/hello      # 静态 ELF64
 ./bin/y.exe build                                               # 按当前目录的 y.mod 编译工程
@@ -125,7 +127,9 @@ bash benchmarks/run.sh                  # 跨语言基准
 
 ## 六、当前限制（摘要）
 
-- 无 ARC：堆对象暂不回收（`deinit` 只在对象局部变量离开作用域时调用，`weak` 为非拥有引用）。
+- ARC 已生效：局部变量/字段/全局/闭包捕获/容器元素各自持有引用计数，归零即释放；
+  分配器按 size class 复用空闲块（40 MiB 级压力测试曲线走平）。循环引用不会回收，
+  需用 `weak` 手工断开；`any`/`ptr` 装箱值与泛型字段不参与计数。
 - 无寄存器分配：每个表达式都落栈槽（`-O2` 只做 AST 级优化）。
 - 泛型接口、`Ptr<T>`/`&`/`*`、ELF 导出表尚未实现。
 - 命名函数不能直接赋给 `function(...)` 类型值（函数类型值按闭包表示；

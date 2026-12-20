@@ -35,18 +35,6 @@ export class Vector<T> {
         while nc < need {
             nc = nc * 2
         }
-        /* 原地倍增：旧缓冲正好位于 bump 顶部时直接向后延伸，免申请免拷贝。
-         * bump 顶部是多线程共享状态，扩展必须与 rt_alloc 用同一把锁串行化。 */
-        if this.data != 0 {
-            rt_heap_lock()
-            if this.data + this.cap * 16 == g_bump && this.data + nc * 16 <= g_bump_end {
-                g_bump = this.data + nc * 16
-                this.cap = nc
-                rt_heap_unlock()
-                return
-            }
-            rt_heap_unlock()
-        }
         var nd = rt_alloc(nc * 16)
         if this.len > 0 && this.data != 0 {
             rt_memcpy(nd, this.data, this.len * 16)
@@ -67,20 +55,28 @@ export class Vector<T> {
         Memory.store(e, 0, Memory.load(v, 0))
         Memory.store(e, 8, Memory.load(v, 8))
         this.len += 1
+        /* 容器持有元素：引用载荷计数 +1 */
+        rt_coll_retainBox(e)
     }
 
     get(i: int): T {
         if i < 0 || i >= this.len {
             return rt_nil_box()
         }
-        return this.data + i * 16
+        var e = this.data + i * 16
+        /* 返回的是借用箱：补 retain，让调用方按"调用返回值自带计数"接管 */
+        rt_coll_retainBox(e)
+        return e
     }
 
     set(i: int, v: T): void {
         if i < 0 || i >= this.len {
             return
         }
-        rt_box_copy(this.data + i * 16, v)
+        var e = this.data + i * 16
+        /* 覆盖旧元素只 retain 新值，不释放旧值（旧值可能已被借用逃逸） */
+        rt_box_copy(e, v)
+        rt_coll_retainBox(e)
     }
 
     insert(i: int, v: T): void {
@@ -106,6 +102,7 @@ export class Vector<T> {
         Memory.store(pe, 0, Memory.load(v, 0))
         Memory.store(pe, 8, Memory.load(v, 8))
         this.len += 1
+        rt_coll_retainBox(pe)
     }
 
     remove(i: int): void {
@@ -178,7 +175,9 @@ export class Vector<T> {
         if this.len == 0 {
             return rt_nil_box()
         }
-        return this.data + (this.len - 1) * 16
+        var e = this.data + (this.len - 1) * 16
+        rt_coll_retainBox(e)
+        return e
     }
 
     /* 弹出尾部元素并删除（返回装箱指针） */

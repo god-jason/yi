@@ -58,3 +58,34 @@ export function rt_coll_hashBox(b: int): int {
     }
     return v * 31
 }
+
+/* ---------------------------------------------------- 容器持有元素（ARC）
+ * 容器是元素的所有者：写入时对引用载荷 retain，删除/销毁时 release。
+ * 只有 tag = Ref 的载荷才是对象指针，整数/浮点等原始值不需要计数。 */
+
+export function rt_coll_retainBox(b: int): void {
+    if b == 0 {
+        return
+    }
+    if Memory.load(b, 0) == RtTag.Ref {
+        rt_retain(Memory.load(b, 8))
+    }
+}
+
+export function rt_coll_releaseBox(b: int): void {
+    if b == 0 {
+        return
+    }
+    if Memory.load(b, 0) == RtTag.Ref {
+        rt_release(Memory.load(b, 8))
+    }
+}
+
+/* 一段连续装箱值（16 字节步长）的批量 release，销毁容器时用 */
+export function rt_coll_releaseRange(base: int, n: int): void {
+    var i = 0
+    while i < n {
+        rt_coll_releaseBox(base + i * 16)
+        i += 1
+    }
+}

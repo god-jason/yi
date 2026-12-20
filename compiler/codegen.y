@@ -88,6 +88,8 @@ class Cg {
     var unitPkg: string = "*"
     /* --leak-check：main 返回前打印内存统计 */
     var leakCheck: bool = false
+    /* --memleak：启动时打开运行时存活块跟踪（退出时打印泄漏报告） */
+    var memLeak: bool = false
     /* 窥孔优化：禁止递归处理 + 删除行数统计 */
     var ph_off: bool = false
     var ph_removed: int = 0
@@ -96,6 +98,12 @@ class Cg {
     /* 作用域内的对象局部变量（离开作用域时调用 deinit） */
     var scope_objs: Vector<Sym>
     var obj_count: int = 0
+    /* ARC：作用域内"拥有引用计数"的局部变量（离开作用域时 release） */
+    var arc_objs: Vector<Sym>
+    var arc_count: int = 0
+    /* async 任务的线程入口（$thunk）：结果要存进任务上下文交给 await 方，
+     * 生成的局部变量不能在这里释放（否则 await 拿到的是悬垂指针）。 */
+    var arc_norel_fn: bool = false
 
     init(s: Sema, emit_main: bool, be: AsmBackend, pf: Platform, out: Vector<string>) {
         this.sema = s
@@ -111,6 +119,8 @@ class Cg {
         this.defers = []
         this.scope_objs = []
         this.obj_count = 0
+        this.arc_objs = []
+        this.arc_count = 0
         this.emit_main = emit_main
     }
 
@@ -344,6 +354,9 @@ class Cg {
         }
         this.scope_objs = []
         this.obj_count = 0
+        this.arc_objs = []
+        this.arc_count = 0
+        this.arc_norel_fn = sym != nil && sym.name.endsWith("$thunk")
 
         this.emit("")
         /* 调试信息：函数所属源文件（汇编器收集为文件表） */
@@ -376,10 +389,22 @@ class Cg {
             }
         }
 
+        /* --memleak：入口打开存活块跟踪，并记下"启动基线"（运行时自身常驻） */
+        var isMain = this.emit_main && sym != nil && sym.name == "main"
+        if this.memLeak && isMain && this.selfHosted {
+            this.be.placeArgs([], [])
+            this.be.call(this.rt("yi_rt_leak_enable"))
+            this.be.endArgs()
+        }
         /* 全局变量初始化器：main 开头统一执行（此前只做了 .data 零初始化，
          * 导致 var g: Vector<int> = [] 这类全局容器在运行期仍是 0 → 崩溃） */
         if this.emit_main && sym != nil && sym.name == "main" {
             this.genGlobalsInit()
+        }
+        if this.memLeak && isMain && this.selfHosted {
+            this.be.placeArgs([], [])
+            this.be.call(this.rt("yi_rt_leak_snapshot"))
+            this.be.endArgs()
         }
 
         if fnNode != nil && fnNode.a != nil {
@@ -402,6 +427,12 @@ class Cg {
         }
 
         this.be.lbl(this.end_label)
+        /* --memleak：main 出口打印泄漏报告（存活块相对启动基线） */
+        if this.memLeak && isMain && this.selfHosted {
+            this.be.placeArgs([], [])
+            this.be.call(this.rt("yi_rt_leak_report"))
+            this.be.endArgs()
+        }
         /* --leak-check：main 出口打印目标程序的内存分配统计 */
         if this.leakCheck && this.emit_main && sym != nil && sym.name == "main" {
             this.be.placeArgs([], [])
@@ -419,12 +450,16 @@ class Cg {
 
     genBlock(b: Node): void {
         var mark = this.obj_count
+        var amark = this.arc_count
         for s in b.kids {
             this.genStmt(s)
         }
-        /* 离开作用域：逆序调用对象局部变量的 deinit() */
+        /* 离开作用域：先逆序调用对象局部变量的 deinit()（此时对象还活着），
+         * 再逆序 release 作用域内持有的引用计数。 */
         this.genDeinitRange(mark, this.obj_count)
         this.obj_count = mark
+        this.genReleaseRange(amark, this.arc_count, nil)
+        this.arc_count = amark
     }
 
     /* 逆序对 [from, to) 区间内的对象局部变量发 deinit 调用 */
@@ -462,6 +497,147 @@ class Cg {
         this.be.call(this.sym(this.methodSymbol(kc, this.realSymName(dm))))
         this.be.endArgs()
         this.be.lbl(lbl)
+    }
+
+    /* ------------------------------------------------------------ ARC（引用计数）
+     * 归属约定：
+     *   * 新建值（new / 容器字面量 / 字符串拼接 / 数值转字符串 / 字符串字面量）
+     *     自带一个计数，直接转交给接收方；
+     *   * 其它一切值（IdentifierValue、容器元素、字段、调用返回值）都是"借用"，
+     *     接收方（局部变量/字段/全局/闭包槽/返回值）自己 retain；
+     *   * 字段、全局变量、闭包槽、容器元素都是"持有者"：写入 retain；
+     *   * 局部变量离开作用域时的 release 目前未开启（保守策略：只加引用、
+     *     不主动减，保证任何顺序下都不会提前释放），残留对象由 teardown
+     *     （main 结束时的 releaseCompileState）统一回收。 */
+
+    isArcTy(t: T): bool {
+        if t == nil {
+            return false
+        }
+        var k = t.kind
+        return k == "class" || k == "string" || k == "array" || k == "narr" ||
+               k == "map" || k == "set" || k == "buf" || k == "bytes" || k == "event"
+    }
+
+    /* 表达式是否"自带一个计数"（调用方无需 retain，用完需 release） */
+    isFreshExpr(n: Node): bool {
+        if n == nil {
+            return false
+        }
+        var k = n.kind
+        if k == "new" || k == "arraylit" || k == "maplit" {
+            return true
+        }
+        if k == "string" {
+            return true
+        }
+        if k == "binary" && n.op == "+" && n.ty != nil && n.ty.kind == "string" {
+            return true
+        }
+        if k == "cast" && n.ty != nil && n.ty.kind == "string" && n.a != nil &&
+           n.a.ty != nil && !this.isArcTy(n.a.ty) {
+            /* (string)整数/浮点：是新分配的字符串 */
+            return true
+        }
+        return false
+    }
+
+    /* 表达式是否"自带一个计数"（接收方无需 retain，用完需 release）。
+     * 新建值和"返回引用类型的调用"都自带：被调方在 genReturn 里已经 retain
+     * 过一份交给调用方，调用方直接接管、离开作用域时再 release，两边平衡。
+     * 容器取值这类"返回借用"的方法由运行时自己补 retain（见 vector/map 的
+     * get/last 等），保证这条约定对调用方一致。 */
+    ownsResult(n: Node): bool {
+        if n == nil {
+            return false
+        }
+        if this.isFreshExpr(n) {
+            return true
+        }
+        return n.kind == "call" && n.ty != nil && this.isArcTy(n.ty)
+    }
+
+    emitRetain(v: int): void {
+        this.be.placeArgs([v], [false])
+        this.be.call(this.rt("yi_rt_retain"))
+        this.be.endArgs()
+    }
+
+    emitRelease(v: int): void {
+        this.be.placeArgs([v], [false])
+        this.be.call(this.rt("yi_rt_release"))
+        this.be.endArgs()
+    }
+
+    /* 三类回收点（分开命名便于对照语义）：
+     *   relScope  —— 局部变量离开作用域时放掉自己持有的那份
+     *   relHolder —— 字段/全局/闭包槽/局部变量被覆盖时放掉旧值
+     *   relTemp   —— 新建值作为实参/元素用完后归还临时计数 */
+    relScope(s: Sym): void {
+        this.genRelease(s)
+    }
+
+    relHolder(v: int): void {
+        this.emitRelease(v)
+    }
+
+    relTemp(v: int): void {
+        this.emitRelease(v)
+    }
+
+    /* 调用结束后归还"新建实参"的计数（被调方已按需 retain 过） */
+    releaseFresh(vs: Vector<int>): void {
+        for v in vs {
+            this.relTemp(v)
+        }
+    }
+
+    /* 局部变量登记为"作用域内持有计数"*/
+    recordArc(s: Sym): void {
+        if s == nil || s.ty == nil || !this.isArcTy(s.ty) {
+            return
+        }
+        if s.decl != nil && s.decl.is_weak {
+            return
+        }
+        /* async 线程入口：结果要交给 await 方，局部变量不在这里释放 */
+        if this.arc_norel_fn {
+            return
+        }
+        if this.arc_count < this.arc_objs.length {
+            this.arc_objs[this.arc_count] = s
+        } else {
+            this.arc_objs.add(s)
+        }
+        this.arc_count += 1
+        s.arc_owned = true
+    }
+
+    /* 释放一个持有计数的局部变量（非 nil 时） */
+    genRelease(s: Sym): void {
+        if s == nil {
+            return
+        }
+        var off = this.localOff(s.slot)
+        var lbl = this.newLabel()
+        this.be.brCmpW("==", off, this.zero, lbl)
+        this.emitRelease(off)
+        this.be.lbl(lbl)
+    }
+
+    /* 离开作用域：逆序释放 [from, to) 区间内持有计数的局部变量。
+     * skip 非 nil 时跳过它（"返回局部变量"把计数移交给调用方）。 */
+    genReleaseRange(from: int, to: int, skip: Sym): void {
+        var i = to - 1
+        while i >= from {
+            if i < this.arc_objs.length {
+                var s = this.arc_objs[i]
+                if skip == nil || s != skip {
+                    this.genRelease(s)
+                }
+            }
+            i -= 1
+        }
     }
 
     genStmt(n: Node): void {
@@ -558,6 +734,10 @@ class Cg {
                     this.be.loadFld(raw, 8, pl)
                     this.be.copyW(pl, dst)
                 }
+                /* ARC：解构出来的引用值要自己持有一个计数 */
+                if this.isArcTy(dv.sym.ty) {
+                    this.emitRetain(dst)
+                }
             }
             return
         }
@@ -572,7 +752,14 @@ class Cg {
         }
         var v = this.genExpr(n.a)
         v = this.convert(v, n.a.ty, s.ty)
+        /* ARC：引用类型的局部变量持有一个计数（右值自带的就直接接管） */
+        if this.isArcTy(s.ty) && !(s.decl != nil && s.decl.is_weak) && !this.ownsResult(n.a) {
+            this.emitRetain(v)
+        }
         this.be.copyW(v, off)
+        if this.isArcTy(s.ty) && !(s.decl != nil && s.decl.is_weak) {
+            this.recordArc(s)
+        }
         this.trackObj(s)
     }
 
@@ -1174,11 +1361,30 @@ class Cg {
             var v = this.genExpr(n.a)
             v = this.convert(v, n.a.ty, this.cur_ret)
             var isF = this.cur_ret != nil && this.cur_ret.kind == "float"
-            /* 提前返回：先逆序调用仍在作用域内的对象 deinit，再写返回值 */
+            /* ARC：返回值交给调用方一个计数（新建值本身就已带有该计数）。
+             * 判定同时看右值类型与函数声明的返回类型：运行时的桥接函数常把
+             * 对象指针声明成 int 返回；泛型返回 string 时右值类型是类型参数，
+             * 这两种情况都必须补 retain，否则被调方退出时会释放调用方仍在用的对象。 */
+            var retArc = this.isArcTy(this.cur_ret) ||
+                         (n.a.ty != nil && this.isArcTy(n.a.ty))
+            /* 直接返回本作用域的局部变量：把这份计数"移"给调用方，
+             * 既不额外 retain，也不在退出时 release（否则每层返回都多留一个计数）。 */
+            var moveSym: Sym = nil
+            if !this.ownsResult(n.a) && n.a.kind == "ident" && n.a.sym != nil &&
+               n.a.sym.kind != "param" && n.a.sym.arc_owned {
+                moveSym = n.a.sym
+            }
+            if retArc && !this.ownsResult(n.a) && moveSym == nil {
+                this.emitRetain(v)
+            }
+            /* 提前返回：先逆序调用仍在作用域内的对象 deinit，再 release 持有计数，
+             * 最后写返回值（返回值已经持有计数，不会被回收）。 */
             this.genDeinitRange(0, this.obj_count)
+            this.genReleaseRange(0, this.arc_count, moveSym)
             this.be.retVal(v, isF)
         } else {
             this.genDeinitRange(0, this.obj_count)
+            this.genReleaseRange(0, this.arc_count, nil)
             this.be.retVal(this.zero, false)
         }
         this.be.jmp(this.end_label)
@@ -1189,6 +1395,7 @@ class Cg {
     genAssign(n: Node): void {
         var target = n.a
         var v = this.genExpr(n.b)
+        var vraw = v
         var compound = n.op != "="
         if compound {
             var old = this.genExpr(target)
@@ -1202,6 +1409,10 @@ class Cg {
                 this.be.call(this.rt("yi_string_concat"))
                 this.be.endArgs()
                 this.be.takeRet(cd2, false)
+                /* 右值若是新建字符串，拼接后归还 */
+                if this.ownsResult(n.b) {
+                    this.relTemp(lb2)
+                }
                 v = cd2
             } else {
                 v = this.genArith(op, old, target.ty, v, n.b.ty)
@@ -1211,29 +1422,87 @@ class Cg {
         if !compound {
             v = this.convert(v, n.b.ty, tt)
         }
+        var ownsNew = this.ownsResult(n.b)
+        if compound && tt != nil && tt.kind == "string" {
+            /* 复合赋值的自有值是拼接结果（v），不是右值操作数（借用） */
+            ownsNew = true
+            vraw = v
+        }
         if target.kind == "ident" {
             if target.sym != nil {
                 if target.sym.kind == "global" {
-                    /* 全局变量：写入 _YI_G_<名字> 指向的 8 字节槽 */
+                    /* 全局变量：写入 _YI_G_<名字> 指向的 8 字节槽。
+                     * 全局是持有者：新值 retain、旧值 release，右值临时计数归还。 */
                     var ga = this.allocTemp()
                     this.be.addrSym(ga, this.sym(this.globSym(target.sym)))
-                    this.be.storeFld(ga, 0, v)
+                    if this.isArcTy(tt) {
+                        var gold = this.allocTemp()
+                        this.be.loadFld(ga, 0, gold)
+                        if !ownsNew {
+                            this.emitRetain(v)
+                        }
+                        this.be.storeFld(ga, 0, v)
+                        this.relHolder(gold)
+                    } else {
+                        this.be.storeFld(ga, 0, v)
+                    }
+                    if ownsNew {
+                        this.relTemp(vraw)
+                    }
                     return
                 }
                 if target.sym.kind == "capture" {
                     var cbase = this.allocTemp()
                     this.be.loadFld(this.localOff(1), target.sym.off, cbase)
-                    this.be.storeFld(cbase, 0, v)
+                    if this.isArcTy(tt) {
+                        var cold = this.allocTemp()
+                        this.be.loadFld(cbase, 0, cold)
+                        if !ownsNew {
+                            this.emitRetain(v)
+                        }
+                        this.be.storeFld(cbase, 0, v)
+                        this.relHolder(cold)
+                    } else {
+                        this.be.storeFld(cbase, 0, v)
+                    }
+                    /* 闭包槽同样是持有者：右值自带的临时计数要还回去 */
+                    if ownsNew {
+                        this.relTemp(vraw)
+                    }
                     return
                 }
-                this.be.copyW(v, this.localOff(target.sym.slot))
+                var lsym = target.sym
+                if this.isArcTy(tt) {
+                    /* 先 retain 新值（自赋值安全），再放掉旧值，最后写槽。
+                     * 右值如果是新建值就直接接管它的那份计数（不额外 retain），
+                     * 因此这里也不能再 release 右值 —— 否则会把变量手上唯一
+                     * 的引用放掉，变成悬垂指针。 */
+                    if !ownsNew {
+                        this.emitRetain(v)
+                    }
+                    if lsym.arc_owned {
+                        this.relScope(lsym)
+                    }
+                    this.be.copyW(v, this.localOff(lsym.slot))
+                    if !lsym.arc_owned {
+                        this.recordArc(lsym)
+                    }
+                } else {
+                    this.be.copyW(v, this.localOff(lsym.slot))
+                }
             }
             return
         }
         /* *p = v：按地址写入 */
         if target.kind == "deref" {
+            if this.isArcTy(tt) {
+                this.emitRetain(v)
+            }
             var dp = this.genExpr(target.a)
             this.be.storeFld(dp, 0, v)
+            if ownsNew {
+                this.relTemp(vraw)
+            }
             return
         }
         if target.kind == "member" && target.sym != nil && target.sym.kind == "method" {
@@ -1291,7 +1560,32 @@ class Cg {
                 this.be.endArgs()
                 return
             }
+            /* 字段是持有者：以"字段声明类型"为准判断是否引用类型并 retain 新值。
+             * 解析阶段的右值常常还没有静态类型（n.b.ty 为 nil，如 n.name = tok.text），
+             * 只看右值会漏掉 retain，字段就成了借用 —— 一旦词法单元被回收，
+             * 字段里的字符串也跟着释放。 */
+            var fty = target.sym.ty
+            if fty != nil && this.isArcTy(fty) {
+                if n.b != nil && n.b.kind != "nil" {
+                    this.emitRetain(v)
+                }
+                /* 字段是持有者：覆盖前先放掉旧值（先 retain 新值，自赋值也安全） */
+                var fofs = this.allocTemp()
+                this.be.immW(fofs, target.sym.off)
+                var faddr = this.allocTemp()
+                this.be.arithW("+", base, fofs, faddr)
+                var oldv = this.allocTemp()
+                this.be.loadFld(faddr, 0, oldv)
+                this.relHolder(oldv)
+            } else if n.b != nil && this.isArcTy(n.b.ty) {
+                this.emitRetain(v)
+            }
             this.be.storeFld(base, target.sym.off, v)
+            /* 右值自带的计数归调用方：字段已经 retain 过一份，这里把临时量还掉，
+             * 否则每写一个字段就多一个引用（字段指向的对象越堆越多）。 */
+            if ownsNew {
+                this.relTemp(vraw)
+            }
             return
         }
         if target.kind == "index" {
@@ -1341,11 +1635,17 @@ class Cg {
                 this.be.addrOf(boxV, this.box1)
                 if useClass {
                     this.callMethodDirect(coll, ct.cls.name, "set", [boxK, boxV])
+                    if ownsNew {
+                        this.relTemp(vraw)
+                    }
                     return
                 }
                 this.be.placeArgs([coll, boxK, boxV], [false, false, false])
                 this.be.call(this.rt("yi_map_set"))
                 this.be.endArgs()
+                if ownsNew {
+                    this.relTemp(vraw)
+                }
                 return
             }
             this.boxInto(v, tt, this.box1)
@@ -1353,14 +1653,23 @@ class Cg {
             if useClass {
                 if this.isArrayCls(ct) {
                     this.inlineArrSet(coll, idx, boxV)
+                    if ownsNew {
+                        this.relTemp(vraw)
+                    }
                     return
                 }
                 this.callMethodDirect(coll, ct.cls.name, "set", [idx, boxV])
+                if ownsNew {
+                    this.relTemp(vraw)
+                }
                 return
             }
             this.be.placeArgs([coll, idx, boxV], [false, false, false])
             this.be.call(this.rt("yi_array_set"))
             this.be.endArgs()
+            if ownsNew {
+                this.relTemp(vraw)
+            }
             return
         }
     }
@@ -1794,8 +2103,43 @@ class Cg {
         this.be.call(this.rt("yi_new_object"))
         this.be.endArgs()
         this.be.takeRet(obj, false)
+        this.emitObjKind(obj, this.objKindOf(clsName))
         this.emitDefaults(kc, obj)
         return obj
+    }
+
+    /* 容器/内置类在对象头 flags（+16）里的 kind 标记：运行时 rt_destroy 据此
+     * 归还 data 缓冲与元素。用户类返回 Plain（只回收对象块本身）。 */
+    objKindOf(clsName: string): int {
+        if clsName == "Vector" || clsName == "List" {
+            return ObjKind.OkVector
+        }
+        if clsName == "Map" {
+            return ObjKind.OkMap
+        }
+        if clsName == "Set" {
+            return ObjKind.OkSet
+        }
+        if clsName == "Buffer" {
+            return ObjKind.OkBuffer
+        }
+        if clsName == "Array" {
+            return ObjKind.OkArray
+        }
+        if clsName == "Event" {
+            return ObjKind.OkEvent
+        }
+        return ObjKind.OkPlain
+    }
+
+    /* 写对象头 flags（+16）：Plain 不写（rt_new_object 已置 0） */
+    emitObjKind(obj: int, kind: int): void {
+        if kind == ObjKind.OkPlain {
+            return
+        }
+        var kt = this.allocTemp()
+        this.be.immW(kt, kind)
+        this.be.storeFld(obj, Off.Flags, kt)
     }
 
     /* 直接调用容器类方法（不做虚派发），返回 takeRet 槽（void 方法返回 0） */
@@ -1969,6 +2313,18 @@ class Cg {
         var i = 0
         for c in n.kids {
             var v = this.genExpr(c.a)
+            /* 环境槽是普通分配（不是对象），捕获值交给它持有：先 retain，
+             * 否则闭包内对捕获变量赋值时 release 旧值会减掉别人的计数。 */
+            var ct: T = nil
+            if c.sym != nil {
+                ct = c.sym.ty
+            }
+            if ct == nil && c.a != nil {
+                ct = c.a.ty
+            }
+            if this.isArcTy(ct) {
+                this.emitRetain(v)
+            }
             this.be.storeFld(env, 8 + i * 8, v)
             i += 1
         }
@@ -2041,6 +2397,7 @@ class Cg {
         this.be.call(this.rt("yi_new_object"))
         this.be.endArgs()
         this.be.takeRet(obj, false)
+        this.emitObjKind(obj, this.objKindOf(kc.name))
         this.emitDefaults(kc, obj)
         var initSym = kc.findMethod("init")
         if initSym != nil {
@@ -2049,8 +2406,12 @@ class Cg {
             offs.add(obj)
             floats.add(false)
             var ai = 0
+            var fsn: Vector<int> = []
             for a in n.params {
                 var v = this.genExpr(a)
+                if this.ownsResult(a) {
+                    fsn.add(v)
+                }
                 var isF = a.ty != nil && a.ty.kind == "float"
                 if ai < initSym.ptypes.length {
                     var want = initSym.ptypes[ai]
@@ -2075,6 +2436,7 @@ class Cg {
             this.be.call(this.sym(this.methodSymbol(kc, "init")))
             this.be.endArgs()
             this.be.takeRet(this.allocTemp(), false)
+            this.releaseFresh(fsn)
         }
         return obj
     }
@@ -2226,6 +2588,15 @@ class Cg {
             this.be.call(this.rt("yi_string_concat"))
             this.be.endArgs()
             this.be.takeRet(dst, false)
+            /* 两个操作数若是新建的临时字符串，拼接后归还（否则每次 "a"+b 漏两份） */
+            var fs3: Vector<int> = []
+            if this.ownsResult(n.a) {
+                fs3.add(la)
+            }
+            if this.ownsResult(n.b) {
+                fs3.add(lb)
+            }
+            this.releaseFresh(fs3)
             return dst
         }
         /* 原生数组拼接：a + b → 新数组（运行时按 esz 复制两段） */
@@ -2394,6 +2765,14 @@ class Cg {
             } else {
                 this.be.storeFld(addr, 0, v)
             }
+            /* 引用元素：数组持有引用，写入时 retain（新建值用完归还临时计数），
+             * 否则数组元素会被当成借用值，局部释放时提前回收 data。 */
+            if this.isArcTy(elemT) {
+                this.emitRetain(v)
+                if this.ownsResult(e) {
+                    this.relTemp(v)
+                }
+            }
             i += 1
         }
         return arr
@@ -2420,6 +2799,7 @@ class Cg {
         }
         var ba = this.allocTemp()
         var baSet = false
+        var fs: Vector<int> = []
         for e in n.kids {
             var v = this.genExpr(e)
             var vt = e.ty
@@ -2439,7 +2819,12 @@ class Cg {
                 this.be.call(this.rt("yi_array_add"))
                 this.be.endArgs()
             }
+            /* 元素是新建值：容器已经复制并 retain 过，临时量归还 */
+            if this.ownsResult(e) {
+                fs.add(v)
+            }
         }
+        this.releaseFresh(fs)
         return arr
     }
 
@@ -2457,6 +2842,8 @@ class Cg {
         var ka = this.allocTemp()
         var va = this.allocTemp()
         var kaSet = false
+        var fsk: Vector<int> = []
+        var fsv: Vector<int> = []
         for kv in n.kids {
             var k = this.genExpr(kv.a)
             var v = this.genExpr(kv.b)
@@ -2474,7 +2861,15 @@ class Cg {
                 this.be.call(this.rt("yi_map_set"))
                 this.be.endArgs()
             }
+            if this.ownsResult(kv.a) {
+                fsk.add(k)
+            }
+            if this.ownsResult(kv.b) {
+                fsv.add(v)
+            }
         }
+        this.releaseFresh(fsk)
+        this.releaseFresh(fsv)
         return m
     }
 
@@ -2582,9 +2977,13 @@ class Cg {
         if sym.kind == "func" {
             var offs: Vector<int> = []
             var floats: Vector<bool> = []
+            var fs: Vector<int> = []
             var fi = 0
             for a in n.params {
                 var v = this.genExpr(a)
+                if this.ownsResult(a) {
+                    fs.add(v)
+                }
                 var wantF: T = nil
                 if fi < n.ptys.length {
                     wantF = n.ptys[fi]
@@ -2610,6 +3009,7 @@ class Cg {
             this.be.endArgs()
             var dst = this.allocTemp()
             this.be.takeRet(dst, sym.ret != nil && sym.ret.kind == "float")
+            this.releaseFresh(fs)
             return dst
         }
         if sym.kind == "extern" {
@@ -2690,11 +3090,15 @@ class Cg {
          * 内部 rt_box_copy 调用（见 Vector.add）。 */
         var offs2: Vector<int> = []
         var floats2: Vector<bool> = []
+        var fs2: Vector<int> = []
         offs2.add(recv)
         floats2.add(false)
         var ai = 0
         for a in n.params {
             var v = this.genExpr(a)
+            if this.ownsResult(a) {
+                fs2.add(v)
+            }
             /* 形参是类型参数时必须传装箱指针；否则按实参替换后的类型转换 */
             var want: T = nil
             if ai < sym.ptypes.length {
@@ -2733,6 +3137,7 @@ class Cg {
             this.be.endArgs()
             var d1 = this.allocTemp()
             this.be.takeRet(d1, sym.ret != nil && sym.ret.kind == "float")
+            this.releaseFresh(fs2)
             return d1
         }
         if n.flag && this.cur_cls != nil && this.cur_cls.parent != nil {
@@ -2741,6 +3146,7 @@ class Cg {
             this.be.endArgs()
             var d2 = this.allocTemp()
             this.be.takeRet(d2, sym.ret != nil && sym.ret.kind == "float")
+            this.releaseFresh(fs2)
             return d2
         }
         if recvT != nil && recvT.kind == "tparam" && sym.owner != nil &&
@@ -2771,6 +3177,7 @@ class Cg {
             this.be.endArgs()
             var d5 = this.allocTemp()
             this.be.takeRet(d5, sym.ret != nil && sym.ret.kind == "float")
+            this.releaseFresh(fs2)
             return d5
         }
         if recvT != nil && recvT.kind == "iface" && recvT.cls != nil {
@@ -2797,6 +3204,7 @@ class Cg {
             this.be.endArgs()
             var d3 = this.allocTemp()
             this.be.takeRet(d3, sym.ret != nil && sym.ret.kind == "float")
+            this.releaseFresh(fs2)
             return d3
         }
         this.be.placeArgs(offs2, floats2)
@@ -2804,6 +3212,7 @@ class Cg {
         this.be.endArgs()
         var d4 = this.allocTemp()
         this.be.takeRet(d4, sym.ret != nil && sym.ret.kind == "float")
+        this.releaseFresh(fs2)
         return d4
     }
 
@@ -2816,12 +3225,20 @@ class Cg {
             var rv0 = this.genExpr(n.a.a)
             var rt0 = this.allocTemp()
             this.be.copyW(rv0, rt0)
+            /* 上下文是普通分配、生命周期跨线程：引用先 retain 住，
+             * 免得调用方作用域结束时释放掉任务还要读的值 */
+            if this.isArcTy(n.a.a.ty) {
+                this.emitRetain(rt0)
+            }
             vals.add(rt0)
         }
         for a in n.params {
             var v = this.genExpr(a)
             var tmp = this.allocTemp()
             this.be.copyW(v, tmp)
+            if this.isArcTy(a.ty) {
+                this.emitRetain(tmp)
+            }
             vals.add(tmp)
         }
         var cnt = this.allocTemp()
@@ -3040,6 +3457,20 @@ class Cg {
 
     /* ------------------------------------------------------------ 数据段 */
 
+    /* 类里（含基类链）是否有引用类型字段 */
+    hasArcFields(kc: KClass): bool {
+        var c = kc
+        while c != nil {
+            for f in c.fields {
+                if !f.is_static && f.ty != nil && this.isArcTy(f.ty) {
+                    return true
+                }
+            }
+            c = c.parent
+        }
+        return false
+    }
+
     genData(): void {
         this.emit("")
         this.be.sRo()
@@ -3121,6 +3552,9 @@ class Cg {
             } else {
                 this.be.emitWord("0")
             }
+            /* +72：字段回收助手槽。运行时 rt_destroy 会读它并在非 0 时调用，
+             * 因此每个描述符都必须写满 10 个 8 字节字段，没有助手就写 0。 */
+            this.be.emitWord("0")
             this.be.emitStr(this.clsNameLabel(kc), kc.name)
 
             if kc.vt_count > 0 {
@@ -3319,6 +3753,7 @@ class Cg {
         this.be.emitWord("0")
         this.be.emitWord("2")
         this.be.emitWord("0")          /* [64] 元数据指针（无 @meta 时为 0） */
+        this.be.emitWord("0")          /* [72] 字段回收助手（内置错误类型没有） */
         this.be.emitStr(".Lerrnm_" + name, name)
     }
 

@@ -64,3 +64,4 @@ dkms.conf
 /.tmp
 /logs
 *.dbg
+/bin

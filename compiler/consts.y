@@ -20,12 +20,29 @@ enum BoxTag: int {
 
 /* 运行时对象字段偏移 */
 enum Off: int {
+    Flags = 16,
     Kind = 24,
     Len = 32,
     Cap = 40,
     Data = 48,
     ESz = 56,
     ETag = 64
+}
+
+/* 对象头 flags（+16）里的"内置 kind"标记：创建方写入，运行时 rt_destroy
+ * 据此决定是否归还 data 缓冲与元素。用户类保持 OkPlain（只回收对象块本身）。
+ * 数值与 runtime/layout.y 的 RtKind 一一对应。
+ * 成员统一带 Ok 前缀：enum 成员名在全局可见，裸写 String/Vector 会遮蔽同名类。 */
+enum ObjKind: int {
+    OkPlain = 0,
+    OkString = 1,
+    OkVector = 2,
+    OkMap = 3,
+    OkSet = 4,
+    OkBuffer = 5,
+    OkError = 8,
+    OkEvent = 9,
+    OkArray = 10
 }
 
 /* 符号前缀（汇编层的命名约定） */

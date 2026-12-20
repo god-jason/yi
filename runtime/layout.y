@@ -23,8 +23,9 @@ export enum RtKind: int {
     Array = 10
 }
 
-/* 对象字段偏移 */
+/* 对象字段偏移（Flags 是对象头里由创建方写入的"内置 kind"标记） */
 export enum RtOff: int {
+    Flags = 16,
     Kind = 24,
     Len = 32,
     Cap = 40,

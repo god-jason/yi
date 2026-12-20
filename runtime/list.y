@@ -41,20 +41,27 @@ export class List<T> {
         this.reserve(this.len + 1)
         rt_box_copy(this.data + this.len * 16, v)
         this.len += 1
+        rt_coll_retainBox(this.data + (this.len - 1) * 16)
     }
 
     get(i: int): T {
         if i < 0 || i >= this.len {
             return rt_nil_box()
         }
-        return this.data + i * 16
+        var e = this.data + i * 16
+        /* 返回借用箱：补 retain，让调用方按"调用返回值自带计数"接管 */
+        rt_coll_retainBox(e)
+        return e
     }
 
     set(i: int, v: T): void {
         if i < 0 || i >= this.len {
             return
         }
-        rt_box_copy(this.data + i * 16, v)
+        var e = this.data + i * 16
+        /* 覆盖旧元素只 retain 新值，不释放旧值（旧值可能已被借用逃逸） */
+        rt_box_copy(e, v)
+        rt_coll_retainBox(e)
     }
 
     insert(i: int, v: T): void {
@@ -73,6 +80,7 @@ export class List<T> {
         }
         rt_box_copy(this.data + pos * 16, v)
         this.len += 1
+        rt_coll_retainBox(this.data + pos * 16)
     }
 
     remove(i: int): void {

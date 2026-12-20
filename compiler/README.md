@@ -60,6 +60,9 @@ bash compiler/build.sh        # 根目录执行
 ./bin/y.exe build                                  # 按当前目录的 y.mod 编译工程
 ./bin/y.exe clean                                  # 清理库缓存 .yar、输出文件（含 .dbg/.map）与中间产物
 ./bin/y.exe clean --cache-dir=build/mycache        # 只清理指定缓存目录
+./bin/y.exe run examples/hello.y                   # 编译并立即运行（产物在 compiler/build/tmp）
+./bin/y.exe run examples/hello.y -- a b            # -- 之后的参数传给目标程序
+./bin/y.exe run examples/hello.y --memleak         # 同上，并做内存泄漏检测
 ./bin/y.exe examples/hello.y -o out/hello.exe                       # 自带汇编 + 自带链接
 ./bin/y.exe examples/hello.y --arch x64 --platform linux -o out/hello   # 静态 ELF64
 ./bin/y.exe examples/hello.y --arch x86 --platform windows --emit=obj -o out/hello.o
@@ -79,6 +82,43 @@ bash compiler/build.sh        # 根目录执行
 ./bin/y.exe --noabi examples/hello.y -o out/hello.elf      # 裸机 ELF（无 CRT/系统调用）
 ./bin/y.exe --cache-dir=build/mycache examples/calc.y -o out/calc.exe
 ```
+
+### `y run` 与内存泄漏检测（`--memleak`）
+
+`y run` 等价于「编译 + 执行 + 透传退出码」：产物固定落在 `compiler/build/tmp/run_<名>`，
+编译器自身的提示信息在非 `-v` 时不打印，程序输出与退出码原样返回（可直接用于脚本断言）。
+
+`--memleak` 打开运行时的**存活块记账**：`rt_alloc`/`rt_free` 维护一张开放寻址哈希表
+（键 = 块头地址），`main` 主体开始前记一次基线，退出时只报告基线之外仍未释放的块：
+
+```
+yi: [leak] 运行期新增未释放 0 个块，0 字节（对象 0 个，超 64KiB 大块 0 个；启动基线 0 个块）
+yi: [leak] 未检测到内存泄漏
+```
+
+有泄漏时给出大小分布、类型分布（按对象头 kind）与类分布（按描述符里的类名）：
+
+```
+yi: [leak] 运行期新增未释放 202 个块，12960 字节（对象 202 个，…）
+yi: [leak] 大小分布： 32B×1 64B×200 128B×1
+yi: [leak] 类型分布：Object×200，String×1，Raw×1
+yi: [leak] 类分布：Node×200，RtObj×1
+```
+
+判定方法：同一程序跑不同规模的负载（如 `-- 1` 与 `-- 1000`），**数量不变**说明没有泄漏，
+只增不减即为泄漏（典型是循环引用 —— 引用计数回收不了，需要 `weak` 手工断开）。
+记账只在开启 `--memleak` 时进行，普通构建没有任何额外开销；报告档位的"启动基线"
+把运行时常驻对象与全局变量排除在外，避免误报。
+
+编译器自己也会在编译产物写完后**显式释放编译期结构**（`releaseCompileState`：断开
+AST 的 a/b/c/d/kids/params/tref/ty/sym、符号表的 decl/defNode/owner/ty、类表的成员表），
+再让 `--memleak` 的报告统计。设置 `YI_KEEP_STATE=1` 可跳过释放（排查"释放后行为变化"时用）。
+
+> 当前限制：`rt_release` 只把引用计数减到 0 并记账（`g_arc_destroy`），**暂不真正销毁对象**
+> （`rt_destroy` 未接回）。原因是代码生成侧的归属规则还没有恢复到"每个借用点都 retain"
+> 的强度，存在借用方与被借用方共享同一计数的情况，归零即回收会把别人手里的指针变成
+> 悬垂指针（随机段错误）。因此这一版的泄漏报告反映的是"未被释放的块"，teardown 负责
+> 把编译期结构的引用关系断开，回收要等归属规则补全后才会发生。
 
 ### 自带汇编器与链接器
 
@@ -135,7 +175,9 @@ interface Platform {              // 目标文件格式与工具链
 - 调用遵循 Win64：整数 `rcx/rdx/r8/r9`，浮点 `xmm0-3`，第 5 个起入栈；
 - 对象 = 24 字节头（type/rc/flags）+ 字段；类型描述符、vtable、接口表在 `.data` 生成；
 - 虚调用查 vtable，接口调用查 `yi_itab`，`new` 先写字段默认值再调用 `init`；
-- 暂不插入 `retain/release`（没有 ARC，对象生命周期交给运行时，暂不回收）。
+- ARC：局部变量/字段/全局/闭包捕获/容器元素持有计数，作用域退出、字段覆写、容器销毁、
+  返回值与临时量处插入 `rt_retain`/`rt_release`（保守策略：宁可多留，不可提前释放）；
+  循环引用不回收（需 `weak` 或追踪式 GC）。详见 [runtime/rt_obj.y](../runtime/rt_obj.y)。
 
 ### 编译缓存（`.yar`）
 
@@ -275,7 +317,7 @@ export var g_count: int = 0
   解释，裸函数名报 `S0062`；用匿名函数包装或接口）
 - 类型：`Ptr<T>`/`&`/`*`/`unsafe`、固定长度数组 `T[N]`（按动态数组处理）、
   `Object` 根类型（按 `any`）、`int8/16/32`、`float32`（统一 64 位存储）
-- 类与接口：泛型 Interface、ARC（引用计数）
+- 类与接口：泛型 Interface、循环引用的自动回收（ARC 已生效，环需 `weak` 手工断开）
 - 并发：`run`、`Task` API（除 `await` 外）、事件总线
 - 模块：ELF 导出表、导出名改写、Struct/Ptr 的 C 映射、链接外部静态库
 - 集合：函数式 `map/filter/reduce`（可用 Lambda 手写）

@@ -63,6 +63,8 @@ export class Array<T> {
         var bp = rt_alloc(16)
         Memory.store(bp, 0, this.etag)
         Memory.store(bp, 8, this.loadRaw(i))
+        /* 借用元素：补 retain，让调用方按"调用返回值自带计数"接管 */
+        rt_coll_retainBox(bp)
         return bp
     }
 
@@ -105,7 +107,12 @@ export class Array<T> {
     }
 
     set(i: int, v: T): void {
-        this.storeRaw(i, Memory.load(v, 8))
+        var raw = Memory.load(v, 8)
+        /* 引用元素：数组持有引用，写入时 retain（覆盖旧值不释放，避免借用逃逸） */
+        if this.etag == RtTag.Ref {
+            rt_retain(raw)
+        }
+        this.storeRaw(i, raw)
     }
 
     last(): T {

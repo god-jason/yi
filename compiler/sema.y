@@ -124,6 +124,8 @@ class Sym {
     /* private：仅声明所在文件（顶层）或所在类（成员）可见 */
     var priv: bool = false
     var src: string = ""
+    /* codegen 用：该局部变量在作用域里"持有"一个引用计数（离开作用域时 release） */
+    var arc_owned: bool = false
 
     init(name: string, kind: string) {
         this.name = name
