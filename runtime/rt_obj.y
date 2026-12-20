@@ -58,11 +58,6 @@ export function rt_release(o: int): void {
         return
     }
     var rc = Memory.load(o, 8)
-    if g_arc_dbg == 2 && g_arc_dbg_n < 24 {
-        g_arc_dbg_n += 1
-        rt_write_out("arc rc=" + rt_string_from_i64(rc) +
-                     " kind=" + rt_string_from_i64(Memory.load(o, 16)) + "\n")
-    }
     if rc <= 0 {
         /* 已经归零还来 release：说明前面有地方多减了一次 */
         g_arc_over += 1
@@ -105,9 +100,8 @@ export var g_arc_fields: int = 0
  * 归零销毁如果踩到"还有人引用"的对象，通常先在这里留下痕迹。 */
 export var g_arc_over: int = 0
 export var g_arc_bare: int = 0
-/* ARC 自检输出开关（0 关，2 打印每次 release 的计数） */
+/* ARC 自检输出开关（0 关，非 0 打印 over-release / non-object / rc0 诊断） */
 export var g_arc_dbg: int = 0
-var g_arc_dbg_n: int = 0
 
 /* ARC 控制入口（类静态方法：编译器源码可以直接调用，普通运行时函数
  * 不在编译器文件的可见范围内）。 */

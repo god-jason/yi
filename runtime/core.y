@@ -67,14 +67,15 @@ export var g_mem_big: int = 0
  * 具体动作在平台层（Windows 切 UTF-8 控制台代码页，Linux 为空操作）。 */
 export function rt_init(): void {
     rt_plat_init()
-    /* 运行时级开关在这里给默认值：runtime 文件的全局初始化器不参与入口初始化
-     * （写成 `var x: int = 1` 不会生效），必须在 rt_init 里显式赋值。
-     * g_arc_free 默认 0（不逐点回收），编译器在拆解编译期状态时通过
-     * Arc.beginTeardown() 打开它 —— 那时不会再有借用，可以安全回收。 */
+    /* runtime 文件的全局初始化器不参与入口初始化（写成 `var x: int = 0x...` 不生效），
+     * 所以带初值的运行时变量必须在这里显式赋值 —— 否则块标记会退化成 0，
+     * rt_free / rt_is_obj 的校验形同虚设，会把内部指针当块起点二次释放。 */
+    RT_BLOCK_MAGIC = 0x59494F424C4B
+    RT_OBJ_MAGIC = 0x59494F424F424A
     /* 逐点回收默认关闭：代码生成侧的归属规则已完整（写入方 retain、调用返回值
      * 接管、返回值移动语义），但编译器自身仍有个别借用值未记账的地方，归零即
-     * 回收会在汇编阶段踩到悬垂指针。需要时由程序显式调用 Arc.beginTeardown()
-     * 打开（此时不会再有借用），或改成 1 做全量验证。 */
+     * 回收会在汇编阶段踩到悬垂指针（详见 compiler/README.md 的"ARC 现状"）。
+     * 程序需要在退出前真正归还内存时，可以调用 Arc.beginTeardown() 打开。 */
     g_arc_free = 0
 }
 

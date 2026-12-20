@@ -1,0 +1,294 @@
+# YI 语言编译器 v1.0
+
+本文描述 YI 编译器的**内部设计**。语法规范见 [YI语言设计文档v1.0.md](YI语言设计文档v1.0.md)，
+调试器见 [YI语言调试器v1.0.md](YI语言调试器v1.0.md)。
+
+YI 编译器是**自举**的：编译器本身用 YI 语言写成，不依赖初代编译器的 C 运行时，
+也不依赖外部汇编器/链接器——它自己做词法、语法、语义分析、五种架构的机器码编码、
+COFF 目标文件写出与映像链接。
+
+---
+
+## 1. 自举链
+
+```
+stage-0：初代编译器（C 实现）        bootstrap/ → bs-yi.exe（自带 C 运行时 libyirt.a）
+stage-1：用初代编译器编译 YI 编译器   bs-yi.exe compiler/*.y → build/yi.exe
+stage-2：正式编译器编译自身（验证）    build/yi.exe compiler/*.y → yi-self.exe
+stage-3：自举产物再次编译自身（不动点） yi-self.exe compiler/*.y → yi-self2.exe
+```
+
+实测 stage-2 与 stage-3 产物字节一致，自举已收敛；全过程只调用 `yi` 自己。
+
+```bash
+xmake -P bootstrap            # stage-0
+bash compiler/build.sh        # 一键构建到 bin/y.exe
+./bin/y.exe examples/hello.y -o out/hello.exe
+./bin/y.exe build             # 按当前目录 y.mod 编译工程
+```
+
+---
+
+## 2. 目录结构
+
+| 目录 | 内容 | 产物 |
+| --- | --- | --- |
+| `bootstrap/` | 初代编译器（C 实现，stage-0） | `bootstrap/bs-yi.exe` |
+| `compiler/` | 正式编译器（YI 实现，自带后端） | `build/yi.exe` |
+| `runtime/` | 内置类型运行时（YI 实现） | 随用户程序一起编译 |
+| `modules/` | 标准库（YI 实现，Windows 优先） | `.yo` 目标文件 |
+| `debugger/` | 调试器（YI 实现） | `bin/ydb.exe` / `bin/ydbd.exe` |
+| `examples/` | 示例与测试程序 | 可执行文件 |
+
+---
+
+## 3. 编译管线
+
+```
+源文件收集（平台后缀 + 运行时源码）
+  → 词法（lexer.y，逐字符扫描，产出 Token）
+  → 语法（parser.y，完整 AST）
+  → 语义（sema.y，类型/布局/虚表/接口表）
+  → 优化（opt.y，AST 级：常量折叠/传播/死代码/强度削弱/内联）
+  → 机器码编码（按目标架构的自带汇编器，写 COFF 目标文件）
+  → 链接（pe.y 出 PE32+，elf.y 出 ELF64 静态可执行文件）
+```
+
+### 3.1 编译器源文件
+
+| 文件 | 职责 |
+| --- | --- |
+| `lexer.y` | 词法分析，关键字/运算符/字面量 |
+| `parser.y` | 语法分析，AST 构建 |
+| `sema.y` | 语义分析：类型解析、类布局、虚表、接口表、单态化 |
+| `opt.y` | AST 优化器：折叠、传播、死代码、强度削弱、内联 |
+| `codegen.y` | 代码生成：AST → 汇编文本（经 backend 抽象操作） |
+| `backend.y` / `backend_*.y` | 后端接口 + 五架构实现 |
+| `asm_*.y` | 五架构汇编器（文本 → 机器码/COFF） |
+| `coff.y` | COFF 目标文件格式 |
+| `pe.y` | PE32+ 链接器 |
+| `elf.y` | ELF64 链接器 |
+| `diag.y` | 诊断（错误/警告收集与格式化） |
+| `consts.y` | 编译期常量（BoxTag / Off / ObjKind / SymPrefix） |
+| `target.y` | 目标三元组矩阵 |
+| `platform.y` | 平台差异（OS/可执行后缀/工具链） |
+| `mod.y` | `y.mod` 工程文件解析 |
+| `cache.y` | 库缓存（`.yar`） |
+| `main.y` | 入口：CLI、管线调度 |
+
+---
+
+## 4. 目标矩阵
+
+20 个目标三元组（`target.y`），架构 × 平台：
+
+| 平台 | x64 | x86 | arm64 | arm | riscv |
+| --- | --- | --- | --- | --- | --- |
+| windows-gnu | ✅ 全链路 | 汇编 | 汇编 | 汇编 | 汇编 |
+| linux-gnu | 链接 ELF | 汇编 | 汇编 | 汇编 | 汇编 |
+| darwin | 汇编 | 汇编 | 汇编 | 汇编 | 汇编 |
+| none（裸机） | 链接 ELF | 汇编 | 汇编 | 汇编 | 汇编 |
+
+- ✅ = 后端完整（可编译 + 链接）；「汇编」= 只能 `--emit=asm/obj`，链接器尚未实现。
+- `none` 平台无 CRT、无系统调用、无导入表。
+- 当前只有 `x86_64-windows-gnu` 与 `x86_64-linux-gnu` 全链路可用（见 `main.y` 的 `nativeX64`）。
+
+---
+
+## 5. 后端架构
+
+### 5.1 分层
+
+代码生成器只面向「栈槽 + 抽象操作」：每个值占一个 8 字节帧槽，后端把抽象操作
+翻译成具体指令（`backend.y:5-13`）。
+
+```
+codegen.y（AST → 抽象操作）
+  → backend.y（AsmBackend 接口，52 方法）
+  → backend_*.y（五架构实现：prologue/epilogue/placeArgs/算术/比较/调用）
+  → asm_*.y（汇编器：文本 → 机器码 + 重定位）
+  → coff.y → pe.y / elf.y
+```
+
+### 5.2 五架构后端
+
+| 后端 | 目标 |
+| --- | --- |
+| `backend_x64.y` + `asm_x64.y` | x86-64 |
+| `backend_x86.y` + `asm_x86.y` | x86（32 位） |
+| `backend_arm64.y` + `asm_arm64.y` | AArch64 |
+| `backend_arm.y` + `asm_arm.y` | ARMv7 |
+| `backend_riscv.y` + `asm_riscv.y` | RISC-V 64 |
+
+### 5.3 调用约定
+
+- **Win64**：整型参数 `rcx/rdx/r8/r9`，浮点 `xmm0-3`，32 字节 shadow space，额外参数入栈。
+- **SysV**：整型参数 `rdi/rsi/rdx/rcx/r8/r9`，浮点 8 个 xmm 寄存器。
+- 返回值 `rax` / `xmm0`。
+- 每函数固定帧指针 `rbp`，prologue/epilogue 完整。
+- x86-64 的 Windows/Linux 目标不调用 `gcc`：汇编与链接都由 YI 代码完成。
+
+### 5.4 运行时符号映射
+
+自举模式下，`codegen.y:128-140` 的 `rt()` 把 `yi_xxx` 改写成 `_YI_F_rt_xxx`
+（若原名已带 `rt_` 前缀则直接用 `_YI_F_xxx`）。符号前缀集中定义在 `consts.y`：
+
+| 前缀 | 含义 |
+| --- | --- |
+| `_YI_F_` | 函数 |
+| `_YI_T_` | 类型描述符 |
+| `_YI_M_` | 类方法 |
+| `_YI_VT_` | 虚表 |
+| `_YI_G_` | 全局变量 |
+
+---
+
+## 6. 优化器
+
+`opt.y` 是 AST 级优化器（语义分析之后、代码生成之前），默认 `-O2`：
+
+1. 常量折叠：整型 `+ - * / % & | ^ << >>` 与比较、布尔、一元运算
+2. 字符串字面量拼接：`"a" + "b"` → `"ab"`
+3. 代数化简：`x+0 x-0 x*1 x*0 x/1 x&0 x|0 x^0 x<<0 !(!x) -(-x)`
+4. 常量分支：`if` 常量条件只留被选分支、`while false` 删除
+5. 常量安全：除 0 / -1、移位越界、溢出运算不折叠
+6. 局部常量传播、死代码消除、强度削弱（2 的幂乘除模）、`inline` 展开
+
+优化等级：`-O0`（关）/ `-O1` / `-O2`（默认）/ `-O3`；`-Os` / `-Oz` 体积优先。
+
+---
+
+## 7. 对象布局与装箱
+
+运行时对象统一 24 字节对象头（`runtime/layout.y` + `compiler/consts.y`）：
+
+```
+偏移  字段
++16   flags（内置 kind 标记）
++24   kind    （对象类型号）
++32   len
++40   cap
++48   data
++56   esz     （原生数组元素宽度）
++64   etag    （原生数组元素标签）
+```
+
+16 字节装箱值 `{tag, payload}`，tag 定义（`consts.y` 的 `BoxTag`）：
+
+| tag | 含义 |
+| --- | --- |
+| 0 | nil |
+| 1 | bool |
+| 2 | int |
+| 3 | uint |
+| 4 | float |
+| 5 | 引用（对象指针） |
+
+对象 kind（`ObjKind`）：1=String 2=Vector 3=Map 4=Set 5=Buffer 8=Error 9=Event 10=Array。
+
+---
+
+## 8. 运行时
+
+运行时由 YI 实现（`runtime/*.y`），随用户程序一起编译，不单独链接。源码按职责拆分：
+
+| 文件 | 职责 |
+| --- | --- |
+| `core.y` | 堆分配、输出、任务上下文、启动 |
+| `rt_string.y` | 字符串构造/比较/拼接/解析 |
+| `rt_box.y` | 装箱/拆箱 |
+| `rt_obj.y` | 对象模型、反射、接口表 |
+| `rt_print.y` | 值格式化/打印 |
+| `rt_test.y` | 断言/panic/测试运行器 |
+| `layout.y` | 对象布局常量 |
+| `coll_common.y` | 集合公共逻辑（sameBox/hashBox 等） |
+| `vector.y` `array.y` `list.y` `map.y` `set.y` `buffer.y` `bytes.y` `error.y` `event.y` | 各容器/类型 |
+| `sys.y` `sys_*.y` | 平台系统封装 |
+| `plat_*.y` | 平台层（分配/任务/内存原语） |
+
+内存：bump 分配器（1MiB 整块申请），无 GC，对象退出进程时由 OS 回收。
+
+---
+
+## 9. 诊断
+
+`diag.y` 统一收集错误/警告，格式与初代编译器一致：
+
+```
+file:line:col: error[CODE]: message
+```
+
+错误码前缀：`L` 词法、`P` 语法、`S` 语义、`C` 命令行、`A` 汇编。
+
+---
+
+## 10. 命令行
+
+```
+用法: y [选项] <入口.y> [更多.y ...]
+      y build [选项]     按当前目录的 y.mod 编译工程
+      y clean [选项]     清理库缓存、输出与中间产物
+      y run <文件.y> [选项] [-- 程序参数]
+                         编译并立即运行
+
+选项:
+  -o <文件>          指定输出文件
+  --arch <架构>      目标架构：x64 / x86 / arm64 / arm / riscv（默认 x64）
+  --platform <平台>  目标平台：windows / linux / darwin / none
+  --noabi            不依赖任何 ABI/CRT（等价 --platform none）
+  --target <目标>    目标三元组或 arch-os 简写
+  --list-targets     打印目标矩阵
+  --no-opt           关闭优化器
+  -O0/-O1/-O2/-O3    优化等级（默认 -O2）
+  -Os / -Oz          体积优先
+  --emit=tokens      输出词法单元
+  --emit=ast         输出语法树
+  --emit=asm         只生成汇编文本
+  --emit=obj         只生成 COFF 目标文件
+  --emit=check       仅做词法/语法/语义检查
+  --lib              库方式编译（不要求 main，产出 .yo）
+  --test             启用 test 块
+  --leak-check       目标程序退出前打印内存分配统计
+  --memleak          检测内存泄漏
+  --keep             保留 .s/.o 中间文件
+  -v, --verbose      显示过程
+  --version          显示版本
+  -h, --help         显示帮助
+```
+
+---
+
+## 11. 工程文件（y.mod）
+
+```yaml
+name: ydb
+version: 1.0.0
+description: YI 调试器前端
+arch: x64
+platform: windows
+entry: yidbg.y
+output: ../bin/ydb.exe
+sources:
+  - yidbg.y
+  - dbg_sym.y
+  - ../modules/net/net.y
+```
+
+平台相关源文件按后缀自动选择：`foo_windows.y` / `foo_linux.y` / `foo_darwin.y` / `foo_none.y`。
+
+---
+
+## 12. 库缓存
+
+`cache.y` 实现 `.yar` 库缓存：把 runtime 与 modules 的编译结果按哈希缓存，
+避免每次都重编。`--cache-dir` 指定目录，`--no-cache` 关闭。
+
+---
+
+## 13. 已知限制
+
+- 仅 x64 的 Windows/Linux 全链路可用，其它架构只有汇编器（链接器未实现）。
+- 无独立 IR：AST 直接生成机器码（设计文档规划 HIR/YIR/LIR 三层，尚未落地）。
+- 泛型按擦除处理，无单态化专门优化。
+- 内存无 GC，对象不回收（bump 分配器）。
+- `async/await` 在 Windows 是真线程，Linux/裸机同步退化。
