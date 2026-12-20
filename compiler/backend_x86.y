@@ -443,6 +443,35 @@ class X86Backend implements AsmBackend {
         }
     }
 
+    /* 容器元素寻址：越界跳到 lbad，否则 dst = data + idx*16 */
+    /* 容器元素寻址：越界跳到 lbad，否则 dst = data + idx*stride */
+    elemAddr(coll: int, idx: int, stride: int, dst: int, lbad: string): void {
+        this.e("  movl " + (string)coll + "(%ebp), %eax")
+        this.e("  movl " + (string)idx + "(%ebp), %ecx")
+        this.e("  movl 32(%eax), %edx")
+        this.e("  cmpl %edx, %ecx")
+        this.e("  jae " + lbad)
+        this.e("  movl $" + (string)stride + ", %edx")
+        this.e("  imull %edx, %ecx")
+        this.e("  movl 48(%eax), %edx")
+        this.e("  addl %edx, %ecx")
+        this.e("  movl %ecx, " + (string)dst + "(%ebp)")
+    }
+
+    /* 原生数组元素寻址：元素宽度取对象头 ESz(56) */
+    elemAddrN(coll: int, idx: int, dst: int, lbad: string): void {
+        this.e("  movl " + (string)coll + "(%ebp), %eax")
+        this.e("  movl " + (string)idx + "(%ebp), %ecx")
+        this.e("  movl 32(%eax), %edx")
+        this.e("  cmpl %edx, %ecx")
+        this.e("  jae " + lbad)
+        this.e("  movl 56(%eax), %edx")
+        this.e("  imull %edx, %ecx")
+        this.e("  movl 48(%eax), %edx")
+        this.e("  addl %edx, %ecx")
+        this.e("  movl %ecx, " + (string)dst + "(%ebp)")
+    }
+
     addrOf(dst: int, off: int): void {
         this.e("  leal " + (string)off + "(%ebp), %eax")
         this.e("  movl %eax, " + (string)dst + "(%ebp)")

@@ -425,6 +425,32 @@ class RiscvBackend implements AsmBackend {
         }
     }
 
+    /* 容器元素寻址：越界跳到 lbad，否则 dst = data + idx*stride */
+    elemAddr(coll: int, idx: int, stride: int, dst: int, lbad: string): void {
+        this.ldSlot(coll, "t0")
+        this.ldSlot(idx, "t1")
+        this.e("  ld t2, 32(t0)")
+        this.e("  bgeu t1, t2, " + lbad)
+        this.e("  li t2, " + (string)stride)
+        this.e("  mul t1, t1, t2")
+        this.e("  ld t0, 48(t0)")
+        this.e("  add t1, t0, t1")
+        this.stSlot(dst, "t1")
+    }
+
+    /* 原生数组元素寻址：元素宽度取对象头 ESz(56) */
+    elemAddrN(coll: int, idx: int, dst: int, lbad: string): void {
+        this.ldSlot(coll, "t0")
+        this.ldSlot(idx, "t1")
+        this.e("  ld t2, 32(t0)")
+        this.e("  bgeu t1, t2, " + lbad)
+        this.e("  ld t2, 56(t0)")
+        this.e("  mul t1, t1, t2")
+        this.e("  ld t0, 48(t0)")
+        this.e("  add t1, t0, t1")
+        this.stSlot(dst, "t1")
+    }
+
     addrOf(dst: int, off: int): void {
         this.slotAddr(off, "t0")
         this.stSlot(dst, "t0")

@@ -427,6 +427,34 @@ class ArmBackend implements AsmBackend {
         }
     }
 
+    /* 容器元素寻址：越界跳到 lbad，否则 dst = data + idx*stride */
+    elemAddr(coll: int, idx: int, stride: int, dst: int, lbad: string): void {
+        this.ldSlot(coll, "r4")
+        this.ldSlot(idx, "r5")
+        this.e("  ldr r6, [r4, #32]")
+        this.e("  cmp r5, r6")
+        this.e("  bhs " + lbad)
+        this.e("  movw r6, #" + (string)stride)
+        this.e("  mul r5, r5, r6")
+        this.e("  ldr r4, [r4, #48]")
+        this.e("  add r5, r4, r5")
+        this.stSlot(dst, "r5")
+    }
+
+    /* 原生数组元素寻址：元素宽度取对象头 ESz(56) */
+    elemAddrN(coll: int, idx: int, dst: int, lbad: string): void {
+        this.ldSlot(coll, "r4")
+        this.ldSlot(idx, "r5")
+        this.e("  ldr r6, [r4, #32]")
+        this.e("  cmp r5, r6")
+        this.e("  bhs " + lbad)
+        this.e("  ldr r6, [r4, #56]")
+        this.e("  mul r5, r5, r6")
+        this.e("  ldr r4, [r4, #48]")
+        this.e("  add r5, r4, r5")
+        this.stSlot(dst, "r5")
+    }
+
     addrOf(dst: int, off: int): void {
         var a = -off
         this.e("  movw r4, #" + (string)(a % 65536))

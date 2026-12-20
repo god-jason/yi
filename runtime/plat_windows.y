@@ -40,10 +40,7 @@ var g_write_done: int = 0
 export function rt_plat_init(): void {
     SetConsoleOutputCP(65001)
     SetConsoleCP(65001)
-    /* 堆锁：必须在任何线程创建之前建立 */
-    if g_heap_mutex == 0 {
-        g_heap_mutex = CreateMutexA(0, 0, 0)
-    }
+    /* 堆锁句柄不在这里建：单线程程序不需要加锁，见 rt_heap_mutex_init */
 }
 
 export function rt_plat_alloc(n: int): int {
@@ -173,6 +170,7 @@ export function rt_task_spawn(thunk: int, ctx: int): int {
     if thunk == 0 {
         return 0
     }
+    rt_heap_mutex_init()
     return CreateThread(0, 0, thunk, ctx, 0, 0)
 }
 
@@ -187,6 +185,7 @@ export function rt_task_start(env: int): int {
     if env == 0 {
         return 0
     }
+    rt_heap_mutex_init()
     return CreateThread(0, 0, Memory.fnAddr(rt_task_entry), env, 0, 0)
 }
 
@@ -201,7 +200,15 @@ export function rt_task_join(h: int): void {
 
 /* ------------------------------------------------------- 堆分配锁
  * 多线程共享 bump 分配器：用进程内互斥量把 rt_alloc 串行化。
- * 句柄在 rt_plat_init 里（主线程、起线程之前）创建，避免竞态。 */
+ * 句柄在"第一次真正起线程"时创建（此时仍是单线程，避免竞态）：单线程程序
+ * 全程不加锁 —— 内核互斥量一次加解锁约 1~2 微秒，摊到每次 rt_alloc 上会让
+ * 分配密集的程序慢 10 倍以上（基准 string/obj/hashstr 直接受影响）。 */
+export function rt_heap_mutex_init(): void {
+    if g_heap_mutex == 0 {
+        g_heap_mutex = CreateMutexA(0, 0, 0)
+    }
+}
+
 export function rt_heap_lock(): void {
     if g_heap_mutex == 0 {
         return

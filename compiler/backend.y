@@ -79,6 +79,13 @@ interface AsmBackend {
     // 带运行时索引的访存（byte=true 读/写 1 字节，否则 8 字节）
     loadIdx(baseSlot: int, offSlot: int, dst: int, byte: bool): void
     storeIdx(baseSlot: int, offSlot: int, src: int, byte: bool): void
+    /* 容器元素寻址：越界（无符号 idx >= len，一并覆盖 idx < 0）跳到 lbad，
+     * 否则 dst = 容器数据区 + idx * stride。
+     * Vector/Array/Set 的元素是 16 字节装箱值（stride=16），
+     * Buffer / String 是 1 字节元素（stride=1）。 */
+    elemAddr(coll: int, idx: int, stride: int, dst: int, lbad: string): void
+    /* 同上，但元素宽度取自原生数组对象头里的 ESz 字段（int[] / byte[] 等） */
+    elemAddrN(coll: int, idx: int, dst: int, lbad: string): void
     addrOf(dst: int, off: int): void
     addrSym(dst: int, sym: string): void
     ldSymD(dst: int, label: string): void

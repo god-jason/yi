@@ -1172,31 +1172,21 @@ class Cg {
             return
         }
 
-        /* 原生数组：按下标顺序读元素值（esz、data 取自对象头） */
+        /* 原生数组：按下标顺序读元素值（元素宽度取自对象头 ESz） */
         if it.kind == "narr" {
             var coll0 = this.genExpr(iter)
             if iter.ty != nil && iter.ty.kind == "gen" && iter.ty.elem != nil {
                 coll0 = this.convert(coll0, iter.ty, iter.ty.elem)
             }
-            var len0 = this.allocTemp()
-            this.be.loadFld(coll0, Off.Len, len0)
             var idx0 = this.allocTemp()
             this.be.immW(idx0, 0)
-            var dv0 = this.allocTemp()
-            this.be.loadFld(coll0, Off.Data, dv0)
-            var esz0 = this.allocTemp()
-            this.be.loadFld(coll0, Off.ESz, esz0)
-            var zero0 = this.allocTemp()
-            this.be.immW(zero0, 0)
             this.be.lbl(condL)
-            this.be.brCmpW(">=", idx0, len0, endL)
-            var off0 = this.allocTemp()
-            this.be.arithW("*", idx0, esz0, off0)
+            /* 越界直接结束循环；边界检查与地址计算合并为一条后端操作 */
             var addr0 = this.allocTemp()
-            this.be.arithW("+", dv0, off0, addr0)
+            this.be.elemAddrN(coll0, idx0, addr0, endL)
             var raw0 = this.allocTemp()
             if it.esz == 1 {
-                this.be.loadIdx(addr0, zero0, raw0, true)
+                this.be.loadIdx(addr0, this.zero, raw0, true)
             } else {
                 this.be.loadFld(addr0, 0, raw0)
             }
@@ -1605,21 +1595,11 @@ class Cg {
             /* 原生数组：按下标直接写元素值（越界忽略） */
             if ct != nil && ct.kind == "narr" {
                 var skip0 = this.newLabel()
-                var lenv1 = this.allocTemp()
-                this.be.loadFld(coll, Off.Len, lenv1)
-                var z1 = this.allocTemp()
-                this.be.immW(z1, 0)
-                this.be.brCmpW("<", idx, z1, skip0)
-                this.be.brCmpW(">=", idx, lenv1, skip0)
-                var dv1 = this.allocTemp()
-                this.be.loadFld(coll, Off.Data, dv1)
-                var eszv1 = this.allocTemp()
-                this.be.loadFld(coll, Off.ESz, eszv1)
-                var off1 = this.allocTemp()
-                this.be.arithW("*", idx, eszv1, off1)
                 var addr1 = this.allocTemp()
-                this.be.arithW("+", dv1, off1, addr1)
+                this.be.elemAddrN(coll, idx, addr1, skip0)
                 if ct.esz == 1 {
+                    var z1 = this.allocTemp()
+                    this.be.immW(z1, 0)
                     this.be.storeIdx(addr1, z1, v, true)
                 } else {
                     this.be.storeFld(addr1, 0, v)
@@ -1991,21 +1971,12 @@ class Cg {
         if ct != nil && ct.kind == "narr" {
             var bad0 = this.newLabel()
             var fin0 = this.newLabel()
-            var lenv0 = this.allocTemp()
-            this.be.loadFld(coll, Off.Len, lenv0)
-            var z0 = this.allocTemp()
-            this.be.immW(z0, 0)
-            this.be.brCmpW("<", idx, z0, bad0)
-            this.be.brCmpW(">=", idx, lenv0, bad0)
-            var dv0 = this.allocTemp()
-            this.be.loadFld(coll, Off.Data, dv0)
-            var eszv = this.allocTemp()
-            this.be.loadFld(coll, Off.ESz, eszv)
-            var off0 = this.allocTemp()
-            this.be.arithW("*", idx, eszv, off0)
             var addr0 = this.allocTemp()
-            this.be.arithW("+", dv0, off0, addr0)
+            /* 边界检查 + 地址计算合成一条后端操作（步长取对象头 ESz） */
+            this.be.elemAddrN(coll, idx, addr0, bad0)
             if ct.esz == 1 {
+                var z0 = this.allocTemp()
+                this.be.immW(z0, 0)
                 this.be.loadIdx(addr0, z0, dst, true)
             } else {
                 this.be.loadFld(addr0, 0, dst)
@@ -2195,26 +2166,38 @@ class Cg {
         return this.isArrayK(t.cls)
     }
 
+    /* 字节级元素读（String.charCodeAt / Buffer.getUint8）：
+     * 越界取 badv（charCodeAt 是 -1，getUint8 是 0） */
+    inlineByteGet(coll: int, idx: int, badv: int): int {
+        var bad = this.newLabel()
+        var fin = this.newLabel()
+        var addr = this.allocTemp()
+        this.be.elemAddr(coll, idx, 1, addr, bad)
+        var out = this.allocTemp()
+        this.be.loadIdx(addr, this.zero, out, true)
+        this.be.jmp(fin)
+        this.be.lbl(bad)
+        this.be.immW(out, badv)
+        this.be.lbl(fin)
+        return out
+    }
+
+    /* 字节级元素写（Buffer.setUint8）：越界忽略 */
+    inlineByteSet(coll: int, idx: int, v: int): void {
+        var skip = this.newLabel()
+        var addr = this.allocTemp()
+        this.be.elemAddr(coll, idx, 1, addr, skip)
+        this.be.storeIdx(addr, this.zero, v, true)
+        this.be.lbl(skip)
+    }
+
     /* 取元素箱地址：越界返回 rt_nil_box()（与 Vector.get 语义一致） */
     inlineArrGet(coll: int, idx: int): int {
         var bad = this.newLabel()
         var fin = this.newLabel()
         var out = this.allocTemp()
-        var lenv = this.allocTemp()
-        this.be.loadFld(coll, Off.Len, lenv)
-        var z = this.allocTemp()
-        this.be.immW(z, 0)
-        this.be.brCmpW("<", idx, z, bad)
-        this.be.brCmpW(">=", idx, lenv, bad)
-        var dv = this.allocTemp()
-        this.be.loadFld(coll, Off.Data, dv)
-        var sixteenth = this.allocTemp()
-        this.be.immW(sixteenth, 16)
-        var off = this.allocTemp()
-        this.be.arithW("*", idx, sixteenth, off)
-        var addr = this.allocTemp()
-        this.be.arithW("+", dv, off, addr)
-        this.be.copyW(addr, out)
+        /* 边界检查 + 地址计算合成一条后端操作（元素是 16 字节装箱值） */
+        this.be.elemAddr(coll, idx, 16, out, bad)
         this.be.jmp(fin)
         this.be.lbl(bad)
         this.be.call(this.rt("yi_nil_box"))
@@ -2226,20 +2209,9 @@ class Cg {
     /* 写元素：越界直接忽略（与 Vector.set 语义一致）；boxPtr 指向 16 字节箱 */
     inlineArrSet(coll: int, idx: int, boxPtr: int): void {
         var skip = this.newLabel()
-        var lenv = this.allocTemp()
-        this.be.loadFld(coll, Off.Len, lenv)
-        var z = this.allocTemp()
-        this.be.immW(z, 0)
-        this.be.brCmpW("<", idx, z, skip)
-        this.be.brCmpW(">=", idx, lenv, skip)
-        var dv = this.allocTemp()
-        this.be.loadFld(coll, Off.Data, dv)
-        var sixteenth = this.allocTemp()
-        this.be.immW(sixteenth, 16)
-        var off = this.allocTemp()
-        this.be.arithW("*", idx, sixteenth, off)
         var addr = this.allocTemp()
-        this.be.arithW("+", dv, off, addr)
+        /* 边界检查 + 地址计算合成一条后端操作（越界直接跳到 skip） */
+        this.be.elemAddr(coll, idx, 16, addr, skip)
         var t0 = this.allocTemp()
         var t1 = this.allocTemp()
         this.be.loadFld(boxPtr, 0, t0)
@@ -3093,6 +3065,23 @@ class Cg {
             recv = this.convert(recv, recvT, recvT.elem)
             recvT = recvT.elem
         }
+        /* 热点：Buffer.getUint8 / setUint8 内联成"边界检查 + 字节访存"
+         * （对象头 len@32 / data@48，元素 1 字节；越界读 0、越界写忽略） */
+        if sym.kind == "method" && sym.owner != nil && sym.owner.name == "Buffer" &&
+           recvT != nil && recvT.cls != nil && recvT.cls.name == "Buffer" {
+            if sym.name == "XgetUint8" && n.params.length == 1 && n.params[0].ty != nil &&
+               n.params[0].ty.isInt() {
+                var gidx = this.genExpr(n.params[0])
+                return this.inlineByteGet(recv, gidx, 0)
+            }
+            if sym.name == "setUint8" && n.params.length == 2 && n.params[0].ty != nil &&
+               n.params[0].ty.isInt() && n.params[1].ty != nil && n.params[1].ty.isInt() {
+                var sidx = this.genExpr(n.params[0])
+                var sval = this.genExpr(n.params[1])
+                this.inlineByteSet(recv, sidx, sval)
+                return this.zero
+            }
+        }
         /* 注：Vector.add 的内联曾在 genCall 侧尝试，但运行时代码把裸指针当泛型值传，
          * 内联装箱语义与调用点约定难以统一，改为在 runtime/vector.y 里直接消除
          * 内部 rt_box_copy 调用（见 Vector.add）。 */
@@ -3276,6 +3265,14 @@ class Cg {
     genBuiltinCall(n: Node, sym: Sym): int {
         var callee = n.a
         var cname = sym.cname
+        /* 热点：String.charCodeAt 内联成"边界检查 + 字节加载"（越界 -1） */
+        if cname == "Xyi_string_char_code_at" && n.params.length == 1 && callee.kind == "member" &&
+           callee.a.ty != nil && callee.a.ty.kind == "string" &&
+           n.params[0].ty != nil && n.params[0].ty.isInt() {
+            var ccv = this.genExpr(callee.a)
+            var cci = this.genExpr(n.params[0])
+            return this.inlineByteGet(ccv, cci, -1)
+        }
         /* 裸内存原语：直接编码为带索引的访存指令（不产生函数调用） */
         if cname == "yi_mem_load" || cname == "yi_mem_load8" {
             var mb = this.genExpr(n.params[0])
