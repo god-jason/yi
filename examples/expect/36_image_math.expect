@@ -1,0 +1,17 @@
+img 4x3 px ff0000 rgb 0,255,128
+sizes ppm 47 bmp 90 png 107
+ppm magic [P6]
+roundtrip bmp 1 png 1 ppm 1
+png header 4x3 sig 504e47
+checksum dd6d42a7
+invert f5ebe1 gray 18
+flipH ff0000 flipV 0a141e crop ff0000
+clone 0a141e 000000
+pi 3.1416 e 2.7183
+sin 1.000000 cos 1.000000 tan 1.000000
+atan 0.785398 atan2 -2.356194
+asin 0.523599 acos 1.047198
+cbrt 3.000000 log2 3.000000 powF 3.000000
+deg 1.570796 rad 90.000000
+lerp 17.50 clamp 0.00 sign 1 roundTo 3.14
+pow10 0.0100 twoPi 6.283

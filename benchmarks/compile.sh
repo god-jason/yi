@@ -35,7 +35,7 @@ compiler/asm_riscv.y compiler/pe.y compiler/elf.y"
 
 # 模块较多的输入（覆盖 modules/ 下多个库文件）
 LIBS="modules/core/array_ext.y modules/core/string_ext.y modules/fs/file_ext.y \
-modules/stream/stream.y modules/fs/file_stream.y \
+modules/io/stream.y modules/fs/file_stream.y \
 modules/fs/path.y modules/fs/path_windows.y modules/log/log.y \
 modules/math/math_ext.y modules/os/os_info.y modules/os/os_info_windows.y \
 modules/testing/testing.y modules/time/time_ext.y \

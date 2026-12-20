@@ -4,7 +4,7 @@
 // 编译期：@meta 标注的 class/struct 会生成元数据表（codegen 的 genMeta）：
 //   [0] 字段数  [8] 类型名(cstr)  [16] 字段表
 //   字段表每项 40 字节：名字(cstr) 标签 元素标签 元素2标签(Map 的值) 偏移
-// 元数据指针挂在类型描述符的 [64] 槽，运行期由 rt_meta_* 读取。
+// 元数据指针挂在类型描述符的 [64] 槽，运行期由同包的 rt_meta.y 读取。
 //
 //   @meta
 //   class User { var id: int = 0  var name: string = "" }

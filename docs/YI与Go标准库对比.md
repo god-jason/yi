@@ -1,6 +1,6 @@
 # YI 与 Go 标准库对比
 
-本文对比 YI 语言标准库（`runtime/` + `modules/`）与 Go 语言标准库，定位差距与差异点，
+本文对比 YI 语言标准库（`modules/runtime/` + `modules/`）与 Go 语言标准库，定位差距与差异点，
 为后续标准库建设提供参考。
 
 ---
@@ -9,7 +9,7 @@
 
 | 维度 | YI | Go |
 | --- | --- | --- |
-| 标准库规模 | 13 个包（`modules/`）+ 运行时（`runtime/`） | 150+ 个包 |
+| 标准库规模 | 13 个包（`modules/`）+ 运行时（`modules/runtime/`） | 150+ 个包 |
 | 归属 | 容器/字符串/对象模型在**运行时**（随程序编译），扩展在**标准库** | 全部在标准库，运行时极小 |
 | 命名风格 | `snake_case` + 领域前缀（`arr_*` `str_*` `file_*` `path_*`） | `CamelCase` 包式 API（`strings.` `slices.` `os.`） |
 | 内存模型 | ARC + bump 分配器 + 泄漏检测（`rt_leak_*`） | 三色标记 GC |
@@ -43,7 +43,7 @@ YI 的优势是 `Set<T>` 内置、`Array<T>` 提供紧凑存储；Go 的优势�
 | --- | --- | --- |
 | 基本操作 | `string` 内置方法（`length/trim/upper/lower/contains/split/substring/replace/charAt/charCodeAt`） | `strings` 包 |
 | 数值解析 | `toInt/toFloat`、`rt_parse_i64/f64` | `strconv` 包（ParseInt/ParseFloat/FormatXxx，更完整） |
-| 格式化 | `rt_string_from_i64/f64`（自实现，无 `%g` 全套） | `fmt` 包（Sprintf 全套动词） |
+| 格式化 | `String.fromInt/fromFloat`（自实现，无 `%g` 全套） | `fmt` 包（Sprintf 全套动词） |
 | 字节处理 | 无独立 `bytes` 包 | `bytes` 包 |
 | Unicode | 无（字节级 `charCodeAt`） | `unicode`、`unicode/utf8` |
 | 正则 | 无 | `regexp` |
@@ -57,11 +57,11 @@ YI 的短板明显：**无正则、无 Unicode 感知、无格式化动词**。`
 | --- | --- | --- |
 | 文件操作 | `fs` 包（`file_*_sync` + `file_*` 异步版 + `FileStream`）+ 内置 `File` 命名空间 | `os` + `path/filepath` |
 | 路径处理 | `path_*`（join/dir/base/ext/normalize/isAbs） | `filepath` 包 |
-| 抽象流 | `stream` 包（`Stream` 接口 + `MemoryStream`/`BufferedReader`/`BufferedWriter`） | `io` 接口 + `bufio` |
+| 抽象流 | `io` 包（`Stream` 接口 + `MemoryStream`/`BufferedReader`/`BufferedWriter`） | `io` 接口 + `bufio` |
 | 目录遍历 | 无（只有 `File.listDir` 返回字符串） | `filepath.Walk` |
 | 内存映射 | 无 | `syscall` + `x/sys` |
 
-YI 的 `stream` 抽象对标 Go `io.Reader/Writer` + `bufio`，但**缺 `io` 那样的统一接口生态**
+YI 的 `io` 抽象对标 Go `io.Reader/Writer` + `bufio`，但**缺 `io` 那样的统一接口生态**
 （Go 的一切都围绕 `io.Reader` 组合）。
 
 ### 4. 编码
@@ -158,7 +158,7 @@ YI 的 `sync` 包在 Linux/none 平台大量退化为空壳（`mutex_lock/unlock
 3. **加密全家桶**：无 `crypto/*`、TLS、哈希（sha256/md5）
 4. **压缩**：无 `compress/*`
 5. **`sort` 通用排序**：只有 `arr_sortedInts/arr_sortedStr` 具体类型版本，无 `sort.Interface`
-6. **`io` 统一接口生态**：stream 接口存在但未形成"一切皆 Reader"的组合范式
+6. **`io` 统一接口生态**：`io` 包的接口存在但未形成"一切皆 Reader"的组合范式
 7. **`context` 取消传播**：无
 8. **`sync/atomic`**：无原子操作
 9. **`strconv` 完整转换**：仅 int/float 互转

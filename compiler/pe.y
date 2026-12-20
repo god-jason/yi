@@ -1093,41 +1093,27 @@ class PeLinker {
         }
 
         this.pullArchives()
-        File.appendText(".tmp/pe.log", "A\n")
         this.prepareImports()
-        File.appendText(".tmp/pe.log", "B\n")
         this.computeStub()
-        File.appendText(".tmp/pe.log", "C\n")
         this.placeSections()
-        File.appendText(".tmp/pe.log", "D\n")
         this.layout()
-        File.appendText(".tmp/pe.log", "E\n")
 
         /* 导入槽偏移在 .idata 布局之后才能确定，因此需要固定 .idata 尺寸：
            先按导入数量计算一次尺寸并重排布局 */
         this.buildIdata()
-        File.appendText(".tmp/pe.log", "F\n")
         this.layout()
-        File.appendText(".tmp/pe.log", "G\n")
 
         this.resolveSymbols()
-        File.appendText(".tmp/pe.log", "H\n")
         this.applyRelocs()
-        File.appendText(".tmp/pe.log", "I\n")
         this.buildIdata()
-        File.appendText(".tmp/pe.log", "J\n")
         this.buildStub()
-        File.appendText(".tmp/pe.log", "K\n")
         this.buildEdata()
-        File.appendText(".tmp/pe.log", "L\n")
 
         if this.errors > 0 {
             return false
         }
         var pe = this.buildPe()
-        File.appendText(".tmp/pe.log", "M\n")
         File.writeBytes(exePath, pe)
-        File.appendText(".tmp/pe.log", "N\n")
         if this.verbose {
             print("yi: PE 映像 " + (string)pe.length() + " 字节，" +
                   (string)this.imports.length + " 个导入，" + (string)this.ctors.length + " 个构造")

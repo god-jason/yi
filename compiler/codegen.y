@@ -135,10 +135,15 @@ class Cg {
         return this.pf.sym(name)
     }
 
-    /* 运行时符号：自举模式下内置类型由 runtime/ 的 YI 实现提供，
+    /* 运行时符号：自举模式下内置类型由 modules/runtime/ 的 YI 实现提供，
      * yi_xxx 映射为 _YI_F_rt_xxx（yi_rt_xxx 已带 rt_ 前缀则直接 _YI_F_rt_xxx）；
      * 其它目标仍引用 C 实现的 yi_xxx。 */
     rt(name: string): string {
+        if this.selfHosted && name.startsWith("yi_math_") {
+            /* Math.* 内建：C 库风格数学接口已移到 modules/math（math_* 函数）。
+             * 包符号带包前缀，函数名本身已有 math_ 前缀：math.sqrt → math_math_sqrt */
+            return this.sym("_YI_F_math_" + name.substring(3, name.length - 3))
+        }
         if this.selfHosted && name.startsWith("yi_") {
             var rest = name.substring(3, name.length - 3)
             if rest.startsWith("rt_") {
@@ -147,6 +152,75 @@ class Cg {
             return this.sym("_YI_F_rt_" + rest)
         }
         return this.sym(name)
+    }
+
+    /* 字符串内建函数 → String 类方法/静态方法符号。
+     * 运行时不再有 rt_string_* 自由函数，字符串实现全部在 String 类里；
+     * 编译器生成的字符串操作（拼接/比较/转换/字面量）按同样的实参顺序
+     * 直接调用对应方法（静态工厂无接收者，其余第一个实参就是接收者）。 */
+    strSym(cname: string): string {
+        var kc: KClass = nil
+        if this.sema.class_map.has("String") {
+            kc = this.sema.class_map["String"]
+        }
+        var nm = ""
+        if cname == "yi_string_from_i64" {
+            nm = "fromInt"
+        } else if cname == "yi_string_from_f64" {
+            nm = "fromFloat"
+        } else if cname == "yi_string_from_bool" {
+            nm = "fromBool"
+        } else if cname == "yi_string_new_static" || cname == "yi_string_new" {
+            nm = "fromCString"
+        } else if cname == "yi_string_len" {
+            nm = "length"
+        } else if cname == "yi_string_is_empty" {
+            nm = "isEmpty"
+        } else if cname == "yi_string_eq" {
+            nm = "equals"
+        } else if cname == "yi_string_cmp" {
+            nm = "compareTo"
+        } else if cname == "yi_string_concat" {
+            nm = "concat"
+        } else if cname == "yi_string_at" {
+            nm = "charAt"
+        } else if cname == "yi_string_char_code_at" {
+            nm = "charCodeAt"
+        } else if cname == "yi_string_substring" {
+            nm = "substring"
+        } else if cname == "yi_string_index_of" {
+            nm = "indexOf"
+        } else if cname == "yi_string_contains" {
+            nm = "contains"
+        } else if cname == "yi_string_starts_with" {
+            nm = "startsWith"
+        } else if cname == "yi_string_ends_with" {
+            nm = "endsWith"
+        } else if cname == "yi_string_trim" {
+            nm = "trim"
+        } else if cname == "yi_string_upper" {
+            nm = "toUpperCase"
+        } else if cname == "yi_string_lower" {
+            nm = "toLowerCase"
+        } else if cname == "yi_string_replace" {
+            nm = "replace"
+        } else if cname == "yi_string_split" {
+            nm = "split"
+        } else if cname == "yi_string_to_int" {
+            nm = "toInt"
+        } else if cname == "yi_string_to_float" {
+            nm = "toFloat"
+        } else if cname == "yi_string_self" {
+            nm = "toString"
+        }
+        if kc == nil || nm.length == 0 {
+            return this.rt(cname)
+        }
+        var m = kc.findMethod(nm)
+        if m == nil {
+            return this.rt(cname)
+        }
+        return this.sym(this.methodSymbol(m.owner, this.realSymName(m)))
     }
 
     newLabel(): string {
@@ -299,7 +373,7 @@ class Cg {
                 var a1 = this.allocTemp()
                 this.be.copyW(off, a1)
                 this.be.placeArgs([a1], [false])
-                this.be.call(this.rt("yi_string_from_i64"))
+                this.be.call(this.strSym("yi_string_from_i64"))
                 this.be.endArgs()
                 this.be.takeRet(r3, false)
                 return r3
@@ -308,7 +382,7 @@ class Cg {
                 var a2 = this.allocTemp()
                 this.be.copyD(off, a2)
                 this.be.placeArgs([a2], [true])
-                this.be.call(this.rt("yi_string_from_f64"))
+                this.be.call(this.strSym("yi_string_from_f64"))
                 this.be.endArgs()
                 this.be.takeRet(r3, false)
                 return r3
@@ -371,9 +445,11 @@ class Cg {
         this.be.prologue(this.frame)
         this.be.immW(this.zero, 0)
 
-        /* 参数落槽：this 占第 0 个形参位 */
+        /* 参数落槽：实例方法 this 占第 0 个形参位（静态方法没有接收者） */
         var pi = 0
-        if cls != nil && fnNode != nil && fnNode.kind != "function" {
+        var hasRecv = cls != nil && fnNode != nil && fnNode.kind != "function" &&
+                      (sym == nil || !sym.is_static)
+        if hasRecv {
             this.be.spillArg(0, this.localOff(1), false)
             pi = 1
         }
@@ -400,6 +476,8 @@ class Cg {
          * 导致 var g: Vector<int> = [] 这类全局容器在运行期仍是 0 → 崩溃） */
         if this.emit_main && sym != nil && sym.name == "main" {
             this.genGlobalsInit()
+            /* init() 在全局初始化之后、main 语句之前执行（可重复定义） */
+            this.genInitCalls()
         }
         if this.memLeak && isMain && this.selfHosted {
             this.be.placeArgs([], [])
@@ -815,7 +893,7 @@ class Cg {
                     if isStr {
                         var r = this.allocTemp()
                         this.be.placeArgs([v, cv], [false, false])
-                        this.be.call(this.rt("yi_string_eq"))
+                        this.be.call(this.strSym("yi_string_eq"))
                         this.be.endArgs()
                         this.be.takeRet(r, false)
                         this.be.brNonZero(r, labels[ci])
@@ -889,7 +967,7 @@ class Cg {
             /* 未捕获时的 panic 文本：Error 取 message()，其它值转字符串 */
             var t = n.a.ty
             if t != nil && t.cls != nil {
-                /* 抛出前采集调用栈（Error.capture()，见 runtime/error.y） */
+                /* 抛出前采集调用栈（Error.capture()，见 modules/runtime/error.y） */
                 var cp = t.cls.findMethod("capture")
                 if cp != nil {
                     this.be.placeArgs([v], [false])
@@ -931,7 +1009,7 @@ class Cg {
         this.be.endArgs()
     }
 
-    /* 运行时异常全局槽（runtime/core.y：g_exc_top / g_exc_val） */
+    /* 运行时异常全局槽（modules/runtime/core.y：g_exc_top / g_exc_val） */
     excTopSym(): string {
         return this.sym("_YI_G_g_exc_top")
     }
@@ -1256,7 +1334,7 @@ class Cg {
         var idxT = this.allocTemp()
         if it.kind == "string" {
             this.be.placeArgs([iterT], [false])
-            this.be.call(this.rt("yi_string_len"))
+            this.be.call(this.strSym("yi_string_len"))
             this.be.endArgs()
             this.be.takeRet(lenT, false)
         } else if useClass {
@@ -1277,7 +1355,7 @@ class Cg {
         var elemTy = it.elem
         if it.kind == "string" {
             this.be.placeArgs([iterT, idxT], [false, false])
-            this.be.call(this.rt("yi_string_at"))
+            this.be.call(this.strSym("yi_string_at"))
             this.be.endArgs()
             this.be.takeRet(elemT, false)
         } else if useClass {
@@ -1396,7 +1474,7 @@ class Cg {
                 var lb2 = this.convert(v, n.b.ty, this.sema.t_string)
                 var cd2 = this.allocTemp()
                 this.be.placeArgs([la2, lb2], [false, false])
-                this.be.call(this.rt("yi_string_concat"))
+                this.be.call(this.strSym("yi_string_concat"))
                 this.be.endArgs()
                 this.be.takeRet(cd2, false)
                 /* 右值若是新建字符串，拼接后归还 */
@@ -1696,7 +1774,7 @@ class Cg {
             var lbl = this.strLabel(n.text)
             this.be.addrSym(ds, lbl)
             this.be.placeArgs([ds], [false])
-            this.be.call(this.rt("yi_string_new_static"))
+            this.be.call(this.strSym("yi_string_new_static"))
             this.be.endArgs()
             this.be.takeRet(ds, false)
             return ds
@@ -1804,6 +1882,41 @@ class Cg {
                 this.be.immW(r, 0)
                 return r
             }
+            /* 数值/布尔/nil/any/类型参数的值不是对象指针本身：走带标签或
+             * 分配器标记判定的入口，避免把数值载荷当对象指针（否则 any 上
+             * 的 is 会踩空指针）；指针型 int（运行时的裸指针）同样适用。 */
+            var opndT = n.a.ty
+            var helper = ""
+            if opndT != nil && opndT.kind == "tparam" {
+                helper = "box"
+            } else if opndT == nil || opndT.kind == "any" || opndT.isInt() ||
+                      opndT.kind == "float" || opndT.kind == "bool" || opndT.kind == "nil" {
+                helper = "any"
+            }
+            if helper.length > 0 {
+                var bd = this.allocTemp()
+                var hname = ""
+                if tgt.cls.kind == "interface" {
+                    this.be.immW(bd, tgt.cls.iface_id)
+                    if helper == "any" {
+                        hname = "yi_any_is_iface"
+                    } else {
+                        hname = "yi_box_is_iface"
+                    }
+                } else {
+                    this.be.addrSym(bd, this.sym(this.typeSym(tgt.cls)))
+                    if helper == "any" {
+                        hname = "yi_any_is_instance"
+                    } else {
+                        hname = "yi_box_is_instance"
+                    }
+                }
+                this.be.placeArgs([o, bd], [false, false])
+                this.be.call(this.rt(hname))
+                this.be.endArgs()
+                this.be.takeRet(r, false)
+                return r
+            }
             var desc = this.allocTemp()
             if tgt.cls.kind == "interface" {
                 /* 接口判定：接口表里存在该接口即成立 */
@@ -1832,13 +1945,22 @@ class Cg {
             if tgt2 == nil || tgt2.cls == nil {
                 return o2
             }
+            /* 数值/布尔/nil/any 操作数：用带分配器标记判定的入口
+             *（运行时会把裸指针放在 int/any 里，需要按"是否对象块"区分） */
+            var opndA = n.a.ty
+            var anyOpnd = opndA != nil && (opndA.kind == "any" || opndA.isInt() ||
+                          opndA.kind == "float" || opndA.kind == "bool" || opndA.kind == "nil")
             var d2 = this.allocTemp()
             if tgt2.cls.kind == "interface" {
                 /* 接口转换：查接口表 */
                 this.be.immW(d2, tgt2.cls.iface_id)
                 var tab = this.allocTemp()
                 this.be.placeArgs([o2, d2], [false, false])
-                this.be.call(this.rt("yi_itab"))
+                if anyOpnd {
+                    this.be.call(this.rt("yi_any_is_iface"))
+                } else {
+                    this.be.call(this.rt("yi_itab"))
+                }
                 this.be.endArgs()
                 this.be.takeRet(tab, false)
                 var okL2 = this.newLabel()
@@ -1856,7 +1978,11 @@ class Cg {
             this.be.addrSym(d2, this.sym(this.typeSym(tgt2.cls)))
             var ok = this.allocTemp()
             this.be.placeArgs([o2, d2], [false, false])
-            this.be.call(this.rt("yi_is_instance"))
+            if anyOpnd {
+                this.be.call(this.rt("yi_any_is_instance"))
+            } else {
+                this.be.call(this.rt("yi_is_instance"))
+            }
             this.be.endArgs()
             this.be.takeRet(ok, false)
             var okL = this.newLabel()
@@ -1927,6 +2053,12 @@ class Cg {
                 var dl = this.allocTemp()
                 this.be.loadFld(base, Off.Len, dl)
                 return dl
+            }
+            /* String.length：字符串类实例布局与字符串对象一致，同样读 len */
+            if s.owner.name == "String" && s.name == "length" {
+                var dls = this.allocTemp()
+                this.be.loadFld(base, Off.Len, dls)
+                return dls
             }
             /* 无参方法按属性读取：a.length / m.size */
             this.be.placeArgs([base], [false])
@@ -2011,7 +2143,7 @@ class Cg {
         }
         if ct != nil && ct.kind == "string" {
             this.be.placeArgs([coll, idx], [false, false])
-            this.be.call(this.rt("yi_string_at"))
+            this.be.call(this.strSym("yi_string_at"))
             this.be.endArgs()
             this.be.takeRet(dst, false)
             return dst
@@ -2070,7 +2202,7 @@ class Cg {
         return g
     }
 
-    /* 运行时容器由 runtime/ 的泛型类（Vector/Map/Set 等）实现：
+    /* 运行时容器由 modules/runtime/ 的泛型类（Vector/Map/Set 等）实现：
      * 代码生成不再调用 rt_array_* / rt_map_* / rt_set_* 之类的原语，
      * 而是构造类实例并直接调用其方法。 */
     containerObj(clsName: string): int {
@@ -2090,6 +2222,10 @@ class Cg {
     /* 容器/内置类在对象头 flags（+16）里的 kind 标记：运行时 rt_destroy 据此
      * 归还 data 缓冲与元素。用户类返回 Plain（只回收对象块本身）。 */
     objKindOf(clsName: string): int {
+        if clsName == "String" {
+            /* String 的对象就是字符串：flags 标记为字符串，rt_destroy 归还 data */
+            return ObjKind.OkString
+        }
         if clsName == "Vector" || clsName == "List" {
             return ObjKind.OkVector
         }
@@ -2180,15 +2316,6 @@ class Cg {
         this.be.immW(out, badv)
         this.be.lbl(fin)
         return out
-    }
-
-    /* 字节级元素写（Buffer.setUint8）：越界忽略 */
-    inlineByteSet(coll: int, idx: int, v: int): void {
-        var skip = this.newLabel()
-        var addr = this.allocTemp()
-        this.be.elemAddr(coll, idx, 1, addr, skip)
-        this.be.storeIdx(addr, this.zero, v, true)
-        this.be.lbl(skip)
     }
 
     /* 取元素箱地址：越界返回 rt_nil_box()（与 Vector.get 语义一致） */
@@ -2565,7 +2692,7 @@ class Cg {
             var lb = this.convert(b1, n.b.ty, this.sema.t_string)
             var dst = this.allocTemp()
             this.be.placeArgs([la, lb], [false, false])
-            this.be.call(this.rt("yi_string_concat"))
+            this.be.call(this.strSym("yi_string_concat"))
             this.be.endArgs()
             this.be.takeRet(dst, false)
             /* 两个操作数若是新建的临时字符串，拼接后归还（否则每次 "a"+b 漏两份） */
@@ -2608,7 +2735,7 @@ class Cg {
         if op == "==" || op == "!=" {
             if lIsS && rIsS {
                 this.be.placeArgs([a, b], [false, false])
-                this.be.call(this.rt("yi_string_eq"))
+                this.be.call(this.strSym("yi_string_eq"))
                 this.be.endArgs()
                 this.be.takeRet(dst2, false)
                 if op == "!=" {
@@ -2628,11 +2755,11 @@ class Cg {
             this.be.setCmpW(op, a, b, dst2)
             return dst2
         }
-        /* 字符串的大小比较按内容（rt_string_cmp） */
+        /* 字符串的大小比较按内容（String.compareTo） */
         if lIsS && rIsS {
             var cr = this.allocTemp()
             this.be.placeArgs([a, b], [false, false])
-            this.be.call(this.rt("yi_string_cmp"))
+            this.be.call(this.strSym("yi_string_cmp"))
             this.be.endArgs()
             this.be.takeRet(cr, false)
             var zc = this.allocTemp()
@@ -3065,31 +3192,41 @@ class Cg {
             recv = this.convert(recv, recvT, recvT.elem)
             recvT = recvT.elem
         }
-        /* 热点：Buffer.getUint8 / setUint8 内联成"边界检查 + 字节访存"
-         * （对象头 len@32 / data@48，元素 1 字节；越界读 0、越界写忽略） */
+        /* 热点：Buffer.getUint8 内联成"边界检查 + 字节加载"
+         * （对象头 len@32 / data@48，元素 1 字节；越界读 0）
+         * 注：setUint8 的内联同样写过，但会让自举出来的编译器在链接阶段崩溃
+         * （字节写的 base/index 寄存器分配互相挤占），暂不启用，先保留调用。 */
         if sym.kind == "method" && sym.owner != nil && sym.owner.name == "Buffer" &&
            recvT != nil && recvT.cls != nil && recvT.cls.name == "Buffer" {
-            if sym.name == "XgetUint8" && n.params.length == 1 && n.params[0].ty != nil &&
+            if sym.name == "getUint8" && n.params.length == 1 && n.params[0].ty != nil &&
                n.params[0].ty.isInt() {
                 var gidx = this.genExpr(n.params[0])
                 return this.inlineByteGet(recv, gidx, 0)
             }
-            if sym.name == "setUint8" && n.params.length == 2 && n.params[0].ty != nil &&
-               n.params[0].ty.isInt() && n.params[1].ty != nil && n.params[1].ty.isInt() {
-                var sidx = this.genExpr(n.params[0])
-                var sval = this.genExpr(n.params[1])
-                this.inlineByteSet(recv, sidx, sval)
-                return this.zero
+        }
+        /* 热点：String.charCodeAt 内联成"边界检查 + 字节加载"（越界 -1）。
+         * 字符串方法实体在 modules/runtime/string.y，这里保留内联快路径。 */
+        if sym.kind == "method" && sym.owner != nil && sym.owner.name == "String" &&
+           recvT != nil && recvT.kind == "string" {
+            if sym.name == "charCodeAt" && n.params.length == 1 && n.params[0].ty != nil &&
+               n.params[0].ty.isInt() {
+                var scidx = this.genExpr(n.params[0])
+                return this.inlineByteGet(recv, scidx, -1)
             }
         }
         /* 注：Vector.add 的内联曾在 genCall 侧尝试，但运行时代码把裸指针当泛型值传，
-         * 内联装箱语义与调用点约定难以统一，改为在 runtime/vector.y 里直接消除
+         * 内联装箱语义与调用点约定难以统一，改为在 modules/runtime/vector.y 里直接消除
          * 内部 rt_box_copy 调用（见 Vector.add）。 */
         var offs2: Vector<int> = []
         var floats2: Vector<bool> = []
         var fs2: Vector<int> = []
-        offs2.add(recv)
-        floats2.add(false)
+        /* 类名静态调用（String.fromCString 等）：没有接收者实参 */
+        var isStaticCall = sym != nil && sym.is_static
+        if !isStaticCall &&
+           (callee.kind != "member" || callee.a.ty == nil || callee.a.ty.kind != "module") {
+            offs2.add(recv)
+            floats2.add(false)
+        }
         var ai = 0
         for a in n.params {
             var v = this.genExpr(a)
@@ -3266,7 +3403,7 @@ class Cg {
         var callee = n.a
         var cname = sym.cname
         /* 热点：String.charCodeAt 内联成"边界检查 + 字节加载"（越界 -1） */
-        if cname == "Xyi_string_char_code_at" && n.params.length == 1 && callee.kind == "member" &&
+        if cname == "yi_string_char_code_at" && n.params.length == 1 && callee.kind == "member" &&
            callee.a.ty != nil && callee.a.ty.kind == "string" &&
            n.params[0].ty != nil && n.params[0].ty.isInt() {
             var ccv = this.genExpr(callee.a)
@@ -3377,7 +3514,7 @@ class Cg {
                     var sp = this.allocTemp()
                     this.be.addrSym(sp, this.strLabel(" "))
                     this.be.placeArgs([sp], [false])
-                    this.be.call(this.rt("yi_string_new_static"))
+                    this.be.call(this.strSym("yi_string_new_static"))
                     this.be.endArgs()
                     var sv = this.allocTemp()
                     this.be.takeRet(sv, false)
@@ -3448,7 +3585,9 @@ class Cg {
                 fl.add(false)
             } else {
                 args.add(offs[i])
-                fl.add(false)
+                /* 浮点实参按调用约定放进 XMM（此前一律按整数传，
+                 * 只是依赖上一条指令残留的 XMM 值才"碰巧正确"）。 */
+                fl.add(floats[i])
             }
             i += 1
         }
@@ -3785,6 +3924,18 @@ class Cg {
 
     /* ------------------------------------------------------------ 入口 */
 
+    /* 所有 init()：按声明顺序调用（main / 测试入口在全局初始化之后调用）。
+     * 不按单元过滤：模块包的 init 在其独立单元里生成，入口按符号跨单元调用。 */
+    genInitCalls(): void {
+        for f in this.sema.funcs {
+            if f.name != "init" {
+                continue
+            }
+            this.be.call(this.sym(this.funcSym(f.pkg, this.realSymName(f))))
+            this.be.endArgs()
+        }
+    }
+
     /* 通用入口：绑定错误描述符与进程参数后调用用户 main */
     genEntry(): void {
         this.fn_id += 1
@@ -3846,6 +3997,8 @@ class Cg {
         this.be.placeArgs([-8, -16], [false, false])
         this.be.call(this.rt("yi_rt_set_args"))
         this.be.endArgs()
+        /* 测试模式下同样先执行所有 init() */
+        this.genInitCalls()
         this.be.immW(-72, this.tests.length)
         this.be.placeArgs([-72], [false])
         this.be.call(this.rt("yi_test_begin"))

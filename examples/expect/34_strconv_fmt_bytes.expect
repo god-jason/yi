@@ -1,0 +1,21 @@
+parseInt -31 11 42 511
+itoa -12345 base2 1010 base36 z
+float 3.142 -0.50 sci 1.23e+04 4.2e-04
+parseFloat -2500.0 bool true
+isInt 1 0 isFloat 1 0
+quote "a\"b\\c" unquote hi
+digits 4 pow10 1000.0
+fmt int -00007|42   |   42|00ff 00001010
+fmt float 2.50 sci 1.23e+03 thou -1,234,567 1,234.57
+fmt bytes 512 B 1.50 KB 1.00 MB 1.00 GB
+fmt pct 25.6% dur 1h02m03s 1m05s 9s
+fmt align [  ab  ][   x][x   ]
+fmt row [name      42]
+bytes len 6 hex 62616e fromHex hello
+bytes idx 2 last 4 cnt 3
+bytes cmp -1 eq 1 starts 1
+bytes rev ananab rep ababab concat xy
+bytes fill AhiAA wrote 2
+uni class 1 1 1 1 upper 65 lower 97
+utf8 bytes e4b8ade69687 count 2 cps 20013,25991
+rune U+4E2D len 3 upperStr ABC lowerStr abc

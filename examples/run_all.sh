@@ -26,9 +26,9 @@ fi
 
 LIB="modules/core/array_ext.y \
 modules/core/string_ext.y \
-modules/stream/stream.y \
-modules/stream/memory_stream.y \
-modules/stream/buffered_stream.y \
+modules/io/stream.y \
+modules/io/memory_stream.y \
+modules/io/buffered_stream.y \
 modules/fs/file_stream.y \
 modules/fs/file_ext.y \
 modules/fs/path.y \
@@ -43,8 +43,18 @@ modules/encoding/encoding.y \
 modules/encoding/json.y \
 modules/encoding/yaml.y \
 modules/encoding/base64.y \
+modules/strconv/strconv.y \
+modules/fmt/fmt.y \
+modules/bytes/bytes.y \
+modules/unicode/unicode.y \
+modules/sort/sort.y \
+modules/crypto/crypto.y \
+modules/compress/compress.y \
+modules/html/html.y \
+modules/image/image.y \
 modules/reflect/meta.y \
 modules/reflect/reflect.y \
+modules/reflect/rt_meta.y \
 modules/net/net.y \
 modules/net/net_stream.y \
 modules/net/net_windows.y"

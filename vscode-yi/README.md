@@ -43,5 +43,5 @@ npm run package
 
 ## 数据源
 
-补全数据来自 `compiler/lexer.y`、`compiler/sema.y`、`runtime/`、`modules/`；
+补全数据来自 `compiler/lexer.y`、`compiler/sema.y`、`modules/runtime/`、`modules/`；
 诊断格式与 `compiler/diag.y` 一致：`file:line:col: error[CODE]: message`。

@@ -1,4 +1,4 @@
-// YI 语言的静态 API 数据，来源：compiler/lexer.y、compiler/sema.y、runtime/、modules/
+// YI 语言的静态 API 数据，来源：compiler/lexer.y、compiler/sema.y、modules/runtime/、modules/
 
 export interface ApiEntry {
     label: string;

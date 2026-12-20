@@ -35,7 +35,7 @@ bash compiler/build.sh        # 一键构建到 bin/y.exe
 | --- | --- | --- |
 | `bootstrap/` | 初代编译器（C 实现，stage-0） | `bootstrap/bs-yi.exe` |
 | `compiler/` | 正式编译器（YI 实现，自带后端） | `build/yi.exe` |
-| `runtime/` | 内置类型运行时（YI 实现） | 随用户程序一起编译 |
+| `modules/runtime/` | 内置类型运行时（YI 实现） | 随用户程序一起编译 |
 | `modules/` | 标准库（YI 实现，Windows 优先） | `.yo` 目标文件 |
 | `debugger/` | 调试器（YI 实现） | `bin/ydb.exe` / `bin/ydbd.exe` |
 | `examples/` | 示例与测试程序 | 可执行文件 |
@@ -160,7 +160,7 @@ codegen.y（AST → 抽象操作）
 
 ## 7. 对象布局与装箱
 
-运行时对象统一 24 字节对象头（`runtime/layout.y` + `compiler/consts.y`）：
+运行时对象统一 24 字节对象头（`modules/runtime/layout.y` + `compiler/consts.y`）：
 
 ```
 偏移  字段
@@ -190,13 +190,14 @@ codegen.y（AST → 抽象操作）
 
 ## 8. 运行时
 
-运行时由 YI 实现（`runtime/*.y`），随用户程序一起编译，不单独链接。源码按职责拆分：
+运行时由 YI 实现（`modules/runtime/*.y`），随用户程序一起编译，不单独链接。源码按职责拆分：
 
 | 文件 | 职责 |
 | --- | --- |
 | `core.y` | 堆分配、输出、任务上下文、启动 |
-| `rt_string.y` | 字符串构造/比较/拼接/解析 |
-| `rt_box.y` | 装箱/拆箱 |
+| `object.y` | 对象基类 `Object`（所有类隐式继承：`toString/typeName/equals`） |
+| `string.y` | 字符串类 `String`（构造/比较/拼接/查找/解析/格式化，原 `rt_string_*` 已并入） |
+| `rt_box.y` | 装箱/拆箱、装箱值转文本 |
 | `rt_obj.y` | 对象模型、反射、接口表 |
 | `rt_print.y` | 值格式化/打印 |
 | `rt_test.y` | 断言/panic/测试运行器 |

@@ -9,9 +9,9 @@ YI 是一门静态类型的编译型语言。本仓库是它的**完整自举工
 | [bootstrap/](bootstrap/README.md) | 初代编译器（C11） | `bootstrap/by.exe`，stage-0；运行时 `bootstrap/runtime/*.c` |
 | [compiler/](compiler/README.md) | **正式编译器（YI 实现）** | `bin/y.exe`，自带五架构汇编器与 PE/ELF 链接器，可自举 |
 | [debugger/](debugger/README.md) | 调试器 | `bin/ydb.exe`（前端）+ `bin/ydbd.exe`（远程代理） |
-| [runtime/](runtime/) | 内置类型运行时（YI） | `Vector/Array/Map/Set/List/Buffer/Error/Event`、打印、panic、启动 |
+| [modules/runtime/](modules/runtime/) | 内置类型运行时（YI） | `Vector/Array/Map/Set/List/Buffer/Error/Event`、打印、panic、启动 |
 | [modules/](modules/) | 标准库（YI） | 流/文件/编码/日志/网络/线程/同步… 按一级目录分包 |
-| [examples/](examples/) | 示例与回归用例 | 71 个示例，`expect/*.expect` 逐行比对输出 |
+| [examples/](examples/) | 示例与回归用例 | 80 个示例，`expect/*.expect` 逐行比对输出 |
 | [benchmarks/](benchmarks/) | 跨语言基准 | 同一算法 C / Go / YI 三实现 |
 | [docs/](docs/) | 设计文档 | `YI语言设计文档v1.0.md` 等 |
 
@@ -71,7 +71,9 @@ bash debugger/build.sh linux           # 另出 bin/ydb-linux + bin/ydbd-linux
 
 ## 三、运行时与标准库
 
-`runtime/*.y` 是**内置类型的运行时**（不是编译器内建）：`Vector<T>`（装箱动态数组）、
+`modules/runtime/*.y` 是**内置类型的运行时**（不是编译器内建）：`Object`（所有类的隐式基类，
+提供 `toString/typeName/equals`）、`String`（基础类型 `string` 的运行时类，字符串对象都是它的
+实例，构造用 `String.fromInt/fromFloat/fromCString` 等静态方法）、`Vector<T>`（装箱动态数组）、
 `Array<T>`（原生数组 `type[]` / `type[n]`，元素不装箱、长度不可变、`+` 拼接产生新数组）、`Map<K,V>`、
 `Set<T>`、`List<T>`、`Buffer`、`Error`、`Event`、字符串与打印、`panic/assert`、
 测试运行器、启动与参数解析，以及按目标系统选择的 `plat_<os>.y` / `sys_<os>.y`
@@ -89,21 +91,30 @@ bash debugger/build.sh linux           # 另出 bin/ydb-linux + bin/ydbd-linux
 | `math` / `time` | 数学工具（素数、阶乘、取整…）/ 时间与格式化 |
 | `log` | `LogLevel` + **`Logger` 接口** + `DefaultLogger`，`log_setDefault` 可替换全局默认 |
 | `fs` | `path` 路径工具、`FileStream` 文件流、`file_*` 流式文件操作 |
-| `stream` | `Reader/Writer/Seeker/Flusher/Closer/Stream` 接口、`MemoryStream`、缓冲流 |
+| `io` | `Reader/Writer/Seeker/Flusher/Closer/Stream` 接口、`MemoryStream`、缓冲流 |
 | `os` | 平台信息、环境变量、目录、`os_info_*` 平台实现 |
 | `encoding` | **`Encoder`/`Decoder` 接口** + raw/base64/json/yaml 编解码、JSON 与 YAML 工具 |
+| `strconv` | 数字/布尔/引号转换：`sc_parseInt`（任意进制）/`sc_formatFloat`/`sc_quote`/`sc_unquote` |
+| `fmt` | 文本格式化：宽度对齐、进制、千分位、字节单位、百分比、科学计数法、时长 |
+| `bytes` | `byte[]` 工具：查找/比较/切片/拼接/反转/十六进制编解码 |
+| `unicode` | 码点分类与大小写、UTF-8 编解码（`uni_utf8Encode`/`uni_utf8Decode`） |
+| `sort` | 排序与二分查找：`sort_ints`/`sort_floats`/`sort_strings` + 自定义比较 |
+| `crypto` | CRC-32、Adler-32、FNV-1a、SHA-256、HMAC-SHA256 与字节异或 |
+| `compress` | 游程编码、zlib 存储块（`comp_deflateStore`/`comp_zlibDecode`，PNG 复用） |
+| `html` | HTML 转义/还原/去标签/空白折叠/元素与属性构造 |
+| `image` | `Image` 位图 + PPM/BMP/PNG 编解码、反色/灰度/翻转/裁剪 |
 | `reflect` | **`@meta` 注解 + 反射**：元数据/字段读写（`meta_*`）、反射版 JSON/YAML 编解码（`json_encodeAny`/`json_decodeInto`） |
 | `testing` | `TestRun`：`expectTrue/Int/Str/...` + `section/report` |
 | `thread` / `sync` | 线程（`Thread.start/join/sleep`）、`Mutex`/`Semaphore`/`SyncEvent` |
 | `net` | `NetStream` 字节流、TCP（`TcpListener`/`tcp_connect`）、UDP（`UdpSocket`）、Unix 域（`UnixListener`）、HTTP（客户端 + 服务器）、MQTT 3.1.1 客户端 |
 
-所有文件与网络 IO 都收敛到统一的**字节流**抽象（`stream`），`FileStream`、`MemoryStream`、
+所有文件与网络 IO 都收敛到统一的**字节流**抽象（`io` 包），`FileStream`、`MemoryStream`、
 `NetStream` 可互相复制（`stream_copy`）。
 
 ## 四、示例与测试
 
 ```bash
-bash examples/run_all.sh            # 编译 + 运行 + 与 expect 比对（71 个示例）
+bash examples/run_all.sh            # 编译 + 运行 + 与 expect 比对（80 个示例）
 bash examples/run_all.sh --update   # 重新生成期望输出
 bash bootstrap/tests/e2e/run_tests.sh   # 端到端（by.exe 与 y.exe 各 4 个用例）
 ./bootstrap/build/bin/unit_tests.exe    # 初代编译器单元测试（43 项断言）

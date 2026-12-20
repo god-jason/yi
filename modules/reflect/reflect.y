@@ -1,7 +1,7 @@
 // ============================================================================
 // YI 标准库 —— reflect/reflect：基于 @meta 元数据的 JSON / YAML 编解码
 //
-// 字段元数据由同包的 meta.y（以及 runtime 的 rt_meta_*）提供；本文件负责
+// 字段元数据由同包的 meta.y / rt_meta.y 提供；本文件负责
 // 把 @meta 对象与 JSON/YAML 文本互转：
 //
 //   print(json_encodeAny(u))                  // {"id":7,"name":"yi"}

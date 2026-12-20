@@ -1,0 +1,6 @@
+init A
+init B
+init C
+main trace ABC sum 6
+nums 10,20,30
+init 已全部执行完毕

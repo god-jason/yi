@@ -66,7 +66,7 @@ export function math_scale(v: int, fromLo: int, fromHi: int, toLo: int, toHi: in
 
 /* 保留 digits 位小数（四舍五入） */
 export function math_roundTo(v: float, digits: int): float {
-    var f = Math.pow(10.0, (float)digits)
+    var f = math_pow10(digits)
     return Math.round(v * f) / f
 }
 
@@ -185,5 +185,222 @@ export function math_near(a: float, b: float, eps: float): bool {
         d = -d
     }
     return d <= eps
+}
+
+/* ---------------------------------------------------------------- 浮点扩展
+ * 与 C 库一致的接口（floor/ceil/sqrt/pow/exp/log/log10/sin/cos/tan…）在
+ * math.y 及各平台文件里；这里补充反三角函数、开立方、log2、常量与插值，
+ * 结果精度足够绘图/统计。
+ */
+
+export function math_pi(): float {
+    return 3.141592653589793
+}
+
+export function math_e(): float {
+    return 2.718281828459045
+}
+
+export function math_twoPi(): float {
+    return 6.283185307179586
+}
+
+/* 10 的 n 次方（浮点，n 可为负） */
+export function math_pow10(n: int): float {
+    var v = 1.0
+    var i = 0
+    if n >= 0 {
+        while i < n {
+            v = v * 10.0
+            i += 1
+        }
+    } else {
+        while i < -n {
+            v = v / 10.0
+            i += 1
+        }
+    }
+    return v
+}
+
+/* 反正切：|x|>1 取倒数，两次半角归约后泰勒展开 */
+export function math_atan(x: float): float {
+    var v = x
+    var neg = false
+    if v < 0.0 {
+        neg = true
+        v = -v
+    }
+    var invert = false
+    if v > 1.0 {
+        v = 1.0 / v
+        invert = true
+    }
+    v = v / (1.0 + Math.sqrt(1.0 + v * v))
+    v = v / (1.0 + Math.sqrt(1.0 + v * v))
+    var term = v
+    var sum = v
+    var v2 = v * v
+    var n = 1
+    while n < 18 {
+        term = -term * v2
+        sum = sum + term / (float)(2 * n + 1)
+        n += 1
+    }
+    var res = sum * 4.0
+    if invert {
+        res = math_pi() / 2.0 - res
+    }
+    if neg {
+        res = -res
+    }
+    return res
+}
+
+/* 四象限反正切 */
+export function math_atan2(y: float, x: float): float {
+    var pi = math_pi()
+    if x > 0.0 {
+        return math_atan(y / x)
+    }
+    if x < 0.0 {
+        if y >= 0.0 {
+            return math_atan(y / x) + pi
+        }
+        return math_atan(y / x) - pi
+    }
+    if y > 0.0 {
+        return pi / 2.0
+    }
+    if y < 0.0 {
+        return -pi / 2.0
+    }
+    return 0.0
+}
+
+export function math_asin(x: float): float {
+    var v = x
+    if v > 1.0 {
+        v = 1.0
+    }
+    if v < -1.0 {
+        v = -1.0
+    }
+    if v == 1.0 {
+        return math_pi() / 2.0
+    }
+    if v == -1.0 {
+        return -math_pi() / 2.0
+    }
+    return math_atan(v / Math.sqrt(1.0 - v * v))
+}
+
+export function math_acos(x: float): float {
+    return math_pi() / 2.0 - math_asin(x)
+}
+
+/* 立方根（牛顿迭代两次） */
+export function math_cbrt(x: float): float {
+    if x == 0.0 {
+        return 0.0
+    }
+    if x < 0.0 {
+        return -math_cbrt(-x)
+    }
+    var y = Math.exp(Math.log(x) / 3.0)
+    var k = 0
+    while k < 2 {
+        y = y - (y * y * y - x) / (3.0 * y * y)
+        k += 1
+    }
+    return y
+}
+
+export function math_log2(x: float): float {
+    if x <= 0.0 {
+        return 0.0
+    }
+    return Math.log(x) / 0.6931471805599453
+}
+
+/* 弧度 / 角度互换 */
+export function math_degToRad(deg: float): float {
+    return deg * math_pi() / 180.0
+}
+
+export function math_radToDeg(rad: float): float {
+    return rad * 180.0 / math_pi()
+}
+
+/* 线性插值 */
+export function math_lerp(a: float, b: float, t: float): float {
+    return a + (b - a) * t
+}
+
+/* 浮点区间夹取 */
+export function math_clampF(v: float, lo: float, hi: float): float {
+    if v < lo {
+        return lo
+    }
+    if v > hi {
+        return hi
+    }
+    return v
+}
+
+/* 符号：负数 -1，零 0，正数 1 */
+export function math_sign(x: float): int {
+    if x < 0.0 {
+        return -1
+    }
+    if x > 0.0 {
+        return 1
+    }
+    return 0
+}
+
+/* 浮点幂：整数指数走快速连乘，其余走 exp(b*ln a)；负底数仅支持整数指数 */
+export function math_powF(a: float, b: float): float {
+    if b == 0.0 {
+        return 1.0
+    }
+    var base = a
+    var neg = false
+    if base < 0.0 {
+        var ib = (int)b
+        if (float)ib != b {
+            return 0.0
+        }
+        if ib % 2 != 0 {
+            neg = true
+        }
+        base = -base
+    }
+    if base == 0.0 {
+        return 0.0
+    }
+    var ni = (int)b
+    if (float)ni == b && ni >= 0 && ni <= 32 {
+        var p = 1.0
+        var i = 0
+        while i < ni {
+            p = p * base
+            i += 1
+        }
+        if neg {
+            return -p
+        }
+        return p
+    }
+    var v = math_expLog(base, b)
+    if neg {
+        return -v
+    }
+    return v
+}
+
+/* exp(b * ln a)：单独成函数，避免复杂分支里直接调用内建浮点函数 */
+function math_expLog(a: float, b: float): float {
+    return Math.exp(b * Math.log(a))
 }
 

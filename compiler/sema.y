@@ -739,7 +739,18 @@ class Sema {
         if n == "string" {
             return this.t_string
         }
-        if n == "any" || n == "bytes" || n == "Object" {
+        /* String 与基础类型 string 是同一类型（运行时类的类型名写法） */
+        if n == "String" && this.class_map.has("String") {
+            return this.t_string
+        }
+        if n == "any" || n == "bytes" {
+            return this.t_any
+        }
+        /* Object 是运行时类（所有类的基类）；没有运行时类时退回 any */
+        if n == "Object" {
+            if this.class_map.has("Object") {
+                return this.classType(this.class_map["Object"])
+            }
             return this.t_any
         }
         if n == "nil" {
@@ -865,96 +876,6 @@ class Sema {
     /* 返回内置符号（kind=builtin），无匹配返回 nil */
     builtinFor(recv: T, name: string): Sym {
         var s = new Sym(name, "builtin")
-        if recv.kind == "string" {
-            if name == "length" {
-                s.cname = "yi_string_len"
-                s.ret = this.t_int
-                s.is_static = true
-                return s
-            }
-            if name == "isEmpty" {
-                s.cname = "yi_string_is_empty"
-                s.ret = this.t_bool
-                s.is_static = true
-                return s
-            }
-            if name == "trim" {
-                s.cname = "yi_string_trim"
-                s.ret = this.t_string
-                return s
-            }
-            if name == "toUpperCase" {
-                s.cname = "yi_string_upper"
-                s.ret = this.t_string
-                return s
-            }
-            if name == "toLowerCase" {
-                s.cname = "yi_string_lower"
-                s.ret = this.t_string
-                return s
-            }
-            if name == "toString" {
-                s.cname = "yi_string_self"
-                s.ret = this.t_string
-                return s
-            }
-            if name == "contains" {
-                s.cname = "yi_string_contains"
-                s.ret = this.t_bool
-                return s
-            }
-            if name == "startsWith" {
-                s.cname = "yi_string_starts_with"
-                s.ret = this.t_bool
-                return s
-            }
-            if name == "endsWith" {
-                s.cname = "yi_string_ends_with"
-                s.ret = this.t_bool
-                return s
-            }
-            if name == "indexOf" {
-                s.cname = "yi_string_index_of"
-                s.ret = this.t_int
-                return s
-            }
-            if name == "charCodeAt" {
-                s.cname = "yi_string_char_code_at"
-                s.ret = this.t_int
-                return s
-            }
-            if name == "charAt" {
-                s.cname = "yi_string_at"
-                s.ret = this.t_string
-                return s
-            }
-            if name == "substring" {
-                s.cname = "yi_string_substring"
-                s.ret = this.t_string
-                return s
-            }
-            if name == "replace" {
-                s.cname = "yi_string_replace"
-                s.ret = this.t_string
-                return s
-            }
-            if name == "split" {
-                s.cname = "yi_string_split"
-                s.ret = this.makeContainer("array", "Vector", this.t_string, nil)
-                return s
-            }
-            if name == "toInt" {
-                s.cname = "yi_string_to_int"
-                s.ret = this.t_int
-                return s
-            }
-            if name == "toFloat" {
-                s.cname = "yi_string_to_float"
-                s.ret = this.t_float
-                return s
-            }
-            return nil
-        }
         if recv.kind == "buffer" {
             /* 字节缓冲：与运行时 yi_buffer_* 一一对应（不自装箱） */
             if name == "writeUint8" {
@@ -1186,6 +1107,22 @@ class Sema {
     moduleBuiltin(module: string, name: string): Sym {
         var s = new Sym(module + "." + name, "builtin")
         s.ret = this.t_void
+        /* String 的静态工厂（String.fromInt / String.fromCString ...）：
+         * 由运行时的 String 类提供，按静态方法解析（无接收者）。 */
+        if module == "String" {
+            var skc: KClass = nil
+            if this.class_map.has("String") {
+                skc = this.class_map["String"]
+                this.resolveClass(skc)
+            }
+            if skc != nil {
+                var sm = skc.findMethod(name)
+                if sm != nil && sm.is_static {
+                    return sm
+                }
+            }
+            return nil
+        }
         if module == "Math" {
             if name == "abs" {
                 s.cname = "yi_math_abs"
@@ -1512,7 +1449,8 @@ class Sema {
 
     isModuleName(n: string): bool {
         return n == "Math" || n == "Number" || n == "Date" || n == "Timer" || n == "os" ||
-               n == "File" || n == "Vector" || n == "Set" || n == "Memory" || n == "Sys"
+               n == "File" || n == "Vector" || n == "Set" || n == "String" || n == "Memory" ||
+               n == "Sys"
     }
 
     /* ------------------------------------------------------------ 登记 */
@@ -1565,6 +1503,11 @@ class Sema {
             }
         }
         this.cur_pkg = ""
+        /* 字符串的运行时类：运行时提供 String 时，基础类型 string 就是它的实例
+         * （对象由 String.alloc 用 new String() 分配，类型描述符一致）。 */
+        if this.class_map.has("String") {
+            this.t_string.cls = this.class_map["String"]
+        }
         /* 第二遍：函数与全局变量。包内名字同时登记为 "包名.名字"，
          * 裸名字只在该名字尚未被占用时登记（工程自身代码优先解析裸名字）。 */
         for d in this.prog.kids {
@@ -1585,6 +1528,18 @@ class Sema {
                     fs.varargs = true
                 }
                 this.cur_tparams = savedFt
+                /* init：允许重复定义，入口在 main 之前按声明顺序调用。
+                 * 无参数、非 async；符号名按注册顺序唯一化（"." 不是合法标识符字符，
+                 * 因此不会与用户函数重名）。 */
+                if d.name == "init" {
+                    if d.params.length > 0 {
+                        this.err(d, "S0069", "init() 不能有参数")
+                    }
+                    if d.is_async {
+                        this.err(d, "S0069", "init() 不能声明为 async")
+                    }
+                    fs.cname = "init." + (string)this.funcs.length
+                }
                 this.funcs.add(fs)
                 if d.flag && d.pkg.length == 0 {
                     /* export function：登记为导出符号（PE 导出表用）。
@@ -1857,6 +1812,10 @@ class Sema {
     setupFuncOverloads(): void {
         var groups: Map<string, Vector<Sym>> = new Map<string, Vector<Sym>>()
         for f in this.funcs {
+            /* init 允许重复定义：不参与重载分组（声明处已给出唯一符号名） */
+            if f.name == "init" {
+                continue
+            }
             var key = f.pkg + "." + f.name
             if groups.has(key) {
                 groups[key].add(f)
@@ -1940,6 +1899,12 @@ class Sema {
             } else {
                 this.err(kc.node, "S0003", "未知父类型 '" + pn + "'")
             }
+        } else if kc.kind == "class" && kc.name != "Object" && this.class_map.has("Object") {
+            /* 没有显式父类时隐式继承运行时类 Object（不带字段，只提供默认方法） */
+            kc.parent = this.class_map["Object"]
+            this.resolveClass(kc.parent)
+            kc.size = kc.parent.size
+            kc.vt_count = kc.parent.vt_count
         }
         if kc.kind == "interface" {
             /* 接口 id 用"包名.接口名"的稳定哈希：与文件顺序、参与编译的文件集合

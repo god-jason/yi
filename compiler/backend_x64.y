@@ -143,17 +143,22 @@ class X64Backend implements AsmBackend {
 
     /* 取一个可用寄存器：优先空闲；全忙时淘汰最早的一条缓存 */
     cAlloc(avoid: string): string {
+        return this.cAlloc2(avoid, "")
+    }
+
+    /* 同上，但一次避开两个寄存器（字节写要同时避开 base 与 %rdx） */
+    cAlloc2(avoid1: string, avoid2: string): string {
         var i = 0
         while i < this.c_pool.length {
             var r = this.c_pool[i]
-            if r != avoid && this.cBusy(r) < 0 {
+            if r != avoid1 && r != avoid2 && this.cBusy(r) < 0 {
                 return r
             }
             i += 1
         }
         var j = 0
         while j < this.c_slots.length {
-            if this.c_regs[j] != avoid {
+            if this.c_regs[j] != avoid1 && this.c_regs[j] != avoid2 {
                 var v = this.c_regs[j]
                 this.cStoreAt(j)
                 this.cRemoveAt(j)
@@ -166,15 +171,20 @@ class X64Backend implements AsmBackend {
 
     /* 把槽的值放进寄存器并返回寄存器名（命中缓存则不产生指令） */
     cRead(slot: int, avoid: string): string {
+        return this.cRead2(slot, avoid, "")
+    }
+
+    /* 同上，但一次避开两个寄存器 */
+    cRead2(slot: int, avoid1: string, avoid2: string): string {
         var i = this.cFind(slot)
         if i >= 0 {
-            if this.c_regs[i] != avoid {
+            if this.c_regs[i] != avoid1 && this.c_regs[i] != avoid2 {
                 return this.c_regs[i]
             }
             /* 必须搬家（例如移位计数要求放在 %cl）。
              * 注意：cAlloc 可能淘汰别的缓存项，下标会变，先记下旧寄存器。 */
             var old = this.c_regs[i]
-            var nr = this.cAlloc(avoid)
+            var nr = this.cAlloc2(avoid1, avoid2)
             var j = this.cFind(slot)
             if j >= 0 {
                 this.c_regs[j] = nr
@@ -182,7 +192,7 @@ class X64Backend implements AsmBackend {
             this.e("  movq " + old + ", " + nr)
             return nr
         }
-        var r = this.cAlloc(avoid)
+        var r = this.cAlloc2(avoid1, avoid2)
         this.e("  movq " + (string)slot + "(%rbp), " + r)
         if !this.cAddrHas(slot) {
             this.c_slots.add(slot)
@@ -928,10 +938,12 @@ class X64Backend implements AsmBackend {
 
     storeIdx(baseSlot: int, offSlot: int, src: int, byte: bool): void {
         if byte {
-            /* 字节写只能编码低 8 位寄存器的编号：源值必须落到 %rdx（%dl） */
+            /* 字节写只能编码低 8 位寄存器的编号：源值必须落到 %rdx（%dl）。
+             * base / index 必须拿到既不是对方、也不是 %rdx 的寄存器，
+             * 否则会编码出 (%rax,%rax) 这种把地址翻倍的野写。 */
+            var rb = this.cRead2(baseSlot, "%rdx", "")
+            var ri = this.cRead2(offSlot, rb, "%rdx")
             var rs = this.cRead(src, "")
-            var rb = this.cRead(baseSlot, "%rdx")
-            var ri = this.cRead(offSlot, "%rdx")
             if rs != "%rdx" {
                 this.cEvict("%rdx")
                 this.e("  movq " + rs + ", %rdx")

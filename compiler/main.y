@@ -334,8 +334,7 @@ function quoteArg(s: string): string {
 }
 
 /* 文件所属包：
- *   runtime/...        → "runtime"（运行时自身，位于仓库根目录，符号不加包名前缀）
- *   modules/<目录名>/... → <目录名>（标准库，符号带包名前缀）
+ *   modules/<目录名>/... → <目录名>（标准库；runtime 也在这里，符号不加包名前缀）
  *   其它（工程自身与 compiler/）→ "" */
 function pkgOfPath(path: string): string {
     var i = 0
@@ -360,9 +359,6 @@ function pkgOfPath(path: string): string {
                     k += 1
                 }
                 return path.substring(start, k - start)
-            }
-            if seg == "runtime" {
-                return "runtime"
             }
             segStart = i + 1
         }
@@ -548,11 +544,11 @@ function findRuntime(): string {
 }
 
 /* 运行时源码根前缀：编译器可能在仓库根目录、compiler/ 或 examples/ 下运行。
- * 运行时位于仓库根目录的 runtime/（不放在 modules/ 之下）。 */
+ * 运行时位于 modules/runtime/（与其它标准库模块同级）。 */
 function findRtRoot(): string {
     var cands: Vector<string> = ["", "../", "../../"]
     for c in cands {
-        if File.exists(c + "runtime/core.y") {
+        if File.exists(c + "modules/runtime/core.y") {
             return c
         }
     }
@@ -1250,7 +1246,7 @@ function releaseCompileState(): void {
     }
     /* 从这里开始整个编译期状态都要拆掉了，不会再有"借用"：打开引用计数回收，
      * 让 release 真正归还对象块、data 缓冲与容器元素（运行期默认关闭的原因
-     * 见 runtime/rt_obj.y 的 g_arc_free 注释）。 */
+     * 见 modules/runtime/rt_obj.y 的 g_arc_free 注释）。 */
     var prog = g_prog
     if prog != nil {
         var top = prog.kids
@@ -1440,7 +1436,7 @@ function runMain(): void {
         for d3 in deps {
             /* 目录不能用 File.exists 判定（Exists 只认普通文件），
              * 直接按 listDir 收集：空目录/不存在都会安静返回。
-             * 依次尝试 modules/<名>、<根>/<名>（runtime 就在仓库根）、y.mod 同级目录。 */
+             * 依次尝试 modules/<名>、<根>/<名>、y.mod 同级目录。 */
             var before = o.inputs.length
             collectYFiles(root + "modules/" + d3, o.inputs)
             if o.inputs.length == before {
@@ -1515,7 +1511,7 @@ function runMain(): void {
         finish(bag)
         return
     }
-    /* 自研运行时：x86-64 目标把 runtime/ 的 YI 实现并入编译单元，
+    /* 自研运行时：x86-64 目标把 modules/runtime/ 的 YI 实现并入编译单元，
      * 因此链接阶段不再需要 bootstrap/libyirt.a。
      * 平台相关部分按目标系统选择：plat_<os>.y 与 sys_<os>.y。 */
     var selfHosted = target.arch == "x64" &&
@@ -1529,29 +1525,45 @@ function runMain(): void {
         }
         if !hasRt {
             var rtRoot = findRtRoot()
-            var rtFiles: Vector<string> = [rtRoot + "runtime/core.y",
-                                          rtRoot + "runtime/rt_string.y",
-                                          rtRoot + "runtime/rt_box.y",
-                                          rtRoot + "runtime/rt_obj.y",
-                                          rtRoot + "runtime/rt_print.y",
-                                          rtRoot + "runtime/rt_test.y",
-                                          rtRoot + "runtime/layout.y",
-                                          rtRoot + "runtime/coll_common.y",
-                                          rtRoot + "runtime/vector.y",
-                                          rtRoot + "runtime/array.y",
-                                          rtRoot + "runtime/list.y",
-                                          rtRoot + "runtime/map.y",
-                                          rtRoot + "runtime/set.y",
-                                          rtRoot + "runtime/buffer.y",
-                                          rtRoot + "runtime/error.y",
-                                          rtRoot + "runtime/event.y",
-                                          rtRoot + "runtime/sys.y",
-                                          rtRoot + "runtime/plat_" + target.os + ".y",
-                                          rtRoot + "runtime/sys_" + target.os + ".y"]
+            var rtFiles: Vector<string> = [rtRoot + "modules/runtime/core.y",
+                                          rtRoot + "modules/runtime/object.y",
+                                          rtRoot + "modules/runtime/string.y",
+                                          rtRoot + "modules/runtime/rt_box.y",
+                                          rtRoot + "modules/runtime/rt_obj.y",
+                                          rtRoot + "modules/runtime/rt_print.y",
+                                          rtRoot + "modules/runtime/rt_test.y",
+                                          rtRoot + "modules/runtime/layout.y",
+                                          rtRoot + "modules/runtime/coll_common.y",
+                                          rtRoot + "modules/runtime/vector.y",
+                                          rtRoot + "modules/runtime/array.y",
+                                          rtRoot + "modules/runtime/list.y",
+                                          rtRoot + "modules/runtime/map.y",
+                                          rtRoot + "modules/runtime/set.y",
+                                          rtRoot + "modules/runtime/buffer.y",
+                                          rtRoot + "modules/runtime/error.y",
+                                          rtRoot + "modules/runtime/event.y",
+                                          rtRoot + "modules/runtime/sys.y",
+                                          rtRoot + "modules/runtime/plat_" + target.os + ".y",
+                                          rtRoot + "modules/runtime/sys_" + target.os + ".y"]
             for rf in rtFiles {
                 if File.exists(rf) && !containsStr(files, rf) {
                     files.add(rf)
                 }
+            }
+        }
+        /* 数学包随程序自动并入：Math.* 内建映射到 math_* 函数（平台文件按目标选） */
+        var mathRoot = findRtRoot()
+        var mathFiles: Vector<string> = [mathRoot + "modules/math/math.y"]
+        if target.os == "windows" {
+            mathFiles.add(mathRoot + "modules/math/math_windows.y")
+        } else if target.isBare() {
+            mathFiles.add(mathRoot + "modules/math/math_none.y")
+        } else {
+            mathFiles.add(mathRoot + "modules/math/math_unix.y")
+        }
+        for mf in mathFiles {
+            if File.exists(mf) && !containsStr(files, mf) {
+                files.add(mf)
             }
         }
     }
@@ -1684,7 +1696,7 @@ function runMain(): void {
     if outBase.length == 0 {
         outBase = files[0]
     }
-    /* 正常可执行文件构建：runtime/ 与 modules/<包>/ 分单元编译并走 .yar 缓存；
+    /* 正常可执行文件构建：modules/runtime/ 与 modules/<包>/ 分单元编译并走 .yar 缓存；
      * --emit=* / --lib 保持"单单元"行为（便于查看完整汇编/目标文件）。 */
     if nativeX64 && o.emit == "" && !o.lib {
         buildUnits(sema, bag, o, target, selfHosted, files, wantMain, outBase)

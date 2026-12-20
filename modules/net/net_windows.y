@@ -140,7 +140,7 @@ export function net_recv(s: int, maxBytes: int): string {
     if n <= 0 {
         return ""
     }
-    return rt_str_from_cstr(buf, n)
+    return String.fromCStringN(buf, n)
 }
 
 export function net_close(s: int): void {

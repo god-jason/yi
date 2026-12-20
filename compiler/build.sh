@@ -12,7 +12,7 @@
 #   * 中间产物与库缓存在 compiler/build/（y0..y3、cache/、tmp/）；
 #   * bootstrap/by.exe 依赖 stage-0 运行时静态库 bootstrap/libyirt.a，
 #     该库由 bootstrap/runtime/*.c 现场编译（xmake -P bootstrap，仓库不存二进制）；
-#   * 运行时实现以 runtime/*.y 为准（由 y.exe 编译进各目标程序）。
+#   * 运行时实现以 modules/runtime/*.y 为准（由 y.exe 编译进各目标程序）。
 # ============================================================================
 set -e
 cd "$(dirname "$0")/.." || exit 1

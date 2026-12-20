@@ -1,0 +1,8 @@
+is Object 1 is Animal 1
+typeName Dog
+toString Dog(wang) describe wang
+show Dog:Dog(wang)
+equals 1 0
+string 1 String
+vector 1 Vector
+object param Animal toString Animal

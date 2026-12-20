@@ -1,0 +1,18 @@
+sort 1,3,5,7,9 desc 9,7,5,3,1
+inplace 1,3,5,7,9 sorted 1 find9 4 lb4 2
+floats -1.25..3.00
+strs apple,fig,pear desc pear,fig,apple find 1
+byDesc 3,2,1
+sha256 ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+sha256empty e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+sha256long 248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1
+hmac f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8
+crc32 3421780262 adler 300286872 fnv 1a47e90b
+xor 1f0a1e000b equal 1
+rle 8 rt aaaabbbcccccd
+zlib 21 is 1 rt hello zlib ratio 35.00%
+html esc &lt;a href=&quot;x&quot;&gt;&amp;&#39;
+html unesc <b> & 'q' 中
+html strip hello world
+html collapse [a b c]
+html elem <p>a&lt;b&gt;</p> attr title="a&quot;b" link <a href="/x?a=1&amp;b=2">go</a>

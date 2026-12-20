@@ -6,7 +6,7 @@
 全部由 YI 代码完成。产出 `bin/y.exe`，可自举。
 
 ```
-源文件收集（平台后缀 + runtime/ 自动并入）
+源文件收集（平台后缀 + modules/runtime/ 自动并入）
   → 词法 → 语法（完整 AST）→ 语义（类型/布局/虚表/接口表）
   → 机器码编码（各架构汇编器，直接写 COFF 目标文件）
   → 自带链接器（合并节 + 导入表 → PE32+；或合并节 → ELF64 静态可执行文件）
@@ -121,7 +121,7 @@ AST 的 a/b/c/d/kids/params/tref/ty/sym、符号表的 decl/defNode/owner/ty、�
 > 逐点回收由运行时开关 `g_arc_free` 控制，默认 **0（只记账不回收）**：代码生成侧的
 > 归属规则已经完整（写入方 retain、调用返回值由调用方接管、返回值移动语义、容器
 > `get`/`last` 返回借用值时补 retain、数组元素写入 retain），但编译器自身还剩一处
-> 提前回收：把开关打开（`runtime/core.y` 的 `rt_init` 里改成 1）后，自举链在
+> 提前回收：把开关打开（`modules/runtime/core.y` 的 `rt_init` 里改成 1）后，自举链在
 > `X64Asm.assemble()` 的 `Buffer.writeUint8` 处崩 —— `this.code` 那个 `Buffer`
 > 的 `data` 已被回收（`data == 0` 而 `cap > 0`，说明对象块被回收后又被复用），
 > 即 `asm.code` 的某个持有方少 retain / 多减了一次。
@@ -193,21 +193,36 @@ interface Platform {              // 目标文件格式与工具链
   `new`、字面量、字符串 `+`、`(string)` 转换、**返回引用类型的调用**都由使用方接管，
   返回本作用域局部变量走移动语义（不 retain、也不再在作用域末尾 release）；
   容器 `get`/`last` 返回借用值时由容器侧补一次 retain，让调用方可以安全接管。
-  循环引用不回收（需 `weak` 或追踪式 GC）。详见 [runtime/rt_obj.y](../runtime/rt_obj.y)。
+  循环引用不回收（需 `weak` 或追踪式 GC）。详见 [modules/runtime/rt_obj.y](../modules/runtime/rt_obj.y)。
 
 #### 容器元素访问（`elemAddr`）
 
 容器（`Vector`/`Array`/`Set`）的下标访问原先由一串抽象操作拼出来（取 len、两次带符号
 边界判断、取 data、取常数 16、乘、加、搬地址），一次访问要 25 条以上指令。现在收敛为
-一条后端操作 `elemAddr(coll, idx, dst, lbad)`：
+一条后端操作 `elemAddr(coll, idx, stride, dst, lbad)`：
 
 - `len = coll[32]`；用**无符号**比较 `idx >= len` 一次判掉 `idx < 0` 与 `idx >= len`；
-- `dst = coll[48] + idx * 16`（元素是 16 字节装箱值：tag@0 / payload@8）；
+- `dst = coll[48] + idx * stride`；
 - 越界跳到 `lbad`，由调用点决定语义（读 → `rt_nil_box()`，写 → 直接跳过）。
 
-`inlineArrGet` / `inlineArrSet`（codegen.y）都走它，与 `Vector.get`/`Vector.set` 的
-"越界返回 nil / 越界忽略"语义一致。非 x64 后端用各自指令集实现同一语义（注意内置汇编器
-只接受寄存器操作数，且移位只支持 `%cl` 计数形式，所以元素偏移用乘法算）。
+步长由调用方给出，因此同一套指令覆盖三种布局：
+
+| 容器 | 元素布局 | stride |
+| --- | --- | --- |
+| `Vector<T>` / `Set<T>` | 16 字节装箱值（tag@0 / payload@8） | 16 |
+| `Array<T>`（`int[]`/`byte[]` 等原生数组） | 紧凑存放，宽度在对象头 `ESz@56` | 走 `elemAddrN` |
+| `Buffer` / `string` | 1 字节 | 1 |
+
+`inlineArrGet` / `inlineArrSet` / 原生数组下标读写与 `for x in arr` 遍历、以及
+`String.charCodeAt` / `Buffer.getUint8` 内联都走它，语义分别与 `Vector.get`/
+`Vector.set`/`String.charCodeAt`（越界 -1）/`Buffer.getUint8`（越界 0）一致。
+非 x64 后端用各自指令集实现同一语义（注意内置汇编器只接受寄存器操作数，且移位只支持
+`%cl` 计数形式，所以元素偏移用乘法算）。
+
+> 字节写（`Memory.store8` / `Buffer.setUint8`）受 x86 编码限制：字节源必须是 `%dl`，
+> base/index 又必须各占一个寄存器，三者不能重叠。`storeIdx` 的字节路径因此要同时
+> 避开 base 与 `%rdx`（`cRead2`/`cAlloc2`）；否则会编码出 `(%rax,%rax)` 这种把地址
+> 翻倍的野写。`Buffer.setUint8` 的调用点内联暂未启用，先保留方法调用。
 
 #### 寄存器分配（x64 指令选择层）
 
@@ -236,11 +251,11 @@ interface Platform {              // 目标文件格式与工具链
 
 ### 编译缓存（`.yar`）
 
-从 `runtime/` 与 `modules/<包>/` 编译出来的目标文件会被缓存，下次编译直接复用：
+从 `modules/runtime/` 与 `modules/<包>/` 编译出来的目标文件会被缓存，下次编译直接复用：
 
 | 项 | 说明 |
 | --- | --- |
-| 编译单元 | 用户文件 = 一个单元；`runtime/` = 一个单元；`modules/<包>/` 每个包 = 一个单元 |
+| 编译单元 | 用户文件 = 一个单元；`modules/runtime/` = 一个单元；`modules/<包>/` 每个包 = 一个单元 |
 | 缓存文件 | `compiler/build/cache/<包>.<目标三元组>.yar` |
 | 缓存内容 | `YIAR` 头 + 版本 + 编译器指纹 + 目标三元组 + 每个源文件的内容哈希（FNV-1a）+ COFF |
 | 命中条件 | 编译器指纹（`bin/y.exe` 自身映像的 FNV-1a 内容哈希 ^ 全局接口布局签名）+ 目标三元组 + 该包全部源文件内容哈希 |
@@ -320,7 +335,7 @@ bitsF64`、顶层 `var` 全局、`class X<T>` 泛型类（擦除）、`List<T>`�
 | 包名 | 文件位于 `modules/<包>/` | 符号带包名前缀（函数/方法/类型/全局） |
 
 > `Vector/Array/Map/Set/List/Buffer/Error/Event` 不是编译器内建类型，而是根目录
-> `runtime/*.y` 里的 YI 类（前五者是泛型类，类型参数按擦除处理）。它们
+> `modules/runtime/*.y` 里的 YI 类（前五者是泛型类，类型参数按擦除处理）。它们
 > **只有类、没有 `rt_*` 自由函数**；下标、`for in`、数组/映射字面量等语法糖
 > 由代码生成直接调用 `get/set/add/length/keys/values` 等方法。
 >

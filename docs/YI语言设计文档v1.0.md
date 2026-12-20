@@ -96,10 +96,20 @@ var f   = 3.14        // 浮点
 | `int` `uint` | 目标字长有符号/无符号整数 |
 | `bool` | 布尔，取值 `true` / `false` |
 | `float` | 浮点 |
-| `string` | 字符串（对象） |
+| `string` | 字符串（对象）；运行时类为 `String`，可写 `String` 或 `string`，`x is String` 判定字符串实例 |
 | `void` | 无返回值 |
 | `any` | 任意类型（16 字节装箱 + tag） |
 | `nil` | 空引用 |
+
+`string` 与运行时类 `String`（`modules/runtime/string.y`）是同一类型：
+字符串对象的类型描述符就是 `String`，方法（`length/charCodeAt/substring/
+indexOf/.../repeat/equals`）在类里实现，构造用静态工厂
+`String.fromInt/fromFloat/fromBool/fromCString/fromCStringN/alloc`，
+`String` 也可作为形参/字段的类型名。
+
+所有类（包括 `String`、容器与用户类）在未写显式父类时隐式继承运行时类
+`Object`（`modules/runtime/object.y`，无字段，提供 `toString/typeName/equals`），
+因此 `x is Object` 对任何对象为真，`Object` 可作为通用形参类型。
 
 ### 2.2 类型别名（同一语义的不同写法）
 
@@ -243,6 +253,30 @@ var t = fetch(21)
 var result = await t
 ```
 
+### 6.1 init：程序启动钩子
+
+顶层 `function init()` 可以**重复定义**（不参与重载，也无需 `export`）。工程文件与
+`modules/` 各包里的所有 init 会在**全局变量初始化之后、`main` 语句之前**按声明
+顺序依次执行，适合做注册表填充、全局状态准备等：
+
+```yi
+var g_ready: bool = false
+
+function init(): void {          // 可重复定义
+    g_ready = true
+}
+function init(): void {
+    print("初始化完成")
+}
+
+function main(): void {
+    print(g_ready)               // 1
+}
+```
+
+约束：`init()` 不能有参数、不能声明为 `async`；返回类型会被忽略。
+`--test` 模式下 init 同样在测试用例执行前运行。
+
 ---
 
 ## 7. 类与对象
@@ -351,8 +385,9 @@ import core { arr_max }    // 选择性导入
 export function pubFn(): void { }   // 导出符号
 ```
 
-标准库包位于 `modules/<包>/`：`core` `encoding` `fs` `log` `math` `net` `os`
-`reflect` `stream` `sync` `testing` `thread` `time`。
+标准库包位于 `modules/<包>/`：`bytes` `compress` `core` `crypto` `encoding` `fmt`
+`fs` `html` `image` `io` `log` `math` `net` `os` `reflect` `sort` `strconv` `sync`
+`testing` `thread` `time` `unicode`。
 
 ---
 
