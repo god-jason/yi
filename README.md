@@ -70,7 +70,7 @@ bash debugger/build.sh linux           # 另出 bin/ydb-linux + bin/ydbd-linux
 ## 三、运行时与标准库
 
 `runtime/*.y` 是**内置类型的运行时**（不是编译器内建）：`Vector<T>`（装箱动态数组）、
-`Array<T>`（原生数组 `type[]` / `type[n]`，元素不装箱）、`Map<K,V>`、
+`Array<T>`（原生数组 `type[]` / `type[n]`，元素不装箱、长度不可变、`+` 拼接产生新数组）、`Map<K,V>`、
 `Set<T>`、`List<T>`、`Buffer`、`Error`、`Event`、字符串与打印、`panic/assert`、
 测试运行器、启动与参数解析，以及按目标系统选择的 `plat_<os>.y` / `sys_<os>.y`
 （Windows 走 msvcrt/kernel32 导入；Linux 走 `Sys.call` 系统调用；裸机为静态堆 + 内存输出）。

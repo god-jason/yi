@@ -1251,6 +1251,13 @@ function main(): void {
         if !hasRt {
             var rtRoot = findRtRoot()
             var rtFiles: Vector<string> = [rtRoot + "runtime/core.y",
+                                          rtRoot + "runtime/rt_string.y",
+                                          rtRoot + "runtime/rt_box.y",
+                                          rtRoot + "runtime/rt_obj.y",
+                                          rtRoot + "runtime/rt_print.y",
+                                          rtRoot + "runtime/rt_test.y",
+                                          rtRoot + "runtime/layout.y",
+                                          rtRoot + "runtime/coll_common.y",
                                           rtRoot + "runtime/vector.y",
                                           rtRoot + "runtime/array.y",
                                           rtRoot + "runtime/list.y",

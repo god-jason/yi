@@ -21,45 +21,14 @@ export class Map<K, V> {
     }
 
     /* 装箱值哈希：字符串 FNV-1a，其余按载荷混合 */
+    /* 装箱值哈希：与其它容器共用同一份实现（见 coll_common.y） */
     hashBox(b: K): int {
-        var t = Memory.load(b, 0)
-        var v = Memory.load(b, 8)
-        if t == 0 {
-            return 0
-        }
-        if t == 5 {
-            if v != 0 && Memory.load(v, 24) == 1 {
-                var n = Memory.load(v, 32)
-                var d = Memory.load(v, 48)
-                var h = 2166136261
-                var i = 0
-                while i < n {
-                    h = (h * 16777619) + Memory.load8(d, i)
-                    i += 1
-                }
-                return h
-            }
-            return v
-        }
-        return v * 31
+        return rt_coll_hashBox(b)
     }
 
+    /* 装箱值相等：与其它容器共用同一份实现（见 coll_common.y） */
     sameBox(a: int, b: int): bool {
-        var ta = Memory.load(a, 0)
-        var tb = Memory.load(b, 0)
-        if ta != tb {
-            return false
-        }
-        var va = Memory.load(a, 8)
-        var vb = Memory.load(b, 8)
-        if va == vb {
-            return true
-        }
-        if ta == 5 && va != 0 && vb != 0 && Memory.load(va, 24) == 1 &&
-           Memory.load(vb, 24) == 1 {
-            return rt_string_eq(va, vb) != 0
-        }
-        return false
+        return rt_coll_sameBox(a, b)
     }
 
     /* 插入位置：空槽或同键槽；表满返回 -1

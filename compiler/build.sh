@@ -21,7 +21,7 @@ BIN=bin
 MID=compiler/build
 mkdir -p "$BIN" "$MID"
 
-SRC="compiler/main.y compiler/diag.y compiler/target.y compiler/mod.y compiler/cache.y compiler/opt.y compiler/lexer.y compiler/parser.y compiler/sema.y compiler/codegen.y compiler/platform.y compiler/backend.y compiler/backend_x64.y compiler/backend_x86.y compiler/backend_arm64.y compiler/backend_arm.y compiler/backend_riscv.y compiler/coff.y compiler/asm_x64.y compiler/asm_x86.y compiler/asm_arm64.y compiler/asm_arm.y compiler/asm_riscv.y compiler/pe.y compiler/elf.y"
+SRC="compiler/main.y compiler/consts.y compiler/diag.y compiler/target.y compiler/mod.y compiler/cache.y compiler/opt.y compiler/lexer.y compiler/parser.y compiler/sema.y compiler/codegen.y compiler/platform.y compiler/backend.y compiler/backend_x64.y compiler/backend_x86.y compiler/backend_arm64.y compiler/backend_arm.y compiler/backend_riscv.y compiler/coff.y compiler/asm_x64.y compiler/asm_x86.y compiler/asm_arm64.y compiler/asm_arm.y compiler/asm_riscv.y compiler/pe.y compiler/elf.y"
 
 if [ ! -x bootstrap/by.exe ]; then
     echo "缺少 bootstrap/by.exe（stage-0）：请先运行 bash build.sh 或 xmake -P bootstrap"

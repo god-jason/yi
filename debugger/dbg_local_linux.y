@@ -85,33 +85,33 @@ function lbeInitBuf(): void {
 }
 
 function lbePtrace(req: int, addr: int, data: int): int {
-    return Sys.call(101, req, lbe_pid, addr, data, 0, 0)
+    return Sys.call(SysNo.Ptrace, req, lbe_pid, addr, data, 0, 0)
 }
 
 function lbeWaitPid(): int {
     Memory.store(lbe_status.data, 0, 0)
-    Sys.call(61, lbe_pid, lbe_status.data, 0, 0, 0, 0)
+    Sys.call(SysNo.Wait4, lbe_pid, lbe_status.data, 0, 0, 0, 0)
     return Memory.load(lbe_status.data, 0)
 }
 
 function lbePeekWord(addr: int): int {
-    return lbePtrace(2, addr, 0)
+    return lbePtrace(PtraceReq.PeekData, addr, 0)
 }
 
 function lbePokeWord(addr: int, w: int): void {
-    lbePtrace(5, addr, w)
+    lbePtrace(PtraceReq.PokeData, addr, w)
 }
 
 function lbeGetRegs(): bool {
     lbeInitBuf()
-    if lbePtrace(12, 0, lbe_regs.data) < 0 {
+    if lbePtrace(PtraceReq.GetRegs, 0, lbe_regs.data) < 0 {
         return false
     }
     return true
 }
 
 function lbeSetRegs(): void {
-    lbePtrace(13, 0, lbe_regs.data)
+    lbePtrace(PtraceReq.SetRegs, 0, lbe_regs.data)
 }
 
 /* 寄存器名 → user_regs_struct 偏移（找不到 -1） */
@@ -381,11 +381,11 @@ function lbeStart(path: string, args: string): bool {
     Memory.store(envBuf.data, 0, 0)
     var pathBuf = keep[0]
 
-    var child = Sys.call(57, 0, 0, 0, 0, 0, 0)
+    var child = Sys.call(SysNo.Fork, 0, 0, 0, 0, 0, 0)
     if child == 0 {
-        Sys.call(101, 0, 0, 0, 0, 0, 0)
-        Sys.call(59, pathBuf.data, argvBuf.data, envBuf.data, 0, 0, 0)
-        Sys.call(60, 127, 0, 0, 0, 0, 0)
+        Sys.call(SysNo.Ptrace, 0, 0, 0, 0, 0, 0)
+        Sys.call(SysNo.Execve, pathBuf.data, argvBuf.data, envBuf.data, 0, 0, 0)
+        Sys.call(SysNo.Exit, 127, 0, 0, 0, 0, 0)
     }
     lbe_pid = child
     if child < 0 {
@@ -398,21 +398,32 @@ function lbeStart(path: string, args: string): bool {
 }
 
 function lbeContinue(): string {
-    lbe_bpReinsert = -1
+    /* 停在断点上时原字节已恢复：先单步越过（lbeWait 会插回 0xCC），再继续 */
+    if lbe_bpReinsert >= 0 {
+        lbe_stepping = true
+        lbePtrace(PtraceReq.SingleStep, 0, 0)
+        var r = lbeWait()
+        lbe_stepping = false
+        if r != "stop" {
+            return r
+        }
+        lbePtrace(PtraceReq.Cont, 0, 0)
+        return lbeWait()
+    }
     lbe_stepping = false
-    lbePtrace(7, 0, 0)
+    lbePtrace(PtraceReq.Cont, 0, 0)
     return lbeWait()
 }
 
 function lbeStep(): string {
     lbe_stepping = true
-    lbePtrace(9, 0, 0)
+    lbePtrace(PtraceReq.SingleStep, 0, 0)
     return lbeWait()
 }
 
 function lbeKill(): void {
     if lbe_pid > 0 {
-        Sys.call(62, lbe_pid, 9, 0, 0, 0, 0)
+        Sys.call(SysNo.Kill, lbe_pid, 9, 0, 0, 0, 0)
     }
 }
 

@@ -24,7 +24,7 @@ fi
 
 mkdir -p "$BIN"
 
-COMMON="debugger/dbg_sym.y debugger/dbg_backend.y debugger/dbg_remote.y"
+COMMON="debugger/dbg_constants.y debugger/dbg_sym.y debugger/dbg_backend.y debugger/dbg_remote.y"
 # net 模块现在以流（NetStream）为数据通路，需要一并编入 stream 包
 NETSRC="modules/stream/stream.y modules/stream/buffered_stream.y modules/net/net.y modules/net/net_stream.y"
 

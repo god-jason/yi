@@ -45,7 +45,7 @@ class Maze {
             if cur.x == tr && cur.y == tc {
                 return base
             }
-            var dirs: Vector<Point> = [new Point(-1, 0), new Point(1, 0),
+            var dirs: Point[] = [new Point(-1, 0), new Point(1, 0),
                                       new Point(0, -1), new Point(0, 1)]
             for d in dirs {
                 var nr = cur.x + d.x

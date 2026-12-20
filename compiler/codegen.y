@@ -197,18 +197,18 @@ class Cg {
             this.be.endArgs()
             return
         }
-        var tag = 5
+        var tag = BoxTag.Ref
         if t != nil {
             if t.kind == "int" || t.kind == "enum" {
-                tag = 2
+                tag = BoxTag.Int
             } else if t.kind == "uint" {
-                tag = 3
+                tag = BoxTag.Uint
             } else if t.kind == "bool" {
-                tag = 1
+                tag = BoxTag.Bool
             } else if t.kind == "float" {
-                tag = 4
+                tag = BoxTag.Float
             } else if t.kind == "nil" {
-                tag = 0
+                tag = BoxTag.Nil
             }
         }
         this.be.immW(boxOff, tag)
@@ -992,13 +992,13 @@ class Cg {
                 coll0 = this.convert(coll0, iter.ty, iter.ty.elem)
             }
             var len0 = this.allocTemp()
-            this.be.loadFld(coll0, 32, len0)
+            this.be.loadFld(coll0, Off.Len, len0)
             var idx0 = this.allocTemp()
             this.be.immW(idx0, 0)
             var dv0 = this.allocTemp()
-            this.be.loadFld(coll0, 48, dv0)
+            this.be.loadFld(coll0, Off.Data, dv0)
             var esz0 = this.allocTemp()
-            this.be.loadFld(coll0, 56, esz0)
+            this.be.loadFld(coll0, Off.ESz, esz0)
             var zero0 = this.allocTemp()
             this.be.immW(zero0, 0)
             this.be.lbl(condL)
@@ -1313,15 +1313,15 @@ class Cg {
             if ct != nil && ct.kind == "narr" {
                 var skip0 = this.newLabel()
                 var lenv1 = this.allocTemp()
-                this.be.loadFld(coll, 32, lenv1)
+                this.be.loadFld(coll, Off.Len, lenv1)
                 var z1 = this.allocTemp()
                 this.be.immW(z1, 0)
                 this.be.brCmpW("<", idx, z1, skip0)
                 this.be.brCmpW(">=", idx, lenv1, skip0)
                 var dv1 = this.allocTemp()
-                this.be.loadFld(coll, 48, dv1)
+                this.be.loadFld(coll, Off.Data, dv1)
                 var eszv1 = this.allocTemp()
-                this.be.loadFld(coll, 56, eszv1)
+                this.be.loadFld(coll, Off.ESz, eszv1)
                 var off1 = this.allocTemp()
                 this.be.arithW("*", idx, eszv1, off1)
                 var addr1 = this.allocTemp()
@@ -1628,7 +1628,7 @@ class Cg {
             /* Vector.length：直接读对象头里的 len（offset 32） */
             if this.isArrayK(s.owner) && s.name == "length" {
                 var dl = this.allocTemp()
-                this.be.loadFld(base, 32, dl)
+                this.be.loadFld(base, Off.Len, dl)
                 return dl
             }
             /* 无参方法按属性读取：a.length / m.size */
@@ -1643,7 +1643,7 @@ class Cg {
             /* 字符串长度：直接读对象头里的 len（offset 32） */
             if s.cname == "yi_string_len" {
                 var dsl = this.allocTemp()
-                this.be.loadFld(base, 32, dsl)
+                this.be.loadFld(base, Off.Len, dsl)
                 return dsl
             }
             var dst2 = this.allocTemp()
@@ -1675,15 +1675,15 @@ class Cg {
             var bad0 = this.newLabel()
             var fin0 = this.newLabel()
             var lenv0 = this.allocTemp()
-            this.be.loadFld(coll, 32, lenv0)
+            this.be.loadFld(coll, Off.Len, lenv0)
             var z0 = this.allocTemp()
             this.be.immW(z0, 0)
             this.be.brCmpW("<", idx, z0, bad0)
             this.be.brCmpW(">=", idx, lenv0, bad0)
             var dv0 = this.allocTemp()
-            this.be.loadFld(coll, 48, dv0)
+            this.be.loadFld(coll, Off.Data, dv0)
             var eszv = this.allocTemp()
-            this.be.loadFld(coll, 56, eszv)
+            this.be.loadFld(coll, Off.ESz, eszv)
             var off0 = this.allocTemp()
             this.be.arithW("*", idx, eszv, off0)
             var addr0 = this.allocTemp()
@@ -1849,13 +1849,13 @@ class Cg {
         var fin = this.newLabel()
         var out = this.allocTemp()
         var lenv = this.allocTemp()
-        this.be.loadFld(coll, 32, lenv)
+        this.be.loadFld(coll, Off.Len, lenv)
         var z = this.allocTemp()
         this.be.immW(z, 0)
         this.be.brCmpW("<", idx, z, bad)
         this.be.brCmpW(">=", idx, lenv, bad)
         var dv = this.allocTemp()
-        this.be.loadFld(coll, 48, dv)
+        this.be.loadFld(coll, Off.Data, dv)
         var sixteenth = this.allocTemp()
         this.be.immW(sixteenth, 16)
         var off = this.allocTemp()
@@ -1875,13 +1875,13 @@ class Cg {
     inlineArrSet(coll: int, idx: int, boxPtr: int): void {
         var skip = this.newLabel()
         var lenv = this.allocTemp()
-        this.be.loadFld(coll, 32, lenv)
+        this.be.loadFld(coll, Off.Len, lenv)
         var z = this.allocTemp()
         this.be.immW(z, 0)
         this.be.brCmpW("<", idx, z, skip)
         this.be.brCmpW(">=", idx, lenv, skip)
         var dv = this.allocTemp()
-        this.be.loadFld(coll, 48, dv)
+        this.be.loadFld(coll, Off.Data, dv)
         var sixteenth = this.allocTemp()
         this.be.immW(sixteenth, 16)
         var off = this.allocTemp()
@@ -1931,11 +1931,11 @@ class Cg {
             var coll3 = this.genExpr(t.a)
             var idx3 = this.genExpr(t.b)
             var data = this.allocTemp()
-            this.be.loadFld(coll3, 48, data)
+            this.be.loadFld(coll3, Off.Data, data)
             var s16 = this.allocTemp()
             var ct3 = t.a.ty
             if ct3 != nil && ct3.kind == "narr" {
-                this.be.loadFld(coll3, 56, s16)
+                this.be.loadFld(coll3, Off.ESz, s16)
             } else {
                 this.be.immW(s16, 16)
             }
@@ -1993,14 +1993,14 @@ class Cg {
         } else {
             this.be.immW(lenT, 0)
         }
-        this.be.storeFld(obj, 32, lenT)
-        this.be.storeFld(obj, 40, lenT)
+        this.be.storeFld(obj, Off.Len, lenT)
+        this.be.storeFld(obj, Off.Cap, lenT)
         var eszT = this.allocTemp()
         this.be.immW(eszT, t.esz)
-        this.be.storeFld(obj, 56, eszT)
+        this.be.storeFld(obj, Off.ESz, eszT)
         var etagT = this.allocTemp()
         this.be.immW(etagT, t.etag)
-        this.be.storeFld(obj, 64, etagT)
+        this.be.storeFld(obj, Off.ETag, etagT)
         var bytes = this.allocTemp()
         this.be.arithW("*", lenT, eszT, bytes)
         var pad = this.allocTemp()
@@ -2017,7 +2017,7 @@ class Cg {
         this.be.placeArgs([data, zero, bytes], [false, false, false])
         this.be.call(this.sym(this.funcSym("runtime", "rt_memset")))
         this.be.endArgs()
-        this.be.storeFld(obj, 48, data)
+        this.be.storeFld(obj, Off.Data, data)
         return obj
     }
 
@@ -2353,14 +2353,14 @@ class Cg {
         var arr = this.containerObj("Array")
         var lenT = this.allocTemp()
         this.be.immW(lenT, cnt)
-        this.be.storeFld(arr, 32, lenT)
-        this.be.storeFld(arr, 40, lenT)
+        this.be.storeFld(arr, Off.Len, lenT)
+        this.be.storeFld(arr, Off.Cap, lenT)
         var eszT = this.allocTemp()
         this.be.immW(eszT, n.ty.esz)
-        this.be.storeFld(arr, 56, eszT)
+        this.be.storeFld(arr, Off.ESz, eszT)
         var etagT = this.allocTemp()
         this.be.immW(etagT, n.ty.etag)
-        this.be.storeFld(arr, 64, etagT)
+        this.be.storeFld(arr, Off.ETag, etagT)
         var bytes = this.allocTemp()
         this.be.arithW("*", lenT, eszT, bytes)
         var pad = this.allocTemp()
@@ -2377,7 +2377,7 @@ class Cg {
         this.be.placeArgs([data, zero, bytes], [false, false, false])
         this.be.call(this.sym(this.funcSym("runtime", "rt_memset")))
         this.be.endArgs()
-        this.be.storeFld(arr, 48, data)
+        this.be.storeFld(arr, Off.Data, data)
         var elemT = n.ty.elem
         var i = 0
         for e in n.kids {

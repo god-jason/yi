@@ -130,7 +130,7 @@ class Parser2 {
 
 function main(): void {
     var p = new Parser2()
-    var exprs: Vector<string> = ["1+2*3", "(1+2)*3", "10/4", "-3+10", "2*(3+(4-1))",
+    var exprs: string[] = ["1+2*3", "(1+2)*3", "10/4", "-3+10", "2*(3+(4-1))",
                                 "1/0", "1+", "abc", "((1+2)"]
     for e in exprs {
         var v = p.eval(e)

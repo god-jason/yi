@@ -51,6 +51,7 @@ bash compiler/build.sh        # 根目录执行
 | [mod.y](mod.y) | `y.mod`（YAML 子集，兼容旧名 `yi.mod`）解析：工程名/默认目标/入口/源文件/模块 |
 | [cache.y](cache.y) | 库编译缓存 `.yar`：源文件指纹 + COFF 对象读写（runtime 与 modules 免重编译） |
 | [opt.y](opt.y) | AST 级优化器：常量折叠、代数化简、常量分支消除、字面量拼接（`--no-opt` 关闭） |
+| [consts.y](consts.y) | 编译期常量：装箱 tag、对象字段偏移、符号前缀 |
 | [diag.y](diag.y) | 诊断收集与打印（错误码、行列、摘要） |
 
 ## 三、用法
@@ -229,6 +230,9 @@ bitsF64`、顶层 `var` 全局、`class X<T>` 泛型类（擦除）、`List<T>`�
 > 原生数组 `type[]` / `type[n]` 在语义层是 `T.kind == "narr"`（`Array<T>` 实例，
 > 带 `esz` 元素宽度与 `etag` 装箱标签）；`new type[n]` 由代码生成分配紧凑缓冲，
 > 下标读写与 `for in` 直接按 `esz` 访存（1 字节用 `load8/store8`，其余 8 字节）。
+> 数组长度在 `new` 时固定（S0067 拒绝写 `length/cap/data/esz/etag`），没有原地增长；
+> `a + b` 走 `rt_narr_concat` 产生新数组，字面量在原生数组上下文里由
+> `adaptLit()` 改写成 `Array<T>` 字面量（声明/实参/返回/赋值/拼接五处）。
 >
 > 泛型约定：`T` 在运行期是 16 字节装箱值的**地址**；runtime 包内允许把裸指针当
 > 泛型值传，runtime 之外的代码传值给泛型形参时由代码生成自动装箱，读时按标签拆箱。

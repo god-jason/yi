@@ -16,11 +16,9 @@
 
 var rbe_sock: int = -1
 var rbe_buf: string = ""
-var rbe_lastRip: int = 0
 var rbe_exited: bool = false
 var rbe_exitCode: int = 0
 var rbe_base: int = 0
-var rbe_regsCache: string = ""
 var rbe_connected: bool = false
 
 function rbeConnect(remote: string): bool {
@@ -77,9 +75,6 @@ function rbeEvent(ln: string): string {
     var f = dbgSplit(ln)
     if f.length >= 2 {
         if f[1] == "stop" {
-            if f.length >= 3 {
-                rbe_lastRip = dbgParseInt(f[2])
-            }
             return "stop"
         }
         if f[1] == "exit" {
@@ -123,8 +118,7 @@ function rbeStep(): string {
 function rbeRegs(): string {
     var ln = rbeSend("R")
     if ln.startsWith("OK ") {
-        rbe_regsCache = ln.substring(3, ln.length - 3)
-        return rbe_regsCache
+        return ln.substring(3, ln.length - 3)
     }
     return "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0"
 }

@@ -14,8 +14,6 @@
 // ============================================================================
 
 var g_bpAddr: Vector<int> = []
-var g_line: Buffer
-var g_args: string = ""
 
 function usage(): void {
     print("用法: yidbg [--remote <host:port>] <目标> [目标参数...]")

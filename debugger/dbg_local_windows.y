@@ -93,11 +93,6 @@ function lbePeek8(addr: int): int {
     return Memory.load(lbe_tmp.data, 0)
 }
 
-function lbePoke8(addr: int, v: int): void {
-    Memory.store(lbe_tmp.data, 0, v)
-    WriteProcessMemory(lbe_hProcess, addr, lbe_tmp.data, 8, 0)
-}
-
 function lbePoke1(addr: int, v: int): void {
     Memory.store(lbe_tmp.data, 0, v & 255)
     WriteProcessMemory(lbe_hProcess, addr, lbe_tmp.data, 1, 0)
@@ -174,27 +169,27 @@ function lbeWait(): string {
         if code == 5 {
             lbe_exitCode = Memory.load(lbe_ev.data, 16) & 4294967295
             lbe_exited = true
-            ContinueDebugEvent(lbe_pid, lbe_tid, 0x00010002)
+            ContinueDebugEvent(lbe_pid, lbe_tid, DbgConst.Continue)
             return "exit " + (string)lbe_exitCode
         }
         if code == 3 {
             lbe_hProcess = Memory.load(lbe_ev.data, 24)
             lbe_hThread = Memory.load(lbe_ev.data, 32)
             lbe_imageBase = Memory.load(lbe_ev.data, 40)
-            ContinueDebugEvent(lbe_pid, lbe_tid, 0x00010002)
+            ContinueDebugEvent(lbe_pid, lbe_tid, DbgConst.Continue)
         } else if code == 1 {
             var excCode = Memory.load(lbe_ev.data, 16) & 4294967295
             var excAddr = Memory.load(lbe_ev.data, 32)
-            if excCode == 0x80000004 {
+            if excCode == DbgConst.ExceptionSingleStep {
                 /* 单步完成：把刚命中的断点字节插回去 */
                 if lbe_bpReinsert >= 0 {
-                    lbePoke1(lbe_bpReinsert, 204)
+                    lbePoke1(lbe_bpReinsert, DbgConst.Int3)
                     lbe_bpReinsert = -1
                 }
-                ContinueDebugEvent(lbe_pid, lbe_tid, 0x00010002)
+                ContinueDebugEvent(lbe_pid, lbe_tid, DbgConst.Continue)
                 return "stop"
             }
-            if excCode == 0x80000003 {
+            if excCode == DbgConst.ExceptionBreakpoint {
                 var hit = excAddr - 1
                 var idx = lbeBpIndex(hit)
                 lbe_hThread = OpenThread(0x1FFFFF, 0, lbe_tid)
@@ -202,7 +197,7 @@ function lbeWait(): string {
                     lbePoke1(hit, lbe_bpOrig[idx])
                     lbe_bpReinsert = hit
                     var cp = lbeCtx()
-                    Memory.store(cp, 0xF8, hit)
+                    Memory.store(cp, CtxOff.Rip, hit)
                     lbeSetCtx()
                 }
                 return "stop"
@@ -210,25 +205,39 @@ function lbeWait(): string {
             lbe_hThread = OpenThread(0x1FFFFF, 0, lbe_tid)
             return "exc " + (string)excCode + " " + (string)excAddr
         } else {
-            ContinueDebugEvent(lbe_pid, lbe_tid, 0x00010002)
+            ContinueDebugEvent(lbe_pid, lbe_tid, DbgConst.Continue)
         }
     }
     return "stop"
 }
 
 function lbeContinue(): string {
-    lbe_bpReinsert = -1
-    ContinueDebugEvent(lbe_pid, lbe_tid, 0x00010002)
+    /* 停在断点上时原字节已恢复：先单步越过，lbeWait 处理单步事件时会把 0xCC 插回，
+     * 然后再继续等待下一个调试事件（否则断点会永久失效）。 */
+    if lbe_bpReinsert >= 0 {
+        var cp = lbeCtx()
+        var raw = Memory.load(cp, CtxOff.EFlags)
+        var fl = (raw >> 32) & 4294967295
+        Memory.store(cp, CtxOff.EFlags, (raw & 4294967295) | ((fl | 256) << 32))
+        lbeSetCtx()
+        ContinueDebugEvent(lbe_pid, lbe_tid, DbgConst.Continue)
+        var r = lbeWait()
+        if r != "stop" {
+            return r
+        }
+        return lbeWait()
+    }
+    ContinueDebugEvent(lbe_pid, lbe_tid, DbgConst.Continue)
     return lbeWait()
 }
 
 function lbeStep(): string {
     var cp = lbeCtx()
-    var raw = Memory.load(cp, 0x40)
+    var raw = Memory.load(cp, CtxOff.EFlags)
     var fl = (raw >> 32) & 4294967295
-    Memory.store(cp, 0x40, (raw & 4294967295) | ((fl | 256) << 32))
+    Memory.store(cp, CtxOff.EFlags, (raw & 4294967295) | ((fl | 256) << 32))
     lbeSetCtx()
-    ContinueDebugEvent(lbe_pid, lbe_tid, 0x00010002)
+    ContinueDebugEvent(lbe_pid, lbe_tid, DbgConst.Continue)
     return lbeWait()
 }
 
@@ -372,7 +381,7 @@ function lbeBreak(addr: int, enable: bool): bool {
         var orig = lbePeek8(addr)
         lbe_bpAddr.add(addr)
         lbe_bpOrig.add(orig)
-        lbePoke1(addr, 204)
+        lbePoke1(addr, DbgConst.Int3)
         return true
     }
     if idx < 0 {

@@ -146,11 +146,9 @@ export const TYPE_METHODS: Record<string, ApiEntry[]> = {
         ["text(): string", "转为文本"]
     ]),
     Array: sigs([
-        ["length: int", "长度（字段）"],
-        ["cap: int", "容量（字段）"],
-        ["push(v: T): void", "尾部追加"],
-        ["unshift(v: T): void", "头部插入"],
-        ["pop(): T", "尾部弹出"],
+        ["length: int", "长度（只读字段，new 时确定）"],
+        ["cap: int", "容量（只读字段，等长）"],
+        ["concat(other: Array<T>): Array<T>", "拼接（产生新数组）"],
         ["foreach(f: function(int): void): void", "遍历"],
         ["map(f: function(int): int): Array<T>", "映射"],
         ["filter(f: function(int): bool): Array<T>", "过滤"],

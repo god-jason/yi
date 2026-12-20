@@ -64,13 +64,6 @@ function beRegs(): string {
     return lbeRegs()
 }
 
-function beReg(name: string): int {
-    if g_remote {
-        return rbeReg(name)
-    }
-    return lbeReg(name)
-}
-
 /* 读 n 个 8 字节字（返回每个字的字节数组拼接后的字节串由调用方组装） */
 function beRead(addr: int, n: int): Vector<int> {
     if g_remote {

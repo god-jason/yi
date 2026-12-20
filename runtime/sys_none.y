@@ -150,10 +150,10 @@ export function rt_file_write_bytes(path: int, buf: int): void {
     if fd < 0 {
         return
     }
-    var n = Memory.load(buf, 32)
+    var n = Memory.load(buf, RtOff.Len)
     var done = 0
     while done < n {
-        var k = rt_os_write(fd, Memory.load(buf, 48) + done, n - done)
+        var k = rt_os_write(fd, Memory.load(buf, RtOff.Data) + done, n - done)
         if k <= 0 {
             break
         }
@@ -167,10 +167,10 @@ export function rt_file_append_bytes(path: int, buf: int): void {
     if fd < 0 {
         return
     }
-    var n = Memory.load(buf, 32)
+    var n = Memory.load(buf, RtOff.Len)
     var done = 0
     while done < n {
-        var k = rt_os_write(fd, Memory.load(buf, 48) + done, n - done)
+        var k = rt_os_write(fd, Memory.load(buf, RtOff.Data) + done, n - done)
         if k <= 0 {
             break
         }

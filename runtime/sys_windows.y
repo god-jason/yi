@@ -182,9 +182,9 @@ export function rt_file_write_bytes(path: int, buf: int): void {
     if fp == 0 {
         return
     }
-    var n = Memory.load(buf, 32)
+    var n = Memory.load(buf, RtOff.Len)
     if n > 0 {
-        fwrite(Memory.load(buf, 48), 1, n, fp)
+        fwrite(Memory.load(buf, RtOff.Data), 1, n, fp)
     }
     fclose(fp)
 }
@@ -194,9 +194,9 @@ export function rt_file_append_bytes(path: int, buf: int): void {
     if fp == 0 {
         return
     }
-    var n = Memory.load(buf, 32)
+    var n = Memory.load(buf, RtOff.Len)
     if n > 0 {
-        fwrite(Memory.load(buf, 48), 1, n, fp)
+        fwrite(Memory.load(buf, RtOff.Data), 1, n, fp)
     }
     fclose(fp)
 }
@@ -335,11 +335,11 @@ export function rt_file_read(h: int, buf: int, n: int): int {
     if h == 0 || n <= 0 {
         return -1
     }
-    var got = fread(Memory.load(buf, 48), 1, n, h)
+    var got = fread(Memory.load(buf, RtOff.Data), 1, n, h)
     if got < 0 {
         got = 0
     }
-    Memory.store(buf, 32, got)
+    Memory.store(buf, RtOff.Len, got)
     return got
 }
 
@@ -348,7 +348,7 @@ export function rt_file_read_into(h: int, buf: int, n: int): int {
     if h == 0 || n <= 0 {
         return -1
     }
-    var got = fread(Memory.load(buf, 48), 1, n, h)
+    var got = fread(Memory.load(buf, RtOff.Data), 1, n, h)
     if got < 0 {
         return -1
     }
@@ -359,11 +359,11 @@ export function rt_file_write(h: int, buf: int): int {
     if h == 0 {
         return -1
     }
-    var n = Memory.load(buf, 32)
+    var n = Memory.load(buf, RtOff.Len)
     if n <= 0 {
         return 0
     }
-    return fwrite(Memory.load(buf, 48), 1, n, h)
+    return fwrite(Memory.load(buf, RtOff.Data), 1, n, h)
 }
 
 export function rt_file_seek(h: int, off: int, whence: int): int {

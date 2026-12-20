@@ -68,40 +68,46 @@ unsafe using var void weak where while
 元素**不装箱**、按宽度紧凑存放：`byte`/`uint8`/`int8`/`bool` 为 1 字节，
 其余受支持类型（`int`/`uint`/`float`/`string`/类引用）为 8 字节。
 
+**长度不可变**：长度在 `new` 时确定，之后没有 `push/pop` 之类的原地增长方法；
+需要"变化"时用 `+` / `concat` / `slice` / `map` / `filter` **产生新数组**。
+需要可增长集合时用 `Vector<T>`，或运行时类 `Buffer`（字节累加）。
+
 ```yi
 var buf: byte[] = new uint8[128]         // 定长分配：128 字节，length = cap = 128
-print(buf.length)                        // 长度（当前元素个数）
-print(buf.cap)                           // 容量（可容纳元素个数）
+print(buf.length)                        // 长度（元素个数，只读）
+print(buf.cap)                           // 容量（等价于长度，只读）
 buf[0] = 65                              // 下标读写（越界读得 0，越界写忽略）
 print(buf[0])
 
 var fx: int[4] = new int[4]              // 定长写法 type[n]（初始长度 n）
-var dyn: int[] = new int[](0)            // 变长：new type[](初始长度)
-dyn.push(1)                              // 追加（容量不足时倍增）
-dyn.unshift(0)                           // 头部插入
-var last = dyn.pop()                     // 尾部弹出
-for v in dyn { }                         // 按下标顺序遍历
+var nums: int[] = [1, 2, 3]              // 字面量按声明类型生成原生数组
+var more = nums + [4, 5]                 // 拼接：产生新数组，nums 不变
+print(more.join(","))                    // 1,2,3,4,5
+print(nums.concat(more).length)          // 同一语义的方法形式
+for v in more { }                        // 按下标顺序遍历
 
-dyn.foreach(function(v: int): void { print(v) })
-var squares = dyn.map(function(v: int): int { return v * v })
-var big = dyn.filter(function(v: int): bool { return v > 1 })
-var sum = dyn.reduce(0, function(a: int, b: int): int { return a + b })
-print(dyn.slice(0, 2).join(","))         // 切片与按文本拼接
-print(dyn.indexOf(1) + dyn.contains(2))  // 查找
+more.foreach(function(v: int): void { print(v) })
+var squares = nums.map(function(v: int): int { return v * v })
+var big = nums.filter(function(v: int): bool { return v > 1 })
+var sum = nums.reduce(0, function(a: int, b: int): int { return a + b })
+print(more.slice(1, 2).join(","))        // 切片（新数组）
+print(more.indexOf(1) + more.contains(2)) // 查找
 ```
 
-其它成员：`isEmpty()`、`reserve(n)`、`resize(n)`、`clear()`、`get(i)`、`set(i,v)`、
-`insert(i,v)`、`removeAt(i)`、`first()`、`last()`、`join(sep)`，以及字节缓冲辅助
-`writeUint8(v)`、`getUint8(i)`、`setUint8(i,v)`、`writeString(s)`、`writeBytes(p,n)`、
-`appendBytes(src,off,cnt)`、`text()`、`textAt(off,cnt)`。
+其它成员：`isEmpty()`、`get(i)`、`set(i,v)`、`first()`、`last()`、`indexOf(v)`、
+`contains(v)`、`concat(other)`、`slice(begin,cnt)`、`map/filter/reduce/foreach`、`join(sep)`，
+以及字节视图 `getUint8(i)`、`setUint8(i,v)`、`text()`、`textAt(off,cnt)`；
+字符串与 `byte[]` 互转用 `bytes_ofString(s)` 与 `b.text()`。
 
 说明：
 
+* 写 `a.length = n` / `a.cap = n` 会报 `S0067`（原生数组的元信息只读）。
 * 元素宽度只有 1 字节与 8 字节两种，`uint16/int16/uint32/int32/float32` 的数组
-  也按 8 字节存放；`byte[]` 与 `int[]` 是不同布局，实参传递给形参时会报 `S0066`。
+  也按 8 字节存放；`byte[]` 与 `int[]` 是不同布局，实参传给形参报 `S0066`、
+  互相拼接报 `S0066`；与非原生数组拼接报 `S0068`。
 * 高阶方法（`foreach/map/filter/reduce`）的回调参数是**原始值 int**（引用元素是裸指针），
   因此原生数组适合基础类型；需要装箱语义时用 `Vector<T>`。
-* 数组字面量 `[1, 2, 3]` 的类型仍是 `Vector<T>`（装箱容器）。
+* 数组字面量在没有原生数组上下文时仍是 `Vector<T>`（装箱容器）。
 
 ### 2.3 内置容器与对象类型
 
@@ -777,7 +783,7 @@ toString
 | `time` | `time_nowMs/formatNow/formatDate/sleepMs/bench` |
 | `log` | `LogLevel`、`Logger` 接口、`DefaultLogger`、`log_setDefault`、`log_info/log_warn/log_error` |
 | `fs` | `path_join/dir/base/ext`、`FileStream`、`file_readText/writeText/readLines/copy`（async）与 `file_readText_sync/...`（同步） |
-| `stream` | `Stream/Reader/Writer/Seeker/Flusher/Closer` 接口（字节载体为 `byte[]`）、`MemoryStream`、`BufferedReader/Writer`、`stream_copy/readLine/writeText` |
+| `stream` | `Stream/Reader/Writer/Seeker/Flusher/Closer` 接口（字节载体为定长 `byte[]`，内部累加用 `Buffer`）、`MemoryStream`、`BufferedReader/Writer`、`stream_copy/readLine/writeText` |
 | `os` | `os_info_platform/cwd/pid/env/summary/mkdir/run/exit` |
 | `encoding` | `Encoder/Decoder` 接口、`encoding_transcode`、`base64_encode/decode`、`json_*`、`yaml_*` |
 | `reflect` | `@meta` 元数据与字段反射 `meta_*`；反射编解码 `json_encodeAny` / `json_decodeInto` / `yaml_encodeAny` / `yaml_decodeInto` |
@@ -892,7 +898,7 @@ bash debugger/build.sh                          # 仅调试器
 | `byte` | ✅ | 等价 `uint8`；`byte[]` 元素宽度 1 字节 |
 | `Buffer` / `Error` / `Event` | ✅ | `runtime/` 类（stream 已改用 `byte[]`） |
 | `class` / `struct` / `interface` / `enum` / `alias` | ✅ | |
-| `T[]` 变长原生数组、`T[N]` 定长原生数组 | ✅ | `Array<T>`（`runtime/array.y`），元素不装箱、按宽度紧凑存放 |
+| `T[]` / `T[N]` 原生数组 | ✅ | `Array<T>`（`runtime/array.y`），元素不装箱、按宽度紧凑存放；**长度不可变**，`a + b` 拼接产生新数组 |
 | 函数类型 `function(A): R` | ✅ | 形参/变量；命名函数赋给函数类型值 ❌（用接口或 `Call`） |
 | 泛型类 `class Box<T>` | ✅ | 类型参数按擦除（16 字节装箱） |
 | 泛型函数（单态化） | ✅ | 调用点推断并克隆函数体 |
@@ -991,7 +997,7 @@ bash debugger/build.sh                          # 仅调试器
 | `os`（参数/环境/目录/退出/执行） | ✅ | |
 | `File`（文本/二进制/句柄 IO/目录列举） | ✅ | 流式实现 |
 | `Vector` / `Map` / `Set` / `List` 方法 | ✅ | `add/get/set/keys/values/size/has/remove/insert/clear` |
-| 原生数组 `Array<T>`（`type[]` / `type[n]`） | ✅ | `push/unshift/pop/foreach/map/filter/reduce/slice/join`、`length`/`cap` |
+| 原生数组 `Array<T>`（`type[]` / `type[n]`） | ✅ | `concat(+)`/`slice`/`map`/`filter`/`reduce`/`foreach`/`join`、只读 `length`/`cap`（无可变增长） |
 | `Buffer` | ✅ | 小端读写、`appendBytes`、`textAt`（stream 已改用 `byte[]`） |
 | 统一流 `stream`（FileStream/NetStream/MemoryStream/缓冲流） | ✅ | 字节载体 `byte[]`；`stream_copy` 可跨流复制 |
 | `thread` / `sync` | ◐ | Windows 实测；Linux 无线程（`start` 返回 0） |

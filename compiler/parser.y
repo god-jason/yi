@@ -2,12 +2,14 @@
 // YI 正式编译器 —— 抽象语法树与递归下降解析器
 //
 // 语法覆盖（与 examples/、modules/、compiler/ 自身使用的子集一致）：
-//   声明：function / class / interface / enum / test "..." { }
-//   成员：var / const / static var / init / 方法 / override / get / set
-//   语句：var / if / while / for(C 风格) / for in / return / break / continue / 块
+//   声明：function / class / interface / struct / enum / alias / test "..." { }
+//   成员：var / const / static var / init / 方法 / override / get / set / private
+//   泛型：class Box<T> / function f<T>(...) / where T: I / @meta 注解
+//   语句：var / if / while / for(C 风格) / for in / switch / return / break /
+//         continue / defer / using / try-catch-finally / throw / unsafe / 块
 //   表达式：算术/比较/逻辑/位运算、三元、成员、下标、调用、new、
-//          数组字面量、映射字面量、(T) 强转、this、nil
-// 未实现的语法（泛型、try/defer/lambda、switch 等）会给出明确诊断。
+//          数组字面量、映射字面量、(T) 强转、as / is、lambda、await、this、nil
+//   类型：基本类型、泛型、function(A): R、Ptr<T>/&T、T[] / T[N] 原生数组
 // ============================================================================
 
 class TypeRef {

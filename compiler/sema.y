@@ -639,19 +639,19 @@ class Sema {
     elemTagOf(name: string): int {
         if name == "byte" || name == "uint8" || name == "uint16" || name == "uint32" ||
            name == "uint" || name == "uint64" || name == "size_t" {
-            return 3
+            return BoxTag.Uint
         }
         if name == "int8" || name == "int16" || name == "int32" || name == "int" ||
            name == "int64" || name == "isize" {
-            return 2
+            return BoxTag.Int
         }
         if name == "bool" {
-            return 1
+            return BoxTag.Bool
         }
         if name == "float" || name == "float64" || name == "double" {
-            return 4
+            return BoxTag.Float
         }
-        return 5
+        return BoxTag.Ref
     }
 
     /* 原生数组类型 Array<T>（元素宽度按书写形式 name 判定） */
@@ -2624,6 +2624,16 @@ class Sema {
                 rt = rt.elem
             }
             var op = n.op
+            /* 原生数组与字面量拼接：字面量按另一侧的数组类型生成 */
+            if op == "+" && lt != nil && rt != nil {
+                if lt.kind == "narr" {
+                    this.adaptLit(n.b, lt)
+                    rt = n.b.ty
+                } else if rt.kind == "narr" {
+                    this.adaptLit(n.a, rt)
+                    lt = n.a.ty
+                }
+            }
             if op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">=" ||
                op == "&&" || op == "||" {
                 n.ty = this.t_bool
@@ -2644,6 +2654,13 @@ class Sema {
                 n.ty = lt
                 return lt
             }
+            /* 只有一侧是原生数组：拒绝（否则会被当成指针加法） */
+            if op == "+" && (lt.kind == "narr" || rt.kind == "narr") {
+                this.err(n, "S0068", "数组拼接要求两侧都是原生数组：'" +
+                         lt.describe() + "' 与 '" + rt.describe() + "'")
+                n.ty = this.t_err
+                return this.t_err
+            }
             if lt.isFloat() || rt.isFloat() {
                 n.ty = this.t_float
                 return this.t_float
@@ -2658,6 +2675,7 @@ class Sema {
             var lt2 = this.semaExpr(n.a)
             this.semaExpr(n.b)
             this.adaptLit(n.b, lt2)
+            this.checkArrayFieldWrite(n)
             n.ty = lt2
             return lt2
         }
@@ -3478,6 +3496,25 @@ class Sema {
         var ft = this.semaExpr(callee)
         n.ty = ft
         return ft
+    }
+
+    /* 原生数组的元信息只读：数组长度在 new 时确定，用户代码不能写 length/cap 等字段 */
+    checkArrayFieldWrite(n: Node): void {
+        var t = n.a
+        if t == nil || t.kind != "member" {
+            return
+        }
+        if t.a == nil || t.a.ty == nil || t.a.ty.kind != "narr" {
+            return
+        }
+        /* 运行时自身（Array 类方法与 runtime 包内的构造辅助）允许写这些字段 */
+        if this.cur_pkg == "runtime" {
+            return
+        }
+        var nm = t.name
+        if nm == "length" || nm == "cap" || nm == "data" || nm == "esz" || nm == "etag" {
+            this.err(n, "S0067", "原生数组的 '" + nm + "' 只读（长度在 new 时确定）")
+        }
     }
 
     /* 上下文类型是原生数组时，把数组字面量的静态类型改成 Array<T>，
@@ -4411,6 +4448,8 @@ class Sema {
             }
             var lt = this.semaExpr(e.a)
             var rt = this.semaExpr(e.b)
+            this.adaptLit(e.b, lt)
+            this.checkArrayFieldWrite(e)
             e.ty = lt
             return
         }

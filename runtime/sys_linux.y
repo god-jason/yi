@@ -197,10 +197,10 @@ export function rt_file_write_bytes(path: int, buf: int): void {
     if fd < 0 {
         return
     }
-    var n = Memory.load(buf, 32)
+    var n = Memory.load(buf, RtOff.Len)
     var done = 0
     while done < n {
-        var k = rt_os_write(fd, Memory.load(buf, 48) + done, n - done)
+        var k = rt_os_write(fd, Memory.load(buf, RtOff.Data) + done, n - done)
         if k <= 0 {
             break
         }
@@ -214,10 +214,10 @@ export function rt_file_append_bytes(path: int, buf: int): void {
     if fd < 0 {
         return
     }
-    var n = Memory.load(buf, 32)
+    var n = Memory.load(buf, RtOff.Len)
     var done = 0
     while done < n {
-        var k = rt_os_write(fd, Memory.load(buf, 48) + done, n - done)
+        var k = rt_os_write(fd, Memory.load(buf, RtOff.Data) + done, n - done)
         if k <= 0 {
             break
         }
@@ -618,11 +618,11 @@ export function rt_file_read(h: int, buf: int, n: int): int {
     if h < 0 || n <= 0 {
         return -1
     }
-    var got = rt_os_read(h, Memory.load(buf, 48), n)
+    var got = rt_os_read(h, Memory.load(buf, RtOff.Data), n)
     if got < 0 {
         return -1
     }
-    Memory.store(buf, 32, got)
+    Memory.store(buf, RtOff.Len, got)
     return got
 }
 
@@ -631,18 +631,18 @@ export function rt_file_read_into(h: int, buf: int, n: int): int {
     if h < 0 || n <= 0 {
         return -1
     }
-    return rt_os_read(h, Memory.load(buf, 48), n)
+    return rt_os_read(h, Memory.load(buf, RtOff.Data), n)
 }
 
 export function rt_file_write(h: int, buf: int): int {
     if h < 0 {
         return -1
     }
-    var n = Memory.load(buf, 32)
+    var n = Memory.load(buf, RtOff.Len)
     if n <= 0 {
         return 0
     }
-    var data = Memory.load(buf, 48)
+    var data = Memory.load(buf, RtOff.Data)
     var done = 0
     while done < n {
         var k = rt_os_write(h, data + done, n - done)

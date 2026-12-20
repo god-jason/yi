@@ -91,22 +91,9 @@ export class List<T> {
         this.len = 0
     }
 
+    /* 装箱值相等：与其它容器共用同一份实现（见 coll_common.y） */
     sameBox(a: int, b: int): bool {
-        var ta = Memory.load(a, 0)
-        var tb = Memory.load(b, 0)
-        if ta != tb {
-            return false
-        }
-        var va = Memory.load(a, 8)
-        var vb = Memory.load(b, 8)
-        if va == vb {
-            return true
-        }
-        if ta == 5 && va != 0 && vb != 0 && Memory.load(va, 24) == 1 &&
-           Memory.load(vb, 24) == 1 {
-            return rt_string_eq(va, vb) != 0
-        }
-        return false
+        return rt_coll_sameBox(a, b)
     }
 
     indexOf(v: T): int {

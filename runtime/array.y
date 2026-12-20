@@ -71,7 +71,7 @@ export class Array<T> {
         if a == b {
             return true
         }
-        if this.etag == 5 && a != 0 && b != 0 &&
+        if this.etag == RtTag.Ref && a != 0 && b != 0 &&
            Memory.load(a, 24) == 1 && Memory.load(b, 24) == 1 {
             return rt_string_eq(a, b) != 0
         }
@@ -245,13 +245,13 @@ export class Array<T> {
     }
 
     textOf(v: int): string {
-        if this.etag == 5 {
+        if this.etag == RtTag.Ref {
             return Memory.asString(v)
         }
-        if this.etag == 4 {
+        if this.etag == RtTag.Float {
             return (string)Memory.bitsF64(v)
         }
-        if this.etag == 1 {
+        if this.etag == RtTag.Bool {
             return (string)(v != 0)
         }
         return (string)v
@@ -328,7 +328,7 @@ export function bytes_ofString(s: string): byte[] {
     out.length = n
     out.cap = n
     out.esz = 1
-    out.etag = 3
+    out.etag = RtTag.Uint
     var bytes = n
     if bytes < 8 {
         bytes = 8

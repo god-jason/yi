@@ -17,7 +17,7 @@ function main(): void {
     print(b.text())
 
     // 表格
-    var headers: Vector<string> = ["姓名", "语文", "数学"]
+    var headers: string[] = ["姓名", "语文", "数学"]
     var rows: Vector<Vector<string>> = [["甲", "90", "95"], ["乙", "88", "72"], ["丙", "100", "100"]]
     var line = ""
     for h in headers {
