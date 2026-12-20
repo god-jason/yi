@@ -1438,9 +1438,9 @@ class Cg {
                     if this.isArcTy(tt) {
                         var gold = this.allocTemp()
                         this.be.loadFld(ga, 0, gold)
-                        if !ownsNew {
-                            this.emitRetain(v)
-                        }
+                        /* 全局是持有者：不管右值是新建值还是借用值，都先 retain
+                         * 一份（新建值的那份临时计数在下面归还），再放掉旧值。 */
+                        this.emitRetain(v)
                         this.be.storeFld(ga, 0, v)
                         this.relHolder(gold)
                     } else {
@@ -1457,9 +1457,8 @@ class Cg {
                     if this.isArcTy(tt) {
                         var cold = this.allocTemp()
                         this.be.loadFld(cbase, 0, cold)
-                        if !ownsNew {
-                            this.emitRetain(v)
-                        }
+                        /* 闭包槽同理是持有者：先 retain 新值，再放掉旧值 */
+                        this.emitRetain(v)
                         this.be.storeFld(cbase, 0, v)
                         this.relHolder(cold)
                     } else {
@@ -1652,6 +1651,11 @@ class Cg {
             this.be.addrOf(boxV, this.box1)
             if useClass {
                 if this.isArrayCls(ct) {
+                    /* 内联写入不经过 Array.set：元素是引用时这里补一次 retain，
+                     * 否则下面的临时计数归还会把数组刚存下的元素放掉。 */
+                    if this.isArcTy(tt) {
+                        this.emitRetain(v)
+                    }
                     this.inlineArrSet(coll, idx, boxV)
                     if ownsNew {
                         this.relTemp(vraw)
@@ -1663,6 +1667,10 @@ class Cg {
                     this.relTemp(vraw)
                 }
                 return
+            }
+            /* 运行时数组写入同样是裸写元素：引用元素先 retain */
+            if this.isArcTy(tt) {
+                this.emitRetain(v)
             }
             this.be.placeArgs([coll, idx, boxV], [false, false, false])
             this.be.call(this.rt("yi_array_set"))

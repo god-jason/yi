@@ -120,8 +120,11 @@ AST 的 a/b/c/d/kids/params/tref/ty/sym、符号表的 decl/defNode/owner/ty、�
 >
 > 逐点回收由运行时开关 `g_arc_free` 控制，默认 **0（只记账不回收）**：代码生成侧的
 > 归属规则已经完整（写入方 retain、调用返回值由调用方接管、返回值移动语义、容器
-> get 返回借用值时补 retain），但编译器自身仍有少量借用值未记账的地方，把开关
-> 打开（`runtime/core.y` 的 `rt_init` 里改成 1）后自举会在汇编阶段踩到悬垂指针。
+> `get`/`last` 返回借用值时补 retain、数组元素写入 retain），但编译器自身还剩一处
+> 提前回收：把开关打开（`runtime/core.y` 的 `rt_init` 里改成 1）后，自举链在
+> `X64Asm.assemble()` 的 `Buffer.writeUint8` 处崩 —— `this.code` 那个 `Buffer`
+> 的 `data` 已被回收（`data == 0` 而 `cap > 0`，说明对象块被回收后又被复用），
+> 即 `asm.code` 的某个持有方少 retain / 多减了一次。
 > 用户程序可以在退出前调用 `Arc.beginTeardown()` 显式打开回收（只对之后发生的 release
 > 生效；要全程回收需要把 `rt_init` 里的 `g_arc_free` 改成 1 —— 10 万次字符串循环的
 > 实测从 200002 个块降到 2 个块，但编译器自身走这条路会在汇编阶段崩）。
