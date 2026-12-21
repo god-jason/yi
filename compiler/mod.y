@@ -89,14 +89,14 @@ class ModFile {
         var n = txt.length
         while i <= n {
             var start = i
-            while i < n && txt.charCodeAt(i) != 10 {
+            while i < n && txt.charCodeAt(i) != '\n' {
                 i += 1
             }
             var line = txt.substring(start, i - start)
             i += 1
             var t = mod_trim(line)
-            if t.length > 0 && t.charCodeAt(0) != 35 {
-                if t.charCodeAt(0) == 45 {
+            if t.length > 0 && t.charCodeAt(0) != '#' {
+                if t.charCodeAt(0) == '-' {
                     /* "- item" */
                     m.addItem(listKey, mod_unquote(mod_trim(t.substring(1, t.length - 1))))
                 } else {
@@ -185,7 +185,7 @@ function mod_trim(s: string): string {
     var b = s.length
     while a < b {
         var c = s.charCodeAt(a)
-        if c == 32 || c == 9 || c == 13 || c == 10 {
+        if c == ' ' || c == '\t' || c == '\r' || c == '\n' {
             a += 1
         } else {
             break
@@ -193,7 +193,7 @@ function mod_trim(s: string): string {
     }
     while b > a {
         var c2 = s.charCodeAt(b - 1)
-        if c2 == 32 || c2 == 9 || c2 == 13 || c2 == 10 {
+        if c2 == ' ' || c2 == '\t' || c2 == '\r' || c2 == '\n' {
             b -= 1
         } else {
             break
@@ -208,7 +208,7 @@ function mod_unquote(s: string): string {
     if v.length >= 2 {
         var first = v.charCodeAt(0)
         var last = v.charCodeAt(v.length - 1)
-        if (first == 34 && last == 34) || (first == 39 && last == 39) {
+        if (first == '"' && last == '"') || (first == '\'' && last == '\'') {
             return v.substring(1, v.length - 2)
         }
     }
@@ -224,7 +224,7 @@ function mod_dirOf(p: string): string {
     var i = p.length - 1
     while i >= 0 {
         var c = p.charCodeAt(i)
-        if c == 47 || c == 92 {
+        if c == '/' || c == '\\' {
             return p.substring(0, i + 1)
         }
         i -= 1
@@ -237,11 +237,11 @@ function mod_join(dir: string, p: string): string {
     if dir.length == 0 || p.length == 0 {
         return p
     }
-    if p.length > 1 && p.charCodeAt(1) == 58 {
+    if p.length > 1 && p.charCodeAt(1) == ':' {
         return p
     }
     var c0 = p.charCodeAt(0)
-    if c0 == 47 || c0 == 92 {
+    if c0 == '/' || c0 == '\\' {
         return p
     }
     return dir + p

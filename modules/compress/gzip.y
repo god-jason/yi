@@ -27,20 +27,20 @@ export function gzip_encode(data: byte[]): byte[] {
     out.writeUint8(139)
     out.writeUint8(8)
     out.writeUint8(0)
-    out.writeUint32(0)
+    out.writeUint32LE(0)
     out.writeUint8(0)
     out.writeUint8(255)
     var body = deflate_raw(data)
     if body.length > 0 {
-        out.writeBytes(body.data, body.length)
+        out.writeBytes(body)
     }
     var crc = 0
     if n > 0 {
         crc = crc32_bytes(data)
     }
-    out.writeUint32(crc)
-    out.writeUint32(n)
-    return out.toArray()
+    out.writeUint32LE(crc)
+    out.writeUint32LE(n)
+    return out.bytes()
 }
 
 export function gzip_decode(b: byte[]): byte[] {

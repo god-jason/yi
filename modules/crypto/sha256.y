@@ -116,7 +116,7 @@ export function sha256_raw(b: byte[]): byte[] {
         buf.writeUint8((bitLen >> sh) & 255)
         sh -= 8
     }
-    var msg = buf.toArray()
+    var msg = buf.bytes()
     var k = sha256_k()
     var hv: Vector<int> = [
         0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,

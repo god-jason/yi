@@ -137,7 +137,7 @@ export function test_begin(total: int): void {
     g_test_total = total
     g_test_done = 0
     rt_write_out("运行测试 ")
-    rt_write_out(String.fromInt(total))
+    rt_write_out(itoa(total))
     rt_write_out(" 个")
     println()
 }
@@ -150,7 +150,7 @@ export function test_step(): void {
 export function test_end(): void {
     println()
     rt_write_out("通过 ")
-    rt_write_out(String.fromInt(g_test_done))
+    rt_write_out(itoa(g_test_done))
     rt_write_out(" 个测试")
     println()
 }

@@ -104,8 +104,8 @@ var f   = 3.14        // 浮点
 `string` 与运行时类 `String`（`modules/runtime/string.y`）是同一类型：
 字符串对象的类型描述符就是 `String`，方法（`length/charCodeAt/substring/
 indexOf/.../repeat/equals`）在类里实现，构造用静态工厂
-`String.fromInt/fromFloat/fromBool/fromCString/fromCStringN/alloc`，
-`String` 也可作为形参/字段的类型名。
+`String.fromCString/fromCStringN/alloc`；数值/布尔与文本的互转在 `strconv`
+包（`itoa/atoi/parse_float/format_float_g/bool_text`），`String` 也可作为形参/字段的类型名。
 
 所有类（包括 `String`、容器与用户类）在未写显式父类时隐式继承运行时类
 `Object`（`modules/runtime/object.y`，无字段，提供 `toString/typeName/equals`），
@@ -391,8 +391,9 @@ export function pubFn(): void { }   // 导出符号
 
 其中 `runtime` 与 `collection` 是**基础库**：编译任何程序都会自动并入，**不需要 import**；
 二者编进同一个单元、符号不加包前缀。`collection` 提供 `Vector<T>` / `Set<T>` / `Map<K,V>` /
-`List<T>` / `Buffer`，`runtime` 提供 `Object`/`String`/`Array<T>`/`Error`/`Event`、裸内存
-原语与启动代码。
+`List<T>`，`runtime` 提供 `Object`/`String`/`Array<T>`/`Error`/`Event`、`Buffer`（可增长
+字节缓冲，数值写入默认大端、另有 `writeUint*LE` 小端接口，兼作多段字符串拼接工具）、
+裸内存原语与启动代码。
 
 **命名约定**：包内**全局函数**一律 snake_case 且尽量不带包名前缀（如 `sqrt`、`parse_int`、
 `file_read_text_sync`）；**成员方法**一律 camelCase（如 `st.readLine()`、`zw.bytes()`）。
@@ -427,7 +428,7 @@ print(s.toUpperCase())     // "HELLO, YI"
 print(s.charAt(0))         // "H"
 print(s.charCodeAt(0))     // 72
 print(s.split(","))        // ["Hello", " YI"]
-print("42".toInt())        // 42
+print(atoi("42"))          // 42（strconv）
 ```
 
 ### 11.3 容器方法
@@ -462,7 +463,7 @@ buf.length()
 | --- | --- | --- |
 | `Math.abs/min/max/floor/ceil/round/sqrt/pow/log/log10/exp/sin/cos/tan/random` | `abs` / `sqrt` / `pow` / `random` … | `math` |
 | `Math.f64Bits` / `bitsF64` | `rt_mem_f64_bits` / `rt_mem_bits_f64` | `runtime`（`mem.y`） |
-| `Number.parseInt/parseFloat` | `parse_int` / `parse_float`，或 `s.toInt()` / `s.toFloat()` | `strconv` |
+| `Number.parseInt/parseFloat` | `atoi` / `parse_float`（`strconv`） | `strconv` |
 | `Number.toString` | `(string)v` 或 `itoa` | `strconv` / 语言强转 |
 | `Date.now` / `Date.format` | `now` / `format_ms` | `time` |
 | `Timer.sleep` | `sleep` | `os`（`env.y`） |

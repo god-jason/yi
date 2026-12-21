@@ -34,11 +34,11 @@ class Scanner {
     }
 
     isDigit(c: int): bool {
-        return c >= 48 && c <= 57
+        return c >= '0' && c <= '9'
     }
 
     isSpace(c: int): bool {
-        return c == 32 || c == 9 || c == 13 || c == 10
+        return c == ' ' || c == '\t' || c == '\r' || c == '\n'
     }
 
     scanAll(): Vector<Tk> {
@@ -46,7 +46,7 @@ class Scanner {
             var c = this.src.charCodeAt(this.pos)
             if this.isSpace(c) {
                 this.pos += 1
-            } else if this.isDigit(c) || c == 46 {
+            } else if this.isDigit(c) || c == '.' {
                 this.scanNumber()
             } else {
                 this.toks.add(new Tk(TKind.OP, this.src.substring(this.pos, 1), 0.0))
@@ -64,7 +64,7 @@ class Scanner {
             var c = this.src.charCodeAt(this.pos)
             if this.isDigit(c) {
                 this.pos += 1
-            } else if c == 46 && !dot {
+            } else if c == '.' && !dot {
                 dot = true
                 this.pos += 1
             } else {
@@ -72,7 +72,7 @@ class Scanner {
             }
         }
         var text = this.src.substring(start, this.pos - start)
-        this.toks.add(new Tk(TKind.NUM, text, text.toFloat()))
+        this.toks.add(new Tk(TKind.NUM, text, parse_float(text)))
     }
 }
 

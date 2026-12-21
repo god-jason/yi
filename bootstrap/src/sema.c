@@ -524,6 +524,9 @@ static const BMethod kBMethods[] = {
     {BI_BUFFER, "capacity", "yi_buffer_len", "i", NULL, NULL, NULL, 0},
     /* 64 位与块操作：自研汇编器 / 链接器写 COFF、PE 用 */
     {BI_BUFFER, "writeUint64", "yi_buffer_write_u64", "v", "i", NULL, NULL, 1},
+    {BI_BUFFER, "writeUint16LE", "yi_buffer_write_u16le", "v", "i", NULL, NULL, 1},
+    {BI_BUFFER, "writeUint32LE", "yi_buffer_write_u32le", "v", "i", NULL, NULL, 1},
+    {BI_BUFFER, "writeUint64LE", "yi_buffer_write_u64le", "v", "i", NULL, NULL, 1},
     {BI_BUFFER, "getUint64", "yi_buffer_get_u64", "i", "i", NULL, NULL, 1},
     {BI_BUFFER, "setUint64", "yi_buffer_set_u64", "v", "i", "i", NULL, 2},
     {BI_BUFFER, "appendBytes", "yi_buffer_append_bytes", "v", "R", "i", "i", 3},
@@ -936,6 +939,10 @@ Sema *sema_new(Arena *a, SourceFile *sf, bool color) {
         def_builtin_fn(S, "exec", "yi_os_run", S->t_i64, anps, 1);
         def_builtin_fn(S, "argc", "yi_os_argc", S->t_i64, NULL, 0);
         def_builtin_fn(S, "argv", "yi_os_argv", S->t_string, anpi, 1);
+        /* 数值/布尔与文本互转在 strconv 包（String 不再提供 toInt/toFloat）：
+         * stage-0 编译编译器源码时映射到 C 运行时的同名实现 */
+        def_builtin_fn(S, "atoi", "yi_string_to_int", S->t_i64, anps, 1);
+        def_builtin_fn(S, "parse_float", "yi_string_to_float", S->t_f64, anps, 1);
     }
     return S;
 }

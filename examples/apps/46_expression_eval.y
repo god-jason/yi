@@ -22,11 +22,11 @@ class Parser2 {
                 i += 1
                 continue
             }
-            if c >= 48 && c <= 57 {
+            if c >= '0' && c <= '9' {
                 var start = i
                 while i < text.length {
                     var d = text.charCodeAt(i)
-                    if (d >= 48 && d <= 57) || d == 46 {
+                    if (d >= '0' && d <= '9') || d == '.' {
                         i += 1
                     } else {
                         break

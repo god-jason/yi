@@ -80,7 +80,7 @@ export function file_line_count_sync(path: string): int {
         n = fs.read(chunk)
     }
     fs.close()
-    if last == 10 {
+    if last == '\n' {
         count -= 1
     }
     return count

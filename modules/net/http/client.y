@@ -46,7 +46,7 @@ export class HttpUrl {
             this.host = authority.substring(0, colon)
             var pt = authority.substring(colon + 1, authority.length - colon - 1)
             if pt.length > 0 {
-                this.port = pt.toInt()
+                this.port = atoi(pt)
             }
         } else {
             this.host = authority
@@ -116,10 +116,10 @@ export function http_parse_response(text: string): HttpResponse {
         var rest = first.substring(sp + 1, first.length - sp - 1)
         var sp2 = rest.indexOf(" ")
         if sp2 > 0 {
-            r.status = rest.substring(0, sp2).toInt()
+            r.status = atoi(rest.substring(0, sp2))
             r.reason = rest.substring(sp2 + 1, rest.length - sp2 - 1)
         } else {
-            r.status = rest.toInt()
+            r.status = atoi(rest)
         }
     }
     var bodyAt = text.indexOf("\r\n\r\n")

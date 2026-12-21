@@ -2,7 +2,7 @@
 function main(): void {
     var n = 200000
     if rt_os_argc() > 1 {
-        n = rt_os_argv(1).toInt()
+        n = atoi(rt_os_argv(1))
     }
     var m = new Map<string, int>()
     var i = 0

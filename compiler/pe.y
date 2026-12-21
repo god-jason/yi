@@ -491,8 +491,8 @@ class PeLinker {
 
     /* 取符号地址：先按索引找本映像定义，再查全局 */
     symAddr(img: CoffImage, ref: string): int {
-        if ref.length > 0 && ref.charCodeAt(0) == 35 {
-            var raw = ref.substring(1, ref.length - 1).toInt()
+        if ref.length > 0 && ref.charCodeAt(0) == '#' {
+            var raw = atoi(ref.substring(1, ref.length - 1))
             var s = img.findSymByRaw(raw)
             if s != nil && s.sec > 0 {
                 return this.secRva(this.imageIndex(img), s.sec) + s.value
@@ -925,36 +925,36 @@ class PeLinker {
     buildPe(): Buffer {
         var out = new Buffer()
         /* DOS 头 + 桩 */
-        out.writeUint16(0x5A4D)
+        out.writeUint16LE(0x5A4D)
         var i = 2
         while i < 60 {
             out.writeUint8(0)
             i += 1
         }
-        out.writeUint32(0x80)
+        out.writeUint32LE(0x80)
         i = 64
         while i < 0x80 {
             out.writeUint8(0)
             i += 1
         }
         /* PE 签名 */
-        out.writeUint32(0x00004550)
+        out.writeUint32LE(0x00004550)
         var nsec = 0
         for sec in this.outs {
             if sec.size() > 0 {
                 nsec += 1
             }
         }
-        out.writeUint16(0x8664)
-        out.writeUint16(nsec)
-        out.writeUint32(0)
-        out.writeUint32(0)
-        out.writeUint32(0)
-        out.writeUint16(0xF0)
-        out.writeUint16(0x0022)
+        out.writeUint16LE(0x8664)
+        out.writeUint16LE(nsec)
+        out.writeUint32LE(0)
+        out.writeUint32LE(0)
+        out.writeUint32LE(0)
+        out.writeUint16LE(0xF0)
+        out.writeUint16LE(0x0022)
 
         /* 可选头（PE32+）：从 0x98 开始，共 240 字节 */
-        out.writeUint16(0x20B)
+        out.writeUint16LE(0x20B)
         out.writeUint8(2)
         out.writeUint8(0)
         var sizeCode = 0
@@ -972,57 +972,57 @@ class PeLinker {
                 sizeInit += this.alignUp(sec.size(), 0x200)
             }
         }
-        out.writeUint32(sizeCode)
-        out.writeUint32(sizeInit)
-        out.writeUint32(sizeUninit)
-        out.writeUint32(this.entryRva)
-        out.writeUint32(this.text.rva)
-        out.writeUint64(this.imageBase)
-        out.writeUint32(0x1000)
-        out.writeUint32(0x200)
-        out.writeUint16(6)
-        out.writeUint16(0)
-        out.writeUint16(0)
-        out.writeUint16(0)
-        out.writeUint16(6)
-        out.writeUint16(0)
-        out.writeUint32(0)
+        out.writeUint32LE(sizeCode)
+        out.writeUint32LE(sizeInit)
+        out.writeUint32LE(sizeUninit)
+        out.writeUint32LE(this.entryRva)
+        out.writeUint32LE(this.text.rva)
+        out.writeUint64LE(this.imageBase)
+        out.writeUint32LE(0x1000)
+        out.writeUint32LE(0x200)
+        out.writeUint16LE(6)
+        out.writeUint16LE(0)
+        out.writeUint16LE(0)
+        out.writeUint16LE(0)
+        out.writeUint16LE(6)
+        out.writeUint16LE(0)
+        out.writeUint32LE(0)
         var sizeImage = 0x1000
         for sec in this.outs {
             if sec.size() > 0 {
                 sizeImage = sec.rva + this.alignUp(sec.size(), 0x1000)
             }
         }
-        out.writeUint32(sizeImage)
+        out.writeUint32LE(sizeImage)
         var sizeHeaders = this.alignUp(0x98 + 240 + nsec * 40, 0x200)
-        out.writeUint32(sizeHeaders)
-        out.writeUint32(0)
-        out.writeUint16(3)
-        out.writeUint16(0x0100)
+        out.writeUint32LE(sizeHeaders)
+        out.writeUint32LE(0)
+        out.writeUint16LE(3)
+        out.writeUint16LE(0x0100)
         /* 每线程栈：16MiB 保留 / 1MiB 提交。编译器自身是深度递归的 YI 程序
          * （语法/语义/代码生成一路递归），1MiB 在大函数上会栈溢出；栈帧带逐页
          * 探测（等价 __chkstk），因此保留量放大不会立刻占用物理内存。 */
-        out.writeUint64(0x1000000)
-        out.writeUint64(0x100000)
-        out.writeUint64(0x100000)
-        out.writeUint64(0x1000)
-        out.writeUint32(0)
-        out.writeUint32(16)
+        out.writeUint64LE(0x1000000)
+        out.writeUint64LE(0x100000)
+        out.writeUint64LE(0x100000)
+        out.writeUint64LE(0x1000)
+        out.writeUint32LE(0)
+        out.writeUint32LE(16)
         /* 数据目录：导出表第 0 项，导入表第 1 项，异常表（.pdata）第 3 项 */
         i = 0
         while i < 16 {
             if i == 0 {
-                out.writeUint32(this.edata.rva)
-                out.writeUint32(this.exportTableSize())
+                out.writeUint32LE(this.edata.rva)
+                out.writeUint32LE(this.exportTableSize())
             } else if i == 1 {
-                out.writeUint32(this.idata.rva)
-                out.writeUint32((this.dlls.length + 1) * 20)
+                out.writeUint32LE(this.idata.rva)
+                out.writeUint32LE((this.dlls.length + 1) * 20)
             } else if i == 3 {
-                out.writeUint32(this.pdata.rva)
-                out.writeUint32(this.pdata.size())
+                out.writeUint32LE(this.pdata.rva)
+                out.writeUint32LE(this.pdata.size())
             } else {
-                out.writeUint32(0)
-                out.writeUint32(0)
+                out.writeUint32LE(0)
+                out.writeUint32LE(0)
             }
             i += 1
         }
@@ -1033,15 +1033,15 @@ class PeLinker {
                 continue
             }
             this.putName8(out, sec.name)
-            out.writeUint32(sec.virtSize)
-            out.writeUint32(sec.rva)
-            out.writeUint32(this.alignUp(sec.size(), 0x200))
-            out.writeUint32(sec.rawPtr)
-            out.writeUint32(0)
-            out.writeUint32(0)
-            out.writeUint16(0)
-            out.writeUint16(0)
-            out.writeUint32(sec.chars)
+            out.writeUint32LE(sec.virtSize)
+            out.writeUint32LE(sec.rva)
+            out.writeUint32LE(this.alignUp(sec.size(), 0x200))
+            out.writeUint32LE(sec.rawPtr)
+            out.writeUint32LE(0)
+            out.writeUint32LE(0)
+            out.writeUint16LE(0)
+            out.writeUint16LE(0)
+            out.writeUint32LE(sec.chars)
         }
 
         /* 头部填充到 SizeOfHeaders */

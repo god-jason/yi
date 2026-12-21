@@ -19,19 +19,19 @@ function fs_mode_flags(mode: string): int {
     var plus = 0
     var i = 0
     while i < n {
-        if rt_mem_load8(d, i) == 43 {
+        if rt_mem_load8(d, i) == '+' {
             plus = 1
         }
         i += 1
     }
-    if c == 119 {
+    if c == 'w' {
         /* 'w'：O_RDWR/O_WRONLY | O_CREAT | O_TRUNC */
         if plus == 1 {
             return 578
         }
         return 577
     }
-    if c == 97 {
+    if c == 'a' {
         /* 'a'：O_RDWR/O_WRONLY | O_CREAT | O_APPEND */
         if plus == 1 {
             return 1090
@@ -147,8 +147,8 @@ export function fs_list(path: string): string {
                 while rt_mem_load8(np, nl) != 0 {
                     nl += 1
                 }
-                var dotOne = nl == 1 && rt_mem_load8(np, 0) == 46
-                var dotTwo = nl == 2 && rt_mem_load8(np, 0) == 46 && rt_mem_load8(np, 1) == 46
+                var dotOne = nl == 1 && rt_mem_load8(np, 0) == '.'
+                var dotTwo = nl == 2 && rt_mem_load8(np, 0) == '.' && rt_mem_load8(np, 1) == '.'
                 if nl > 0 && !dotOne && !dotTwo {
                     if first == 0 {
                         out.writeUint8(10)

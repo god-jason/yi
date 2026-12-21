@@ -5,8 +5,8 @@ function normalize(w: string): string {
     var i = 0
     while i < s.length {
         var c = s.charCodeAt(i)
-        var isLetter = (c >= 97 && c <= 122) || (c >= 65 && c <= 90)
-        var isDigit = c >= 48 && c <= 57
+        var isLetter = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+        var isDigit = c >= '0' && c <= '9'
         if isLetter || isDigit {
             out = out + s.substring(i, 1)
         }

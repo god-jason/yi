@@ -1404,7 +1404,7 @@ class Sema {
         var idx = -1
         var i = 0
         while i < s.length {
-            if s.charCodeAt(i) == 46 {
+            if s.charCodeAt(i) == '.' {
                 idx = i
             }
             i += 1
@@ -1416,7 +1416,7 @@ class Sema {
         var i = s.length - 1
         while i >= 0 {
             var c = s.charCodeAt(i)
-            if c == 47 || c == 92 || c == 46 {
+            if c == '/' || c == '\\' || c == '.' {
                 return s.substring(i + 1, s.length - i - 1)
             }
             i -= 1
@@ -4046,7 +4046,7 @@ class Sema {
         var i = 0
         while i < s.length {
             var c = s.charCodeAt(i)
-            if (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 {
+            if (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_' {
                 out = out + s.substring(i, 1)
             } else {
                 out = out + "_"

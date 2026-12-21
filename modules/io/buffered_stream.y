@@ -127,7 +127,7 @@ export class BufferedWriter {
             return
         }
         var n = this.buf.length()
-        var all = this.buf.toArray()
+        var all = this.buf.bytes()
         var done = 0
         while done < n {
             var part = all.slice(done, n - done)

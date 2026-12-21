@@ -194,8 +194,8 @@ codegen.y（AST → 抽象操作）
 
 | 文件 | 职责 |
 | --- | --- |
-| `core.y` | 启动、输出、断言、启动参数 |
-| `const.y` | 目标常量 `PLATFORM`/`ARCH`（入口桩由编译器填入） |
+| `core.y` | 启动、输出、`panic`/`assert` |
+| `const.y` | 目标常量 `PLATFORM`/`ARCH`（编译器注入初值） |
 | `object.y` | 对象基类 `Object`（所有类隐式继承：`toString/typeName/equals`） |
 | `string.y` | 字符串类 `String`（构造/比较/拼接/查找/解析/格式化，原 `rt_string_*` 已并入） |
 | `mem.y` | 裸内存原语 `rt_mem_load/load8/store/store8/f64_bits/bits_f64/as_string/ptr/frame`（编译器直接内联成指令）+ 堆分配器 `rt_alloc/rt_free` + `memcpy/memset/memcmp/strlen`（纯 YI） |
@@ -207,7 +207,8 @@ codegen.y（AST → 抽象操作）
 | `memleak.y` | `--memleak` 泄漏跟踪与报告（原 core.y 内） |
 | `modules/collection/common.y` | 容器公共逻辑（装箱值相等/哈希/引用计数） |
 | `array.y` `error.y` `event.y` | 原生数组 / 错误 / 事件 |
-| `modules/collection/*.y`（同属基础库） | `Vector` `Set` `Map` `List` `Buffer` 容器类 |
+| `modules/runtime/buffer.y` | 可增长字节缓冲 `Buffer`（`writeUint*` 大端 / `writeUint*LE` 小端、`writeBytes(byte[])`、`bytes/toString`，兼作字符串拼接工具） |
+| `modules/collection/*.y`（同属基础库） | `Vector` `Set` `Map` `List` 容器类 |
 | `sys.y` | 与系统无关的系统工具（时间格式化、数字包装、`rt_cstr`/`rt_ld32`） |
 | `modules/os/plat_<os>.y`（基础库） | 平台层（堆分配、输出、停机、睡眠、入口参数、内存原语、任务线程） |
 | `modules/os/sys_<os>.y`（基础库） | 系统实现：`exec/cwd/pid/now/sleep`、随机数、`localtime`、Linux 的 `rt_sys_call` 原语 |

@@ -32,7 +32,7 @@ class SourceText {
         var i = 0
         var len = this.text.length
         while i < len {
-            if this.text.charCodeAt(i) == 10 {
+            if this.text.charCodeAt(i) == '\n' {
                 n += 1
             }
             i += 1
@@ -106,21 +106,21 @@ class Token {
 }
 
 function isDigitCode(c: int): bool {
-    return c >= 48 && c <= 57
+    return c >= '0' && c <= '9'
 }
 
 function isAlphaCode(c: int): bool {
-    if c >= 65 && c <= 90 {
+    if c >= 'A' && c <= 'Z' {
         return true
     }
-    if c >= 97 && c <= 122 {
+    if c >= 'a' && c <= 'z' {
         return true
     }
     return false
 }
 
 function isWordCharCode(c: int): bool {
-    return isAlphaCode(c) || isDigitCode(c) || c == 95
+    return isAlphaCode(c) || isDigitCode(c) || c == '_'
 }
 
 function isKeywordText(w: string): bool {
@@ -325,7 +325,7 @@ class Lexer {
         }
         var c = this.src.charCodeAt(this.pos)
         this.pos += 1
-        if c == 10 {
+        if c == '\n' {
             this.line += 1
             this.col = 1
         } else {
@@ -359,7 +359,7 @@ class Lexer {
 
     skipLineComment(): void {
         while !this.atEnd() {
-            if this.peek(0) == 10 {
+            if this.peek(0) == '\n' {
                 return
             }
             this.advance()
@@ -373,7 +373,7 @@ class Lexer {
         this.advance()
         var closed = false
         while !this.atEnd() {
-            if this.peek(0) == 42 && this.peek(1) == 47 {
+            if this.peek(0) == '*' && this.peek(1) == '/' {
                 this.advance()
                 this.advance()
                 closed = true
@@ -391,15 +391,15 @@ class Lexer {
         var sc = this.col
         var start = this.pos
         var marker = this.peek(1)
-        if this.peek(0) == 48 && (marker == 120 || marker == 88 || marker == 98 || marker == 66) {
+        if this.peek(0) == '0' && (marker == 'x' || marker == 'X' || marker == 'b' || marker == 'B') {
             this.advance()
             this.advance()
         }
         var floaty = false
         while !this.atEnd() {
             var c = this.peek(0)
-            if c == 46 {
-                if this.peek(1) == 46 {
+            if c == '.' {
+                if this.peek(1) == '.' {
                     break
                 }
                 if floaty {
@@ -454,23 +454,23 @@ class Lexer {
                 closed = true
                 break
             }
-            if c == 10 {
+            if c == '\n' {
                 break
             }
-            if c == 92 {
+            if c == '\\' {
                 this.advance()
                 var e = this.advance()
-                if e == 110 {
+                if e == 'n' {
                     out = out + "\n"
-                } else if e == 114 {
+                } else if e == 'r' {
                     out = out + "\r"
-                } else if e == 116 {
+                } else if e == 't' {
                     out = out + "\t"
-                } else if e == 92 {
+                } else if e == '\\' {
                     out = out + "\\"
-                } else if e == 34 {
+                } else if e == '"' {
                     out = out + "\""
-                } else if e == 39 {
+                } else if e == '\'' {
                     out = out + "'"
                 } else if e > 0 {
                     out = out + this.src.substring(this.pos - 1, 1)
@@ -492,22 +492,22 @@ class Lexer {
         var sc = this.col
         this.advance()
         var code = 0
-        if this.atEnd() || this.peek(0) == 10 {
+        if this.atEnd() || this.peek(0) == '\n' {
             this.bag.error(this.path, sl, sc, "L0003", "未结束的字符字面量")
             this.toks.add(new Token(TokenKind.INT, "0", sl, sc))
             return
         }
         var c = this.peek(0)
-        if c == 92 {
+        if c == '\\' {
             this.advance()
             var e = this.advance()
-            if e == 110 {
+            if e == 'n' {
                 code = 10
-            } else if e == 114 {
+            } else if e == 'r' {
                 code = 13
-            } else if e == 116 {
+            } else if e == 't' {
                 code = 9
-            } else if e == 48 {
+            } else if e == '0' {
                 code = 0
             } else if e >= 0 {
                 code = e
@@ -515,14 +515,14 @@ class Lexer {
         } else {
             code = this.advance()
         }
-        if this.peek(0) == 39 {
+        if this.peek(0) == '\'' {
             this.advance()
         } else {
             this.bag.error(this.path, sl, sc, "L0004", "字符字面量只能包含一个字符")
-            while !this.atEnd() && this.peek(0) != 39 && this.peek(0) != 10 {
+            while !this.atEnd() && this.peek(0) != '\'' && this.peek(0) != '\n' {
                 this.advance()
             }
-            if this.peek(0) == 39 {
+            if this.peek(0) == '\'' {
                 this.advance()
             }
         }
@@ -558,17 +558,17 @@ class Lexer {
     scanAll(): void {
         while !this.atEnd() {
             var c = this.peek(0)
-            if c == 32 || c == 9 || c == 13 || c == 10 {
+            if c == ' ' || c == '\t' || c == '\r' || c == '\n' {
                 this.advance()
                 continue
             }
-            if c == 47 {
+            if c == '/' {
                 var n = this.peek(1)
-                if n == 47 {
+                if n == '/' {
                     this.skipLineComment()
                     continue
                 }
-                if n == 42 {
+                if n == '*' {
                     this.skipBlockComment()
                     continue
                 }
@@ -577,15 +577,15 @@ class Lexer {
                 this.scanNumber()
                 continue
             }
-            if isAlphaCode(c) || c == 95 {
+            if isAlphaCode(c) || c == '_' {
                 this.scanIdent()
                 continue
             }
-            if c == 34 {
+            if c == '"' {
                 this.scanString()
                 continue
             }
-            if c == 39 {
+            if c == '\'' {
                 this.scanChar()
                 continue
             }

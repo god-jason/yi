@@ -9,8 +9,8 @@ YI 是一门静态类型的编译型语言。本仓库是它的**完整自举工
 | [bootstrap/](bootstrap/README.md) | 初代编译器（C11） | `bootstrap/by.exe`，stage-0；运行时 `bootstrap/runtime/*.c` |
 | [compiler/](compiler/README.md) | **正式编译器（YI 实现）** | `bin/y.exe`，自带五架构汇编器与 PE/ELF 链接器，可自举 |
 | [debugger/](debugger/README.md) | 调试器 | `bin/ydb.exe`（前端）+ `bin/ydbd.exe`（远程代理） |
-| [modules/runtime/](modules/runtime/) | 运行时（YI，基础库） | `Array/Error/Event`、`String/Object`、裸内存、打印、panic、启动 |
-| [modules/collection/](modules/collection/) | 集合（YI，基础库） | `Vector/Set/Map/List/Buffer` |
+| [modules/runtime/](modules/runtime/) | 运行时（YI，基础库） | `Array/Error/Event`、`String/Object`、`Buffer`、裸内存、打印、panic、启动 |
+| [modules/collection/](modules/collection/) | 集合（YI，基础库） | `Vector/Set/Map/List` |
 | [modules/](modules/) | 标准库（YI） | 流/文件/编码/日志/网络/线程/同步… 按一级目录分包 |
 | [examples/](examples/) | 示例与回归用例 | 80 个示例，`expect/*.expect` 逐行比对输出 |
 | [benchmarks/](benchmarks/) | 跨语言基准 | 同一算法 C / Go / YI 三实现 |
@@ -74,15 +74,18 @@ bash debugger/build.sh linux           # 另出 bin/ydb-linux + bin/ydbd-linux
 
 `modules/runtime/` 与 `modules/collection/` 是**基础库**，编译任何程序时都自动并入
 （**不需要 import**）：`runtime` 提供 `Object`（所有类的隐式基类）、`String`（基础类型
-`string` 的运行时类，构造用 `String.fromInt/fromFloat/fromCString` 等静态方法）、
+`string` 的运行时类，构造用 `String.fromCString/alloc`，数值/布尔与文本互转在
+`strconv` 包）、
 `Array<T>`（原生数组 `type[]` / `type[n]`）、`Error`、`Event`、`Any`（`any` 的装箱值类，实例方法 `tag/value/set/copy/setAuto/text`）、裸内存原语（`mem.y` 的 `rt_mem_*`，由编译器直接内联成机器
 指令）、`panic/assert`、打印、`--memleak` 泄漏检测（`memleak.y`）、引用计数回收
-（`gc.y` 的 `rt_retain/rt_release/rt_destroy` 与 `Arc` 控制入口）、启动与参数解析；`os` 包
+（`gc.y` 的 `rt_retain/rt_release/rt_destroy`）、启动与参数解析；`os` 包
 （同样自动并入）提供平台层与系统实现：按目标系统选择的 `plat_<os>.y`（堆分配、输出、停机、
 内存原语、任务线程）与 `sys_<os>.y`（文件/进程/时间/随机数；Windows 走 msvcrt/kernel32 导入，
 Linux 走 `rt_sys_call` 系统调用，裸机为静态堆 + 内存输出）；`reflect` 包的 `type.y` 提供
-`RtKind/RtOff/RtTag/RtMetaTag` 与类型判定；`collection` 提供容器类 `Vector<T>`
-（装箱动态数组）、`Set<T>`、`Map<K,V>`、`List<T>`、`Buffer`。这些基础包编进各自单元、
+`RtKind/RtOff/RtTag/RtMetaTag` 与类型判定；`runtime` 的 `buffer.y` 提供 `Buffer`
+（可增长字节缓冲，数值写入默认大端、另有 `writeUint*LE` 小端接口，也是多段字符串
+拼接的内部工具）；`collection` 提供容器类 `Vector<T>`（装箱动态数组）、`Set<T>`、
+`Map<K,V>`、`List<T>`。这些基础包编进各自单元、
 符号按包前缀区分，因此每个程序都是"自带基础库"的独立产物。
 
 `modules/` 下每个一级目录是一个**包**，符号带包名前缀（`_YI_F_<包>_<名>` 等），
@@ -92,7 +95,7 @@ Linux 走 `rt_sys_call` 系统调用，裸机为静态堆 + 内存输出）；`r
 
 | 包 | 内容 |
 | --- | --- |
-| `collection` | **基础库（无需 import）**：`Vector<T>` / `Set<T>` / `Map<K,V>` / `List<T>` / `Buffer`（含容器公共逻辑 `common.y`），随程序自动并入 |
+| `collection` | **基础库（无需 import）**：`Vector<T>` / `Set<T>` / `Map<K,V>` / `List<T>`（含容器公共逻辑 `common.y`），随程序自动并入 |
 | `core` | `string_ext` / `array_ext` / `sort_ext`：字符串、数组与排序（`arr_sort/arr_binary_search/arr_is_sorted`）工具 |
 | `math` | 纯 YI 数学库（不依赖 libm）：`floor/ceil/round/sqrt/pow/exp/log/log10/sin/cos/tan/atan/atan2/cbrt/log2`、整数工具（`gcd/lcm/ipow/fib/factorial/is_prime`）、插值与常量（`lerp/clamp/pi/euler`） |
 | `log` | `LogLevel` + **`Logger` 接口** + `DefaultLogger`；变参入口 `debug/info/warn/error("格式串", ...)`（any 实参），`set_default`/`set_level` 管理全局日志 |
@@ -100,7 +103,7 @@ Linux 走 `rt_sys_call` 系统调用，裸机为静态堆 + 内存输出）；`r
 | `io` | `Reader/Writer/Seeker/Flusher/Closer/Stream` 接口、`MemoryStream`、缓冲流 |
 | `os` | `env`（`getenv/setenv/tempdir/homedir/env_or`）、`prog`（`argc/argv/args`）、`sys`（`exec/cwd/pid/now/sleep/rand_*`）、`plat`（分配/输出/退出），每个都有 `_<os>` 平台实现 |
 | `encoding` | 子包：`codec.y`（**`Encoder`/`Decoder` 接口** + 注册表 `formats/encoder_for/transcode`）、`util.y`、`json` / `yaml` / `xml` |
-| `strconv` | 子包：`int.y`（`parse_int/atoi/itoa/itoa_base/is_int`）、`float.y`（`parse_float/format_float/format_float6/format_sci/is_float`）、`bool.y`、`quote.y`（`quote/unquote`） |
+| `strconv` | 子包：`int.y`（`parse_int/atoi/itoa/itoa_base/is_int`）、`float.y`（`parse_float/atof/format_float/format_float6/format_float_g/format_sci/is_float`）、`bool.y`（`parse_bool/bool_text/is_bool`）、`quote.y`（`quote/unquote`）；数值/布尔与文本互转统一走这里 |
 | `fmt` | `printf` / `sprintf` + 宽度对齐、进制、千分位、字节单位、百分比、科学计数法、时长 |
 | `bytes` | `byte[]` 工具：查找/比较/切片/拼接/反转/十六进制编解码 |
 | `unicode` | 码点分类与大小写、UTF-8 编解码（`uni_utf8_encode`/`uni_utf8_decode`） |

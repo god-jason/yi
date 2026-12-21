@@ -14,7 +14,7 @@ export function path_is_abs(p: string): bool {
     if p.length == 0 {
         return false
     }
-    return p.charCodeAt(0) == 47
+    return p.charCodeAt(0) == '/'
 }
 
 export function path_home(): string {

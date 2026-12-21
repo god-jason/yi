@@ -206,18 +206,30 @@ class Cg {
      * 编译器生成的字符串操作（拼接/比较/转换/字面量）按同样的实参顺序
      * 直接调用对应方法（静态工厂无接收者，其余第一个实参就是接收者）。 */
     strSym(cname: string): string {
+        /* 数值 / 布尔与文本的互转在 strconv 包（String 只保留字符串本身的操作） */
+        if this.selfHosted {
+            if cname == "yi_string_from_i64" {
+                return this.sym("_YI_F_strconv_itoa")
+            }
+            if cname == "yi_string_from_f64" {
+                return this.sym("_YI_F_strconv_format_float_g")
+            }
+            if cname == "yi_string_from_bool" {
+                return this.sym("_YI_F_strconv_bool_text")
+            }
+            if cname == "yi_string_to_int" {
+                return this.sym("_YI_F_strconv_atoi")
+            }
+            if cname == "yi_string_to_float" {
+                return this.sym("_YI_F_strconv_atof")
+            }
+        }
         var kc: KClass = nil
         if this.sema.class_map.has("String") {
             kc = this.sema.class_map["String"]
         }
         var nm = ""
-        if cname == "yi_string_from_i64" {
-            nm = "fromInt"
-        } else if cname == "yi_string_from_f64" {
-            nm = "fromFloat"
-        } else if cname == "yi_string_from_bool" {
-            nm = "fromBool"
-        } else if cname == "yi_string_new_static" || cname == "yi_string_new" {
+        if cname == "yi_string_new_static" || cname == "yi_string_new" {
             nm = "fromCString"
         } else if cname == "yi_string_len" {
             nm = "length"
@@ -253,10 +265,6 @@ class Cg {
             nm = "replace"
         } else if cname == "yi_string_split" {
             nm = "split"
-        } else if cname == "yi_string_to_int" {
-            nm = "toInt"
-        } else if cname == "yi_string_to_float" {
-            nm = "toFloat"
         } else if cname == "yi_string_self" {
             nm = "toString"
         }
@@ -407,7 +415,17 @@ class Cg {
         }
         if to.kind == "string" {
             var r3 = this.allocTemp()
-            if from.isInt() || from.kind == "bool" || from.kind == "enum" {
+            /* 布尔转 "true"/"false"（与 print 一致），其余数值走整数格式化 */
+            if from.kind == "bool" {
+                var ab = this.allocTemp()
+                this.be.copyW(off, ab)
+                this.be.placeArgs([ab], [false])
+                this.be.call(this.strSym("yi_string_from_bool"))
+                this.be.endArgs()
+                this.be.takeRet(r3, false)
+                return r3
+            }
+            if from.isInt() || from.kind == "enum" {
                 var a1 = this.allocTemp()
                 this.be.copyW(off, a1)
                 this.be.placeArgs([a1], [false])
@@ -2727,6 +2745,34 @@ class Cg {
         return off
     }
 
+    /* 拆出字符串 + 链上的所有操作数（只拆两侧静态类型都是 string 的节点） */
+    concatOperands(n: Node, out: Vector<Node>): void {
+        if n.kind == "binary" && n.op == "+" && n.a.ty != nil && n.b.ty != nil &&
+           n.a.ty.kind == "string" && n.b.ty.kind == "string" {
+            this.concatOperands(n.a, out)
+            this.concatOperands(n.b, out)
+            return
+        }
+        out.add(n)
+    }
+
+    /* 用 Buffer 拼接：new Buffer() → 逐段 writeString → toString() */
+    genConcatBuffer(parts: Vector<Node>): int {
+        var bf = this.containerObj("Buffer")
+        var fresh: Vector<int> = []
+        for p in parts {
+            var v = this.genExpr(p)
+            var sv = this.convert(v, p.ty, this.sema.t_string)
+            this.callMethodDirect(bf, "Buffer", "writeString", [sv])
+            if this.ownsResult(p) {
+                fresh.add(sv)
+            }
+        }
+        var out = this.callMethodDirect(bf, "Buffer", "toString", [])
+        this.releaseFresh(fresh)
+        return out
+    }
+
     genBinary(n: Node): int {
         var op = n.op
         if op == "&&" || op == "||" {
@@ -2742,6 +2788,12 @@ class Cg {
             rt = rt.elem
         }
         if op == "+" && ((lt != nil && lt.kind == "string") || (rt != nil && rt.kind == "string")) {
+            /* 多段拼接（a + b + c …）：用 Buffer 顺序追加，避免反复分配中间字符串 */
+            var parts: Vector<Node> = []
+            this.concatOperands(n, parts)
+            if parts.length > 2 {
+                return this.genConcatBuffer(parts)
+            }
             var a1 = this.genExpr(n.a)
             var la = this.convert(a1, n.a.ty, this.sema.t_string)
             var b1 = this.genExpr(n.b)
@@ -3557,6 +3609,24 @@ class Cg {
             return sd
         }
         if cname == "yi_print" {
+            if this.selfHosted {
+                /* 语言层 print(...) → 运行时变参 println：实参装箱后打包成
+                 * Vector<any> 一次传入，由 println 用空格分隔并补换行。 */
+                var vt = this.sema.makeContainer("array", "Vector", this.sema.t_any, nil)
+                var packed = new Node("arraylit", n.line, n.col)
+                packed.ty = vt
+                for a in n.params {
+                    packed.kids.add(a)
+                }
+                var pv = this.genExpr(packed)
+                this.be.placeArgs([pv], [false])
+                this.be.call(this.sym("_YI_F_println"))
+                this.be.endArgs()
+                if this.ownsResult(packed) {
+                    this.releaseFresh([pv])
+                }
+                return this.zero
+            }
             var i = 0
             while i < n.params.length {
                 var a = n.params[i]
@@ -3908,15 +3978,15 @@ class Cg {
         var i = 0
         while i < s.length {
             var c = s.charCodeAt(i)
-            if c == 34 {
+            if c == '"' {
                 out = out + "\\\""
-            } else if c == 92 {
+            } else if c == '\\' {
                 out = out + "\\\\"
-            } else if c == 10 {
+            } else if c == '\n' {
                 out = out + "\\n"
-            } else if c == 9 {
+            } else if c == '\t' {
                 out = out + "\\t"
-            } else if c == 13 {
+            } else if c == '\r' {
                 out = out + "\\r"
             } else {
                 out = out + s.substring(i, 1)
@@ -4150,7 +4220,7 @@ class Cg {
             }
             var pb = src[k].trim()
             var drop = false
-            if pa.length > 0 && pb.length > 0 && pa.charCodeAt(pa.length - 1) != 58 {
+            if pa.length > 0 && pb.length > 0 && pa.charCodeAt(pa.length - 1) != ':' {
                 /* jmp L 后紧跟 L: → 删除 jmp */
                 if pb.startsWith("jmp ") && k + 1 < src.length {
                     if src[k + 1].trim() == pb.substring(4, pb.length - 4) + ":" {

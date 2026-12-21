@@ -42,8 +42,8 @@ YI 的优势是 `Set<T>` 内置、`Array<T>` 提供紧凑存储；Go 的优势�
 | 能力 | YI | Go |
 | --- | --- | --- |
 | 基本操作 | `string` 内置方法（`length/trim/upper/lower/contains/split/substring/replace/charAt/charCodeAt`） | `strings` 包 |
-| 数值解析 | `toInt/toFloat`、`rt_parse_i64/f64` | `strconv` 包（ParseInt/ParseFloat/FormatXxx，更完整） |
-| 格式化 | `String.fromInt/fromFloat`（自实现，无 `%g` 全套） | `fmt` 包（Sprintf 全套动词） |
+| 数值解析 | `strconv` 包（`atoi/parse_int/parse_float`） | `strconv` 包（ParseInt/ParseFloat/FormatXxx，更完整） |
+| 格式化 | `strconv` 包（`itoa/format_float/format_float_g`，无 `%g` 全套） | `fmt` 包（Sprintf 全套动词） |
 | 字节处理 | 无独立 `bytes` 包 | `bytes` 包 |
 | Unicode | 无（字节级 `charCodeAt`） | `unicode`、`unicode/utf8` |
 | 正则 | 无 | `regexp` |
@@ -137,7 +137,7 @@ YI 的 `sync` 包在 Linux/none 平台大量退化为空壳（`mutex_lock/unlock
 
 | 能力 | YI | Go |
 | --- | --- | --- |
-| 测试框架 | `testing` 包（`TestRun`）+ 语言级 `test "..." {}` 块 + `rt_assert` | `testing` 包 + `go test` |
+| 测试框架 | `testing` 包（`TestRun`）+ 语言级 `test "..." {}` 块 + `assert` | `testing` 包 + `go test` |
 | 基准测试 | 无内置 | `testing.B` + `go test -bench` |
 | 表驱动测试 | 手写 | 惯用法 + `t.Run` |
 

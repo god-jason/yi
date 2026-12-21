@@ -28,7 +28,7 @@ function qsort2(a: Vector<int>, lo: int, hi: int): void {
 function main(): void {
     var n = 200000
     if rt_os_argc() > 1 {
-        n = rt_os_argv(1).toInt()
+        n = atoi(rt_os_argv(1))
     }
     var a: Vector<int> = []
     var seed = 12345

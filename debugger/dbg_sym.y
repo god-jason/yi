@@ -56,18 +56,18 @@ function dbgHexBytes(bytes: Vector<int>): string {
 
 function dbgParseHex(s: string): int {
     var i = 0
-    if s.length > 2 && s.charCodeAt(0) == 48 {
+    if s.length > 2 && s.charCodeAt(0) == '0' {
         i = 2
     }
     var v = 0
     while i < s.length {
         var c = s.charCodeAt(i)
         var d = -1
-        if c >= 48 && c <= 57 {
+        if c >= '0' && c <= '9' {
             d = c - 48
-        } else if c >= 97 && c <= 102 {
+        } else if c >= 'a' && c <= 'f' {
             d = c - 87
-        } else if c >= 65 && c <= 70 {
+        } else if c >= 'A' && c <= 'F' {
             d = c - 55
         } else {
             return v
@@ -80,8 +80,8 @@ function dbgParseHex(s: string): int {
 
 /* 智能解析：0x 前缀按十六进制，否则按十进制 */
 function dbgParseNum(s: string): int {
-    if s.length > 2 && s.charCodeAt(0) == 48 &&
-       (s.charCodeAt(1) == 120 || s.charCodeAt(1) == 88) {
+    if s.length > 2 && s.charCodeAt(0) == '0' &&
+       (s.charCodeAt(1) == 'x' || s.charCodeAt(1) == 'X') {
         return dbgParseHex(s)
     }
     return dbgParseInt(s)
@@ -92,7 +92,7 @@ function dbgParseInt(s: string): int {
     var i = 0
     while i < s.length {
         var c = s.charCodeAt(i)
-        if c < 48 || c > 57 {
+        if c < '0' || c > '9' {
             return v
         }
         v = v * 10 + (c - 48)
@@ -108,7 +108,7 @@ function dbgSplit(ln: string): Vector<string> {
     var i = 0
     while i < ln.length {
         var c = ln.charCodeAt(i)
-        if c == 32 {
+        if c == ' ' {
             if cur.length > 0 {
                 out.add(cur)
             }
@@ -141,10 +141,10 @@ function dbgReplaceExt(path: string, ext: string): string {
     var i = path.length - 1
     while i >= 0 {
         var c = path.charCodeAt(i)
-        if c == 47 || c == 92 {
+        if c == '/' || c == '\\' {
             break
         }
-        if c == 46 {
+        if c == '.' {
             dot = i
             break
         }
@@ -244,8 +244,8 @@ function dbgSymOf(addr: int): string {
 
 /* 名字 → 地址（支持 0x 地址、完整名、后缀模糊匹配） */
 function dbgResolve(name: string): int {
-    if name.length > 2 && name.charCodeAt(0) == 48 &&
-       (name.charCodeAt(1) == 120 || name.charCodeAt(1) == 88) {
+    if name.length > 2 && name.charCodeAt(0) == '0' &&
+       (name.charCodeAt(1) == 'x' || name.charCodeAt(1) == 'X') {
         return dbgParseHex(name)
     }
     var i = 0

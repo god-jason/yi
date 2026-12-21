@@ -186,7 +186,7 @@ export function yaml_get_int(text: string, key: string, fallback: int): int {
     if v.length == 0 {
         return fallback
     }
-    return v.toInt()
+    return atoi(v)
 }
 
 export function yaml_get_float(text: string, key: string, fallback: float): float {
@@ -197,7 +197,7 @@ export function yaml_get_float(text: string, key: string, fallback: float): floa
     if v.length == 0 {
         return fallback
     }
-    return v.toFloat()
+    return parse_float(v)
 }
 
 export function yaml_get_bool(text: string, key: string, fallback: bool): bool {

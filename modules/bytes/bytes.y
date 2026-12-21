@@ -389,7 +389,7 @@ export function from_hex(s: string): byte[] {
             hi = -1
         }
     }
-    return buf.toArray()
+    return buf.bytes()
 }
 
 /* 统计子序列出现次数（不重叠） */

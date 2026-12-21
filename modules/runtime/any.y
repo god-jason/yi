@@ -77,12 +77,12 @@ export class Any {
             return "nil"
         }
         if tag == RtTag.Bool {
-            return String.fromBool(v != 0)
+            return bool_text(v != 0)
         }
         if tag == RtTag.Float {
-            return String.fromFloat(rt_mem_bits_f64(v))
+            return format_float_g(rt_mem_bits_f64(v))
         }
-        return String.fromInt(v)
+        return itoa(v)
     }
 
     isNil(): bool {

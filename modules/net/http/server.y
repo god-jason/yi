@@ -161,7 +161,7 @@ export function http_read_request(st: NetStream): HttpRequest {
     req.headers = HttpHeaders.parse(headText)
     var cl = req.headers.get("Content-Length")
     if cl.length > 0 {
-        req.body = net_stream_read_exact(st, cl.toInt())
+        req.body = net_stream_read_exact(st, atoi(cl))
     }
     return req
 }

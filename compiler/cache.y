@@ -15,7 +15,7 @@
 
 /* 字符串读写（带长度前缀；逐字节写入，两种运行时都支持） */
 function yar_writeStr(b: Buffer, s: string): void {
-    b.writeUint32(s.length)
+    b.writeUint32LE(s.length)
     var i = 0
     while i < s.length {
         b.writeUint8(s.charCodeAt(i) & 255)
@@ -155,14 +155,14 @@ class YarCache {
         b.writeUint8(73)
         b.writeUint8(65)
         b.writeUint8(82)
-        b.writeUint32(1)
-        b.writeUint32(buildId)
+        b.writeUint32LE(1)
+        b.writeUint32LE(buildId)
         yar_writeStr(b, target)
-        b.writeUint32(hashes.length)
+        b.writeUint32LE(hashes.length)
         for h in hashes {
-            b.writeUint32(h)
+            b.writeUint32LE(h)
         }
-        b.writeUint32(obj.length())
+        b.writeUint32LE(obj.length())
         b.appendBytes(obj, 0, obj.length())
         fileWriteBytes(this.pathOf(unit, target), b)
     }

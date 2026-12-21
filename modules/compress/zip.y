@@ -36,39 +36,39 @@ export class ZipWriter {
         }
         var off = this.body.length()
         /* 本地文件头 */
-        this.body.writeUint32(67324752)          /* 0x04034b50 */
-        this.body.writeUint16(20)
-        this.body.writeUint16(0)
-        this.body.writeUint16(0)                 /* method = 0（存储） */
-        this.body.writeUint16(0)                 /* time */
-        this.body.writeUint16(0)                 /* date */
-        this.body.writeUint32(crc)
-        this.body.writeUint32(n)
-        this.body.writeUint32(n)
-        this.body.writeUint16(name.length)
-        this.body.writeUint16(0)
+        this.body.writeUint32LE(67324752)          /* 0x04034b50 */
+        this.body.writeUint16LE(20)
+        this.body.writeUint16LE(0)
+        this.body.writeUint16LE(0)                 /* method = 0（存储） */
+        this.body.writeUint16LE(0)                 /* time */
+        this.body.writeUint16LE(0)                 /* date */
+        this.body.writeUint32LE(crc)
+        this.body.writeUint32LE(n)
+        this.body.writeUint32LE(n)
+        this.body.writeUint16LE(name.length)
+        this.body.writeUint16LE(0)
         this.body.writeString(name)
         if n > 0 {
-            this.body.writeBytes(data.data, n)
+            this.body.writeBytes(data)
         }
         /* 中央目录项 */
-        this.central.writeUint32(33639248)       /* 0x02014b50 */
-        this.central.writeUint16(20)
-        this.central.writeUint16(20)
-        this.central.writeUint16(0)
-        this.central.writeUint16(0)
-        this.central.writeUint16(0)
-        this.central.writeUint16(0)
-        this.central.writeUint32(crc)
-        this.central.writeUint32(n)
-        this.central.writeUint32(n)
-        this.central.writeUint16(name.length)
-        this.central.writeUint16(0)
-        this.central.writeUint16(0)
-        this.central.writeUint16(0)
-        this.central.writeUint16(0)
-        this.central.writeUint32(0)
-        this.central.writeUint32(off)
+        this.central.writeUint32LE(33639248)       /* 0x02014b50 */
+        this.central.writeUint16LE(20)
+        this.central.writeUint16LE(20)
+        this.central.writeUint16LE(0)
+        this.central.writeUint16LE(0)
+        this.central.writeUint16LE(0)
+        this.central.writeUint16LE(0)
+        this.central.writeUint32LE(crc)
+        this.central.writeUint32LE(n)
+        this.central.writeUint32LE(n)
+        this.central.writeUint16LE(name.length)
+        this.central.writeUint16LE(0)
+        this.central.writeUint16LE(0)
+        this.central.writeUint16LE(0)
+        this.central.writeUint16LE(0)
+        this.central.writeUint32LE(0)
+        this.central.writeUint32LE(off)
         this.central.writeString(name)
         this.count += 1
     }
@@ -76,19 +76,19 @@ export class ZipWriter {
     /* 归档字节：数据区 + 中央目录 + 目录结束记录 */
     bytes(): byte[] {
         var out = new Buffer()
-        out.writeBytes(this.body.data, this.body.length())
+        out.writeBytes(this.body.bytes())
         var cdOff = this.body.length()
-        out.writeBytes(this.central.data, this.central.length())
+        out.writeBytes(this.central.bytes())
         var cdSize = this.central.length()
-        out.writeUint32(101010256)               /* 0x06054b50 */
-        out.writeUint16(0)
-        out.writeUint16(0)
-        out.writeUint16(this.count)
-        out.writeUint16(this.count)
-        out.writeUint32(cdSize)
-        out.writeUint32(cdOff)
-        out.writeUint16(0)
-        return out.toArray()
+        out.writeUint32LE(101010256)               /* 0x06054b50 */
+        out.writeUint16LE(0)
+        out.writeUint16LE(0)
+        out.writeUint16LE(this.count)
+        out.writeUint16LE(this.count)
+        out.writeUint32LE(cdSize)
+        out.writeUint32LE(cdOff)
+        out.writeUint16LE(0)
+        return out.bytes()
     }
 }
 

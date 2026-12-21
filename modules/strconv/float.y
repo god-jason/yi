@@ -5,6 +5,7 @@
 //   parse_float(s) / atof(s)      解析（符号 + 小数 + 指数）
 //   format_float(v, prec)         定点格式化（四舍五入）
 //   format_float6(v)              默认 6 位小数
+//   format_float_g(v)             %g 风格（6 位有效数字，float → string 的默认格式）
 //   format_sci(v, prec)           科学计数法
 //   is_float(s)                   是否浮点字面量
 // ============================================================================
@@ -123,6 +124,167 @@ export function format_float(v: float, prec: int): string {
 /* 默认 6 位小数 */
 export function format_float6(v: float): string {
     return format_float(v, 6)
+}
+
+/* 复制出字符串后归还临时缓冲区 */
+function fmt_finish(buf: int, dig: int, n: int): string {
+    var s = String.fromCStringN(buf, n)
+    if dig != 0 {
+        rt_free(dig)
+    }
+    rt_free(buf)
+    return s
+}
+
+/* %g 风格：6 位有效数字、去掉尾随 0；数量级过大/过小时用科学计数法。
+ * 编译器把 float → string（`(string)1.5`、`"a" + 1.5`）也走这里。 */
+export function format_float_g(v: float): string {
+    var buf = rt_alloc(64)
+    var o = 0
+    var x = v
+    var neg = 0
+    if x != x {
+        rt_free(buf)
+        return "nan"
+    }
+    if x < 0.0 {
+        neg = 1
+        x = 0.0 - x
+    }
+    if x > 1.0e308 {
+        rt_free(buf)
+        if neg == 1 {
+            return "-inf"
+        }
+        return "inf"
+    }
+    if neg == 1 {
+        rt_mem_store8(buf, o, '-')
+        o += 1
+    }
+    if x == 0.0 {
+        rt_mem_store8(buf, o, '0')
+        o += 1
+        return fmt_finish(buf, 0, o)
+    }
+    /* 数量级：x = t * 10^k，t ∈ [1,10) */
+    var k = 0
+    var t = x
+    while t >= 10.0 {
+        t = t / 10.0
+        k += 1
+    }
+    while t < 1.0 {
+        t = t * 10.0
+        k -= 1
+    }
+    /* 6 位有效数字（末位四舍五入） */
+    var n = (int)(t * 100000.0 + 0.5)
+    if n >= 1000000 {
+        n = 100000
+        k += 1
+        t = t / 10.0
+    }
+    var dig = rt_alloc(8)
+    var q = n
+    var i = 5
+    while i >= 0 {
+        var d = q - (q / 10) * 10
+        rt_mem_store8(dig, i, '0' + d)
+        q = q / 10
+        i -= 1
+    }
+    if k >= 6 || k < -4 {
+        /* 科学计数法：d[.ffff]e±XX */
+        rt_mem_store8(buf, o, rt_mem_load8(dig, 0))
+        o += 1
+        var last = 5
+        while last > 0 {
+            if rt_mem_load8(dig, last) != '0' {
+                break
+            }
+            last -= 1
+        }
+        if last > 0 {
+            rt_mem_store8(buf, o, '.')
+            o += 1
+            i = 1
+            while i <= last {
+                rt_mem_store8(buf, o, rt_mem_load8(dig, i))
+                o += 1
+                i += 1
+            }
+        }
+        rt_mem_store8(buf, o, 'e')
+        o += 1
+        if k < 0 {
+            rt_mem_store8(buf, o, '-')
+            o += 1
+            k = 0 - k
+        } else {
+            rt_mem_store8(buf, o, '+')
+            o += 1
+        }
+        var e2 = k
+        if e2 < 10 {
+            rt_mem_store8(buf, o, '0')
+            o += 1
+        }
+        o = rt_put_num(buf, o, e2, 2)
+        return fmt_finish(buf, dig, o)
+    }
+    if k >= 0 {
+        /* 定点：整数部分 k+1 位，其余为小数 */
+        i = 0
+        while i <= k {
+            rt_mem_store8(buf, o, rt_mem_load8(dig, i))
+            o += 1
+            i += 1
+        }
+        var lastf = 5
+        while lastf > k {
+            if rt_mem_load8(dig, lastf) != '0' {
+                break
+            }
+            lastf -= 1
+        }
+        if lastf > k {
+            rt_mem_store8(buf, o, '.')
+            o += 1
+            i = k + 1
+            while i <= lastf {
+                rt_mem_store8(buf, o, rt_mem_load8(dig, i))
+                o += 1
+                i += 1
+            }
+        }
+        return fmt_finish(buf, dig, o)
+    }
+    /* 0.00ddd */
+    rt_mem_store8(buf, o, '0')
+    o += 1
+    rt_mem_store8(buf, o, '.')
+    o += 1
+    var z = 0 - k - 1
+    while z > 0 {
+        rt_mem_store8(buf, o, '0')
+        o += 1
+        z -= 1
+    }
+    var lastz = 5
+    while lastz > 0 {
+        if rt_mem_load8(dig, lastz) != '0' {
+            break
+        }
+        lastz -= 1
+    }
+    i = 0
+    while i <= lastz {
+        rt_mem_store8(buf, o, rt_mem_load8(dig, i))
+        o += 1
+        i += 1
+    }
+    return fmt_finish(buf, dig, o)
 }
 
 /* 科学计数法：mantissa e±NN */

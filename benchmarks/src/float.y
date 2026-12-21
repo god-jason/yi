@@ -2,7 +2,7 @@
 function main(): void {
     var n = 4000000
     if rt_os_argc() > 1 {
-        n = rt_os_argv(1).toInt()
+        n = atoi(rt_os_argv(1))
     }
     var sum: float = 0.0
     var acc = 0

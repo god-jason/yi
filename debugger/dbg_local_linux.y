@@ -49,10 +49,10 @@ function dbgReadLine(): string {
             return out
         }
         var ch = rt_mem_load(lbe_inbuf.data, 0) & 255
-        if ch == 10 {
+        if ch == '\n' {
             return out
         }
-        if ch != 13 {
+        if ch != '\r' {
             out = out + lbe_inbuf.textAt(0, 1)
         }
         guard += 1

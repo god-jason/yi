@@ -10,22 +10,6 @@
 //   pow10_int(n)         10 的 n 次方（整数）
 // ============================================================================
 
-// ============================================================================
-// YI 标准库 —— strconv
-//
-// 字符串与数字/布尔之间的转换（平台无关，纯 YI 实现）：
-//   atoi / itoa / itoa_base   十进制与任意进制整数
-//   parse_int(s, base)              带符号、0x/0b/0o 前缀的整数解析
-//   parse_float / format_float    浮点解析与定点格式化
-//   parse_bool / bool_text        布尔文本
-//   quote / unquote             带转义的引号字符串
-//   is_int / is_float / is_bool 文本判定
-//
-// 说明：所有名字以 sc_ 前缀；浮点格式化不依赖 pow（改用整数幂）。
-// ============================================================================
-
-/* 10 的 n 次方（浮点，n 可为负） */
-
 /* 10 的 n 次方（整数，只支持非负） */
 export function pow10_int(n: int): int {
     var v = 1
@@ -64,8 +48,37 @@ export function itoa_base(v: int, base: int): string {
     return out
 }
 
+/* 整数转十进制文本（一次分配，数字从缓冲区尾部向前写，最后把数据指针前移；
+ * aux 记原始块起点，供对象销毁时归还整块缓冲） */
 export function itoa(v: int): string {
-    return (string)v
+    var cap = 24
+    var o = String.alloc(cap)
+    var d = o.data
+    var neg = false
+    var x = v
+    if x < 0 {
+        neg = true
+        x = 0 - x
+    }
+    var pos = cap
+    if x == 0 {
+        pos -= 1
+        rt_mem_store8(d, pos, '0')
+    } else {
+        while x > 0 {
+            pos -= 1
+            rt_mem_store8(d, pos, '0' + (x - (x / 10) * 10))
+            x = x / 10
+        }
+        if neg {
+            pos -= 1
+            rt_mem_store8(d, pos, '-')
+        }
+    }
+    o.len = cap - pos
+    o.data = d + pos
+    o.aux = d
+    return o
 }
 
 /* 解析整数：允许前后空白、正负号；base=0 时按 0x/0b/0o 自动判定；

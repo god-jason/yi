@@ -65,7 +65,7 @@ class RiscvAsm {
     /* ------------------------------------------------------------ 字节输出 */
 
     ins32(v: int): void {
-        this.cur.data.writeUint32(v & 0xFFFFFFFF)
+        this.cur.data.writeUint32LE(v & 0xFFFFFFFF)
     }
 
     curOff(): int {
@@ -92,7 +92,7 @@ class RiscvAsm {
             return 4
         }
         if n.startsWith("t") && n.length == 2 {
-            var ti = n.substring(1, 1).toInt()
+            var ti = atoi(n.substring(1, 1))
             if ti < 3 {
                 return 5 + ti
             }
@@ -105,13 +105,13 @@ class RiscvAsm {
             return 9
         }
         if n.startsWith("s") && n.length <= 3 {
-            return 16 + n.substring(1, n.length - 1).toInt()   /* s2=18 ... s11=27 */
+            return 16 + atoi(n.substring(1, n.length - 1))   /* s2=18 ... s11=27 */
         }
         if n.startsWith("a") {
-            return 10 + n.substring(1, n.length - 1).toInt()
+            return 10 + atoi(n.substring(1, n.length - 1))
         }
         if n.startsWith("x") {
-            return n.substring(1, n.length - 1).toInt()
+            return atoi(n.substring(1, n.length - 1))
         }
         return -1
     }
@@ -120,16 +120,16 @@ class RiscvAsm {
     fregNum(name: string): int {
         var n = name
         if n.startsWith("fa") {
-            return 10 + n.substring(2, n.length - 2).toInt()
+            return 10 + atoi(n.substring(2, n.length - 2))
         }
         if n.startsWith("ft") {
-            return 0 + n.substring(2, n.length - 2).toInt()
+            return 0 + atoi(n.substring(2, n.length - 2))
         }
         if n.startsWith("fs") {
-            return 8 + n.substring(2, n.length - 2).toInt()
+            return 8 + atoi(n.substring(2, n.length - 2))
         }
         if n.startsWith("f") {
-            return n.substring(1, n.length - 1).toInt()
+            return atoi(n.substring(1, n.length - 1))
         }
         return -1
     }
@@ -141,14 +141,14 @@ class RiscvAsm {
         var n = s.length
         while a < n {
             var c = s.charCodeAt(a)
-            if c != 32 && c != 9 {
+            if c != ' ' && c != '\t' {
                 break
             }
             a += 1
         }
         while n > a {
             var c2 = s.charCodeAt(n - 1)
-            if c2 != 32 && c2 != 9 && c2 != 13 {
+            if c2 != ' ' && c2 != '\t' && c2 != '\r' {
                 break
             }
             n -= 1
@@ -165,9 +165,9 @@ class RiscvAsm {
                 i += 1
                 continue
             }
-            if ln.charCodeAt(ln.length - 1) == 58 {
+            if ln.charCodeAt(ln.length - 1) == ':' {
                 this.labels[ln.substring(0, ln.length - 1)] = this.cur.name + "|" + (string)this.curOff()
-            } else if ln.charCodeAt(0) == 46 {
+            } else if ln.charCodeAt(0) == '.' {
                 this.directive(ln)
             } else {
                 this.instruction(ln)
@@ -210,12 +210,12 @@ class RiscvAsm {
         if ln.startsWith(".p2align") || ln.startsWith(".align") {
             var p = 0
             while p < ln.length {
-                if ln.charCodeAt(p) == 32 {
+                if ln.charCodeAt(p) == ' ' {
                     break
                 }
                 p += 1
             }
-            var n = this.trim(ln.substring(p, ln.length - p)).toInt()
+            var n = atoi(this.trim(ln.substring(p, ln.length - p)))
             var align = 1
             while n > 0 {
                 align = align * 2
@@ -228,27 +228,27 @@ class RiscvAsm {
             var v = this.trim(ln.substring(5, ln.length - 5))
             var off = this.curOff()
             if this.isNumber(v) {
-                var q = v.toInt()
-                this.cur.data.writeUint32(q & 0xFFFFFFFF)
-                this.cur.data.writeUint32((q >> 32) & 0xFFFFFFFF)
+                var q = atoi(v)
+                this.cur.data.writeUint32LE(q & 0xFFFFFFFF)
+                this.cur.data.writeUint32LE((q >> 32) & 0xFFFFFFFF)
             } else {
-                this.cur.data.writeUint32(0)
-                this.cur.data.writeUint32(0)
+                this.cur.data.writeUint32LE(0)
+                this.cur.data.writeUint32LE(0)
                 this.fixups.add(new RvFixup(this.cur, off, v, 1))
             }
             return
         }
         if ln.startsWith(".double") {
             var t = this.trim(ln.substring(7, ln.length - 7))
-            var bits = rt_mem_f64_bits(t.toFloat())
-            this.cur.data.writeUint32(bits & 0xFFFFFFFF)
-            this.cur.data.writeUint32((bits >> 32) & 0xFFFFFFFF)
+            var bits = rt_mem_f64_bits(parse_float(t))
+            this.cur.data.writeUint32LE(bits & 0xFFFFFFFF)
+            this.cur.data.writeUint32LE((bits >> 32) & 0xFFFFFFFF)
             return
         }
         if ln.startsWith(".asciz") || ln.startsWith(".string") {
             var p2 = 0
             while p2 < ln.length {
-                if ln.charCodeAt(p2) == 32 {
+                if ln.charCodeAt(p2) == ' ' {
                     break
                 }
                 p2 += 1
@@ -263,33 +263,33 @@ class RiscvAsm {
             return false
         }
         var c = s.charCodeAt(0)
-        if c == 45 || c == 43 {
+        if c == '-' || c == '+' {
             return s.length > 1
         }
-        return c >= 48 && c <= 57
+        return c >= '0' && c <= '9'
     }
 
     emitString(raw: string): void {
         var s = raw
-        if s.length >= 2 && s.charCodeAt(0) == 34 && s.charCodeAt(s.length - 1) == 34 {
+        if s.length >= 2 && s.charCodeAt(0) == '"' && s.charCodeAt(s.length - 1) == '"' {
             s = s.substring(1, s.length - 2)
         }
         var i = 0
         while i < s.length {
             var c = s.charCodeAt(i)
-            if c == 92 && i + 1 < s.length {
+            if c == '\\' && i + 1 < s.length {
                 var e = s.charCodeAt(i + 1)
-                if e == 110 {
+                if e == 'n' {
                     this.cur.data.writeUint8(10)
-                } else if e == 116 {
+                } else if e == 't' {
                     this.cur.data.writeUint8(9)
-                } else if e == 114 {
+                } else if e == 'r' {
                     this.cur.data.writeUint8(13)
-                } else if e == 34 {
+                } else if e == '"' {
                     this.cur.data.writeUint8(34)
-                } else if e == 92 {
+                } else if e == '\\' {
                     this.cur.data.writeUint8(92)
-                } else if e == 48 {
+                } else if e == '0' {
                     this.cur.data.writeUint8(0)
                 } else {
                     this.cur.data.writeUint8(e)
@@ -310,11 +310,11 @@ class RiscvAsm {
         var i = 0
         while i < rest.length {
             var c = rest.charCodeAt(i)
-            if c == 40 {
+            if c == '(' {
                 depth += 1
-            } else if c == 41 {
+            } else if c == ')' {
                 depth -= 1
-            } else if c == 44 && depth == 0 {
+            } else if c == ',' && depth == 0 {
                 out.add(this.trim(rest.substring(start, i - start)))
                 start = i + 1
             }
@@ -331,7 +331,7 @@ class RiscvAsm {
     memDisp(s: string): int {
         var p = 0
         while p < s.length {
-            if s.charCodeAt(p) == 40 {
+            if s.charCodeAt(p) == '(' {
                 break
             }
             p += 1
@@ -339,20 +339,20 @@ class RiscvAsm {
         if p == 0 {
             return 0
         }
-        return s.substring(0, p).toInt()
+        return atoi(s.substring(0, p))
     }
 
     memBase(s: string): int {
         var p = 0
         while p < s.length {
-            if s.charCodeAt(p) == 40 {
+            if s.charCodeAt(p) == '(' {
                 break
             }
             p += 1
         }
         var q = p + 1
         while q < s.length {
-            if s.charCodeAt(q) == 41 {
+            if s.charCodeAt(q) == ')' {
                 break
             }
             q += 1
@@ -438,7 +438,7 @@ class RiscvAsm {
     instruction(ln: string): void {
         var p = 0
         while p < ln.length {
-            if ln.charCodeAt(p) == 32 || ln.charCodeAt(p) == 9 {
+            if ln.charCodeAt(p) == ' ' || ln.charCodeAt(p) == '\t' {
                 break
             }
             p += 1
@@ -654,7 +654,7 @@ class RiscvAsm {
         if !this.isNumber(t) {
             return 0
         }
-        return t.toInt()
+        return atoi(t)
     }
 
     /* ------------------------------------------------------------ 收尾 */
@@ -663,7 +663,7 @@ class RiscvAsm {
         var v = this.labels[name]
         var i = 0
         while i < v.length {
-            if v.charCodeAt(i) == 124 {
+            if v.charCodeAt(i) == '|' {
                 return v.substring(0, i)
             }
             i += 1
@@ -675,8 +675,8 @@ class RiscvAsm {
         var v = this.labels[name]
         var i = 0
         while i < v.length {
-            if v.charCodeAt(i) == 124 {
-                return v.substring(i + 1, v.length - i - 1).toInt()
+            if v.charCodeAt(i) == '|' {
+                return atoi(v.substring(i + 1, v.length - i - 1))
             }
             i += 1
         }

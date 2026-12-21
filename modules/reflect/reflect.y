@@ -197,7 +197,7 @@ function meta_boxOfText(tag: int, txt: string): int {
         return meta_box(5, rt_mem_ptr(txt))
     }
     if tag == 2 {
-        return meta_box(4, rt_mem_f64_bits(txt.toFloat()))
+        return meta_box(4, rt_mem_f64_bits(parse_float(txt)))
     }
     if tag == 3 {
         if txt == "true" {
@@ -206,9 +206,9 @@ function meta_boxOfText(tag: int, txt: string): int {
         return meta_box(1, 0)
     }
     if tag == 1 {
-        return meta_box(3, txt.toInt())
+        return meta_box(3, atoi(txt))
     }
-    return meta_box(2, txt.toInt())
+    return meta_box(2, atoi(txt))
 }
 
 /* JSON 对象 → Map（键按 keyTag，值按 valTag；值为标量/字符串） */

@@ -254,6 +254,54 @@ static void lex_string(Lexer *L) {
     t->len = dlen;
 }
 
+/* 单引号字符字面量：'a' / '\n' / '\\' / '\''，产出 ASCII 码（TK_INT） */
+static void lex_char(Lexer *L) {
+    int32_t line = L->line, col = L->col;
+    advance(L);
+    int32_t code = 0;
+    if (eof(L) || cur(L) == '\n') {
+        diag_error(L->diag, L->sf, line, col, "E1008", "字符字面量未闭合");
+        Token *t = push_tok(L, TK_INT, line, col);
+        t->ival = 0;
+        t->text = arena_strndup(L->a, "0", 1);
+        t->len = 1;
+        return;
+    }
+    if (cur(L) == '\\') {
+        advance(L);
+        char e = cur(L);
+        switch (e) {
+            case 'n': code = 10; advance(L); break;
+            case 'r': code = 13; advance(L); break;
+            case 't': code = 9; advance(L); break;
+            case '0': code = 0; advance(L); break;
+            case '\\': code = 92; advance(L); break;
+            case '\'': code = 39; advance(L); break;
+            case '"': code = 34; advance(L); break;
+            default:
+                code = (unsigned char)e;
+                if (!eof(L)) advance(L);
+                break;
+        }
+    } else {
+        code = (unsigned char)cur(L);
+        advance(L);
+    }
+    if (!eof(L) && cur(L) == '\'') {
+        advance(L);
+    } else {
+        diag_error(L->diag, L->sf, line, col, "E1009", "字符字面量只能包含一个字符");
+        while (!eof(L) && cur(L) != '\'' && cur(L) != '\n') advance(L);
+        if (!eof(L) && cur(L) == '\'') advance(L);
+    }
+    char buf[16];
+    int n = snprintf(buf, sizeof(buf), "%d", (int)code);
+    Token *t = push_tok(L, TK_INT, line, col);
+    t->ival = code;
+    t->text = arena_strndup(L->a, buf, (size_t)n);
+    t->len = n;
+}
+
 static void lex_number(Lexer *L) {
     int32_t line = L->line, col = L->col;
     const char *start = L->p;
@@ -484,8 +532,10 @@ LexResult *lex_source(Arena *a, SourceFile *sf, bool color) {
             lex_ident(&L);
         } else if (isdigit((unsigned char)c)) {
             lex_number(&L);
-        } else if (c == '"' || c == '\'') {
+        } else if (c == '"') {
             lex_string(&L);
+        } else if (c == '\'') {
+            lex_char(&L);
         } else {
             lex_punct(&L);
         }

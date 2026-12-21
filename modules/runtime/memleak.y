@@ -296,7 +296,7 @@ export function rt_leak_report(): void {
             }
             rt_write_out(rt_kind_name(q))
             rt_write_out("×")
-            rt_write_out(String.fromInt(c2))
+            rt_write_out(itoa(c2))
             shown += 1
         }
         q += 1
@@ -368,7 +368,7 @@ export function rt_leak_report(): void {
             }
             rt_leak_write_name(np)
             rt_write_out("×")
-            rt_write_out(String.fromInt(rt_mem_load(nums, j * 8)))
+            rt_write_out(itoa(rt_mem_load(nums, j * 8)))
             shown2 += 1
         }
         j += 1
@@ -376,7 +376,7 @@ export function rt_leak_report(): void {
     if shown2 > 0 {
         if otherCls > 0 {
             rt_write_out("，其它×")
-            rt_write_out(String.fromInt(otherCls))
+            rt_write_out(itoa(otherCls))
         }
         rt_write_out("\n")
     }

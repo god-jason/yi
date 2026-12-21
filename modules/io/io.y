@@ -67,10 +67,10 @@ export function read_all(s: Stream, chunk: int): byte[] {
     var tmp: byte[] = new byte[](size)
     var n = s.read(tmp)
     while n > 0 {
-        out.writeBytes(tmp.data, n)
+        out.writeBytes(tmp.slice(0, n))
         n = s.read(tmp)
     }
-    return out.toArray()
+    return out.bytes()
 }
 
 /* 读到 EOF 并转成文本 */
@@ -93,10 +93,10 @@ export function read_exact(s: Stream, n: int): byte[] {
         if got <= 0 {
             break
         }
-        out.writeBytes(tmp.data, got)
+        out.writeBytes(tmp.slice(0, got))
         left -= got
     }
-    return out.toArray()
+    return out.bytes()
 }
 
 /* 写出整段文本，返回实际写入字节数 */
@@ -177,7 +177,7 @@ export function read_line_into(s: Stream, maxBytes: int): string {
     var n = s.read(one)
     while n > 0 {
         var c = one.getUint8(0)
-        if c == 10 {
+        if c == '\n' {
             break
         }
         out.writeUint8(c)
@@ -211,7 +211,7 @@ export function lines(s: Stream, chunk: int): Vector<string> {
         var i = 0
         while i < n {
             var c = tmp.getUint8(i)
-            if c == 10 {
+            if c == '\n' {
                 var line = cur.text()
                 if line.endsWith("\r") {
                     line = line.substring(0, line.length - 1)

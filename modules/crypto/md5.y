@@ -82,7 +82,7 @@ export function md5_raw(data: byte[]): byte[] {
     msg.writeUint8(0)
     msg.writeUint8(0)
     msg.writeUint8(0)
-    var m = msg.toArray()
+    var m = msg.bytes()
 
     var a0 = 0x67452301
     var b0s = 0xefcdab89
@@ -147,7 +147,7 @@ export function md5_raw(data: byte[]): byte[] {
         out.writeUint8((wv2 >> 16) & 255)
         out.writeUint8((wv2 >> 24) & 255)
     }
-    return out.toArray()
+    return out.bytes()
 }
 
 export function md5_bytes(data: byte[]): string {

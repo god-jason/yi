@@ -13,9 +13,9 @@ function main(): void {
     print("repeat " + s.repeat(2) + " equals " + (string)s.equals("hello") +
           " equalsHi " + (string)s.equals("hi"))
 
-    // 静态工厂（String.fromXxx）
-    print("statics " + String.fromInt(-7) + " " + String.fromFloat(1.5) + " " +
-          String.fromBool(false))
+    // 数值/布尔转文本（strconv）
+    print("statics " + itoa(-7) + " " + format_float_g(1.5) + " " +
+          bool_text(false))
 
     // 与内建方法同名的类方法（行为一致）
     print("toString [" + s.toString() + "] upper " + s.toUpperCase() + " sub " +
@@ -26,7 +26,7 @@ function main(): void {
     // split / 数值解析
     var parts = "a,b,c".split(",")
     print("split " + (string)parts.length + " " + parts[0] + parts[2])
-    print("toInt " + (string)"42".toInt() + " toFloat " + (string)"2.5".toFloat())
+    print("toInt " + (string)atoi("42") + " toFloat " + (string)parse_float("2.5"))
 
     // 对象头字段可见（与运行时布局一致）
     print("fields len " + (string)s.len + " kind " + (string)s.kind)

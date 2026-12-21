@@ -112,7 +112,7 @@ export function net_stream_read_exact(st: NetStream, n: int): string {
         if got <= 0 {
             break
         }
-        out.writeBytes(tmp.data, got)
+        out.writeBytes(tmp.slice(0, got))
         left = left - got
     }
     return out.text()
@@ -136,7 +136,7 @@ export function net_stream_read_line(st: NetStream): string {
     var n = st.read(one)
     while n > 0 {
         var c = one.getUint8(0)
-        if c == 10 {
+        if c == '\n' {
             break
         }
         out.writeUint8(c)
@@ -162,7 +162,7 @@ export function net_stream_read_text(st: NetStream, chunk: int): string {
     var tmp: byte[] = new byte[](size)
     var n = st.read(tmp)
     while n > 0 {
-        out.writeBytes(tmp.data, n)
+        out.writeBytes(tmp.slice(0, n))
         n = st.read(tmp)
     }
     return out.text()

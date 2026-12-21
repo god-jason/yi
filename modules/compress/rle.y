@@ -13,7 +13,7 @@
 export function rle_encode(b: byte[]): byte[] {
     var buf = new Buffer()
     if b == nil {
-        return buf.toArray()
+        return buf.bytes()
     }
     var i = 0
     while i < b.length {
@@ -26,13 +26,13 @@ export function rle_encode(b: byte[]): byte[] {
         buf.writeUint8(v)
         i += n
     }
-    return buf.toArray()
+    return buf.bytes()
 }
 
 export function rle_decode(b: byte[]): byte[] {
     var buf = new Buffer()
     if b == nil {
-        return buf.toArray()
+        return buf.bytes()
     }
     var i = 0
     while i + 1 < b.length {
@@ -45,7 +45,7 @@ export function rle_decode(b: byte[]): byte[] {
         }
         i += 2
     }
-    return buf.toArray()
+    return buf.bytes()
 }
 
 /* 压缩率辅助：返回百分比文本 */

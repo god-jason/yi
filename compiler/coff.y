@@ -94,7 +94,7 @@ class CoffWriter {
         this.secs = []
         this.strtab = new Buffer()
         /* 字符串表前 4 字节是总长度，先占位 */
-        this.strtab.writeUint32(0)
+        this.strtab.writeUint32LE(0)
         this.strmap = new Map<string, int>()
         this.machine = 0x8664
     }
@@ -148,8 +148,8 @@ class CoffWriter {
             return
         }
         var off = this.strOff(name)
-        b.writeUint32(0)
-        b.writeUint32(off)
+        b.writeUint32LE(0)
+        b.writeUint32LE(off)
     }
 
     write(): Buffer {
@@ -158,29 +158,29 @@ class CoffWriter {
         var nsym = this.syms.length
 
         /* ---- 文件头 ---- */
-        out.writeUint16(this.machine)
-        out.writeUint16(nsec)
-        out.writeUint32(0)
+        out.writeUint16LE(this.machine)
+        out.writeUint16LE(nsec)
+        out.writeUint32LE(0)
         var symTabPtrOff = out.length()
-        out.writeUint32(0)
-        out.writeUint32(nsym)
-        out.writeUint16(0)
-        out.writeUint16(0)
+        out.writeUint32LE(0)
+        out.writeUint32LE(nsym)
+        out.writeUint16LE(0)
+        out.writeUint16LE(0)
 
         /* ---- 节表 ---- */
         var secHdrOff = out.length()
         var i = 0
         while i < nsec {
             this.putName(out, this.secs[i].name)
-            out.writeUint32(this.secs[i].virtSize)
-            out.writeUint32(0)
-            out.writeUint32(this.secs[i].size())
-            out.writeUint32(0)
-            out.writeUint32(0)
-            out.writeUint32(0)
-            out.writeUint16(this.secs[i].relocs.length)
-            out.writeUint16(0)
-            out.writeUint32(this.secs[i].chars)
+            out.writeUint32LE(this.secs[i].virtSize)
+            out.writeUint32LE(0)
+            out.writeUint32LE(this.secs[i].size())
+            out.writeUint32LE(0)
+            out.writeUint32LE(0)
+            out.writeUint32LE(0)
+            out.writeUint16LE(this.secs[i].relocs.length)
+            out.writeUint16LE(0)
+            out.writeUint32LE(this.secs[i].chars)
             i += 1
         }
 
@@ -200,9 +200,9 @@ class CoffWriter {
             var k = 0
             while k < sec.relocs.length {
                 var r = sec.relocs[k]
-                out.writeUint32(r.off)
-                out.writeUint32(this.symIndex(r.sym))
-                out.writeUint16(r.kind)
+                out.writeUint32LE(r.off)
+                out.writeUint32LE(this.symIndex(r.sym))
+                out.writeUint16LE(r.kind)
                 k += 1
             }
             while out.length() % 4 != 0 {
@@ -223,10 +223,10 @@ class CoffWriter {
         while i < nsym {
             var s = this.syms[i]
             this.putName(out, s.name)
-            out.writeUint32(s.value)
+            out.writeUint32LE(s.value)
             /* 符号所在节号：未定义符号为 0；外部符号同样需要真实节号 */
-            out.writeUint16(s.sec)
-            out.writeUint16(s.kind)
+            out.writeUint16LE(s.sec)
+            out.writeUint16LE(s.kind)
             if s.external {
                 out.writeUint8(2)
             } else {
@@ -371,12 +371,12 @@ class CoffImage {
             var off0 = b.getUint32(h + 4)
             return this.readCStr(b, strBase + off0, 200)
         }
-        if b.getUint8(h) == 47 {
+        if b.getUint8(h) == '/' {
             var n = 0
             var i = 1
             while i < 8 {
                 var c = b.getUint8(h + i)
-                if c < 48 || c > 57 {
+                if c < '0' || c > '9' {
                     break
                 }
                 n = n * 10 + (c - 48)
@@ -413,8 +413,8 @@ class CoffImage {
 
     /* 重定位里的 "#索引" 换成符号名（索引是 COFF 原始符号索引） */
     symRefName(ref: string): string {
-        if ref.length > 0 && ref.charCodeAt(0) == 35 {
-            var idx = ref.substring(1, ref.length - 1).toInt()
+        if ref.length > 0 && ref.charCodeAt(0) == '#' {
+            var idx = atoi(ref.substring(1, ref.length - 1))
             var s = this.findSymByRaw(idx)
             if s != nil {
                 return s.name

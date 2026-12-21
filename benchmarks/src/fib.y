@@ -9,7 +9,7 @@ function fib(n: int): int {
 function main(): void {
     var n = 30
     if rt_os_argc() > 1 {
-        n = rt_os_argv(1).toInt()
+        n = atoi(rt_os_argv(1))
     }
     print("RESULT", fib(n))
 }

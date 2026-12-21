@@ -2,10 +2,13 @@
 // YI 运行时 —— 打印
 //
 // 值格式化输出：字符串/整数/浮点/容器/对象（带深度限制，避免环导致死循环）。
-// 对外入口（不带前缀，语言层 print(...) 内建由编译器映射到这里）：
-//   print(box)    打印一个 16 字节装箱值（不加换行）
-//   prints(s)     打印一个字符串对象（不加换行）
-//   println()     只输出换行
+// 对外入口（不带前缀）：
+//   prints(s)       打印一个字符串（不加换行）
+//   print_cstr(p)   打印 0 结尾的 C 字符串
+//   print(...v)     打印一组 any 值（空格分隔，不加换行）
+//   println(...v)   打印一组 any 值（空格分隔）+ 换行
+// 编译器把语言层 print(...) 映射为 println(...)：实参装箱后打包成
+// Vector<any> 一次传进来。
 // ============================================================================
 
 /* ---------------------------------------------------------------- 打印 */
@@ -13,9 +16,9 @@
 /* 换行字节缓冲区（首次使用时建，走平台内存：不参与 ARC 记账） */
 var g_nl_buf: int = 0
 
-/* 打印字符串对象（不加换行） */
-export function prints(s: int): void {
-    rt_write_out(s)
+/* 打印字符串（不加换行） */
+export function prints(s: string): void {
+    rt_write(-11, rt_mem_load(s, 48), rt_mem_load(s, 32))
 }
 
 /* 打印 C 字符串（运行时内部用） */
@@ -23,18 +26,38 @@ export function print_cstr(p: int): void {
     rt_write(-11, p, strlen(p))
 }
 
-/* 只输出换行 */
-export function println(): void {
+/* 输出一个换行 */
+function print_newline(): void {
     if g_nl_buf == 0 {
         g_nl_buf = alloc(1)
-        rt_mem_store8(g_nl_buf, 0, 10)
+        rt_mem_store8(g_nl_buf, 0, '\n')
     }
     rt_write(-11, g_nl_buf, 1)
 }
 
-/* 打印一个装箱值（不加换行） */
-export function print(box: int): void {
-    print_depth(box, 0)
+/* 打印一组 any 值（空格分隔，不加换行） */
+export function print(...v: any): void {
+    var i = 0
+    while i < v.length {
+        if i > 0 {
+            rt_write_out(" ")
+        }
+        print_depth(rt_mem_ptr(v[i]), 0)
+        i += 1
+    }
+}
+
+/* 打印一组 any 值（空格分隔）+ 换行 */
+export function println(...v: any): void {
+    var i = 0
+    while i < v.length {
+        if i > 0 {
+            rt_write_out(" ")
+        }
+        print_depth(rt_mem_ptr(v[i]), 0)
+        i += 1
+    }
+    print_newline()
 }
 
 /* 带嵌套深度的递归打印：容器元素逐层展开，深度到 0 的叶子只打印类型名 */
@@ -58,14 +81,14 @@ export function print_depth(box: int, depth: int): void {
         return
     }
     if tag == RtTag.Int || tag == RtTag.Uint {
-        var si = String.fromInt(v)
+        var si = itoa(v)
         prints(si)
         rt_release(si)
         return
     }
     if tag == RtTag.Float {
         var d = rt_mem_bits_f64(v)
-        var sf = String.fromFloat(d)
+        var sf = format_float_g(d)
         prints(sf)
         rt_release(sf)
         return
@@ -76,7 +99,7 @@ export function print_depth(box: int, depth: int): void {
     }
     var kind = rt_mem_load(v, 24)
     if kind == RtKind.String {
-        prints(v)
+        rt_write_out(v)
         return
     }
     if kind == RtKind.Vector {
@@ -136,7 +159,7 @@ export function print_depth(box: int, depth: int): void {
     }
     if kind == RtKind.Buffer {
         rt_write_out("<Buffer len=")
-        prints(String.fromInt(rt_mem_load(v, 32)))
+        prints(itoa(rt_mem_load(v, 32)))
         rt_write_out(">")
         return
     }

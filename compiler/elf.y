@@ -250,8 +250,8 @@ class ElfLinker {
 
     /* 取符号地址：先按原始索引找本映像，再查全局 */
     symAddr(img: CoffImage, ref: string): int {
-        if ref.length > 0 && ref.charCodeAt(0) == 35 {
-            var raw = ref.substring(1, ref.length - 1).toInt()
+        if ref.length > 0 && ref.charCodeAt(0) == '#' {
+            var raw = atoi(ref.substring(1, ref.length - 1))
             var s = img.findSymByRaw(raw)
             if s != nil && s.sec > 0 {
                 var p = this.placeOf(this.imageIndex(img), s.sec)
@@ -436,41 +436,41 @@ class ElfLinker {
             out.writeUint8(0)
             i += 1
         }
-        out.writeUint16(2)          /* ET_EXEC */
-        out.writeUint16(62)         /* EM_X86_64 */
-        out.writeUint32(1)          /* version */
-        out.writeUint64(this.entry)
-        out.writeUint64(64)         /* e_phoff */
-        out.writeUint64(0)          /* e_shoff */
-        out.writeUint32(0)          /* e_flags */
-        out.writeUint16(64)         /* e_ehsize */
-        out.writeUint16(56)         /* e_phentsize */
-        out.writeUint16(this.nphdr)
-        out.writeUint16(64)         /* e_shentsize */
-        out.writeUint16(0)          /* e_shnum */
-        out.writeUint16(0)          /* e_shstrndx */
+        out.writeUint16LE(2)          /* ET_EXEC */
+        out.writeUint16LE(62)         /* EM_X86_64 */
+        out.writeUint32LE(1)          /* version */
+        out.writeUint64LE(this.entry)
+        out.writeUint64LE(64)         /* e_phoff */
+        out.writeUint64LE(0)          /* e_shoff */
+        out.writeUint32LE(0)          /* e_flags */
+        out.writeUint16LE(64)         /* e_ehsize */
+        out.writeUint16LE(56)         /* e_phentsize */
+        out.writeUint16LE(this.nphdr)
+        out.writeUint16LE(64)         /* e_shentsize */
+        out.writeUint16LE(0)          /* e_shnum */
+        out.writeUint16LE(0)          /* e_shstrndx */
 
         /* 程序头 1：RX（头 + .text + .rodata） */
         var roEnd = this.rodata.off + this.rodata.size()
-        out.writeUint32(1)          /* PT_LOAD */
-        out.writeUint32(5)          /* R|X */
-        out.writeUint64(0)
-        out.writeUint64(this.base)
-        out.writeUint64(this.base)
-        out.writeUint64(roEnd)
-        out.writeUint64(roEnd)
-        out.writeUint64(0x1000)
+        out.writeUint32LE(1)          /* PT_LOAD */
+        out.writeUint32LE(5)          /* R|X */
+        out.writeUint64LE(0)
+        out.writeUint64LE(this.base)
+        out.writeUint64LE(this.base)
+        out.writeUint64LE(roEnd)
+        out.writeUint64LE(roEnd)
+        out.writeUint64LE(0x1000)
 
         if this.nphdr == 2 {
             /* 程序头 2：RW（.data） */
-            out.writeUint32(1)
-            out.writeUint32(6)      /* R|W */
-            out.writeUint64(this.dataSec.off)
-            out.writeUint64(this.dataSec.addr)
-            out.writeUint64(this.dataSec.addr)
-            out.writeUint64(this.dataSec.size())
-            out.writeUint64(this.dataSec.size())
-            out.writeUint64(0x1000)
+            out.writeUint32LE(1)
+            out.writeUint32LE(6)      /* R|W */
+            out.writeUint64LE(this.dataSec.off)
+            out.writeUint64LE(this.dataSec.addr)
+            out.writeUint64LE(this.dataSec.addr)
+            out.writeUint64LE(this.dataSec.size())
+            out.writeUint64LE(this.dataSec.size())
+            out.writeUint64LE(0x1000)
         }
 
         /* 头部填充到 .text 起始 */

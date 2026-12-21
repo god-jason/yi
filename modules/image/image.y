@@ -174,7 +174,7 @@ export function img_encode_ppm(img: Image): byte[] {
         buf.writeUint8(img.pix[i] & 255)
         i += 1
     }
-    return buf.toArray()
+    return buf.bytes()
 }
 
 /* 跳过 PPM 头部的空白与 # 注释 */
@@ -182,10 +182,10 @@ function img_ppmSkip(b: byte[], i: int): int {
     var k = i
     while k < b.length {
         var c = b[k] & 255
-        if c == 32 || c == 9 || c == 10 || c == 13 {
+        if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
             k += 1
-        } else if c == 35 {
-            while k < b.length && (b[k] & 255) != 10 {
+        } else if c == '#' {
+            while k < b.length && (b[k] & 255) != '\n' {
                 k += 1
             }
         } else {
@@ -201,7 +201,7 @@ function img_ppmInt(b: byte[], i: int, out: Vector<int>): int {
     var v = 0
     while k < b.length {
         var c = b[k] & 255
-        if c < 48 || c > 57 {
+        if c < '0' || c > '9' {
             break
         }
         v = v * 10 + (c - 48)
@@ -216,7 +216,7 @@ export function img_decode_ppm(b: byte[]): Image {
         return new Image(0, 0)
     }
     /* 魔数 P6 */
-    if (b[0] & 255) != 80 || (b[1] & 255) != 54 {
+    if (b[0] & 255) != 'P' || (b[1] & 255) != '6' {
         return new Image(0, 0)
     }
     var i = img_ppmSkip(b, 2)
@@ -292,14 +292,14 @@ export function img_encode_bmp(img: Image): byte[] {
         }
         y -= 1
     }
-    return buf.toArray()
+    return buf.bytes()
 }
 
 export function img_decode_bmp(b: byte[]): Image {
     if b == nil || b.length < 54 {
         return new Image(0, 0)
     }
-    if (b[0] & 255) != 66 || (b[1] & 255) != 77 {
+    if (b[0] & 255) != 'B' || (b[1] & 255) != 'M' {
         return new Image(0, 0)
     }
     var offset = img_readU32LE(b, 10)
@@ -352,7 +352,7 @@ function img_pngChunk(buf: Buffer, type: string, data: byte[]): void {
     img_appendBytes(crcBuf, data, 0, data.length)
     img_appendBytes(buf, t, 0, t.length)
     img_appendBytes(buf, data, 0, data.length)
-    img_writeU32BE(buf, crc32_bytes(crcBuf.toArray()))
+    img_writeU32BE(buf, crc32_bytes(crcBuf.bytes()))
 }
 
 export function img_encode_png(img: Image): byte[] {
@@ -377,7 +377,7 @@ export function img_encode_png(img: Image): byte[] {
     img_appendByte(ihdr, 0)
     img_appendByte(ihdr, 0)
     img_appendByte(ihdr, 0)
-    img_pngChunk(buf, "IHDR", ihdr.toArray())
+    img_pngChunk(buf, "IHDR", ihdr.bytes())
     /* IDAT：每行前缀过滤字节 0，再 zlib(存储块) */
     var raw = new Buffer()
     var y = 0
@@ -393,9 +393,9 @@ export function img_encode_png(img: Image): byte[] {
         }
         y += 1
     }
-    img_pngChunk(buf, "IDAT", deflate(raw.toArray()))
+    img_pngChunk(buf, "IDAT", deflate(raw.bytes()))
     img_pngChunk(buf, "IEND", new byte[](0))
-    return buf.toArray()
+    return buf.bytes()
 }
 
 export function img_decode_png(b: byte[]): Image {
@@ -436,7 +436,7 @@ export function img_decode_png(b: byte[]): Image {
     } else if colorType == 0 {
         bytesPerPixel = 1
     }
-    var raw = inflate(idat.toArray())
+    var raw = inflate(idat.bytes())
     var img = new Image(w, h)
     var stride = w * bytesPerPixel + 1
     var y = 0

@@ -259,11 +259,11 @@ export function str_lower(s: string): string {
 }
 
 export function str_to_int(s: string): int {
-    return s.toInt()
+    return atoi(s)
 }
 
 export function str_to_float(s: string): float {
-    return s.toFloat()
+    return parse_float(s)
 }
 
 export function str_char_at(s: string, i: int): string {

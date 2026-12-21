@@ -225,7 +225,7 @@ function parseArgs(o: Options, bag: DiagBag): void {
             o.noOpt = true
             o.optLevel = 0
         } else if a == "-O0" || a == "-O1" || a == "-O2" || a == "-O3" {
-            o.optLevel = a.substring(2, 1).toInt()
+            o.optLevel = atoi(a.substring(2, 1))
         } else if a == "-Os" || a == "-Oz" {
             o.optLevel = 4
         } else if a == "--noabi" {
@@ -257,7 +257,7 @@ function lastSlash(path: string): int {
     var i = 0
     while i < path.length {
         var c = path.charCodeAt(i)
-        if c == 47 || c == 92 {
+        if c == '/' || c == '\\' {
             last = i
         }
         i += 1
@@ -290,7 +290,7 @@ function replaceExt(path: string, ext: string): string {
     var dot = -1
     var i = path.length - 1
     while i > last {
-        if path.charCodeAt(i) == 46 {
+        if path.charCodeAt(i) == '.' {
             dot = i
             break
         }
@@ -307,7 +307,7 @@ function hostPath(p: string): string {
         var out = ""
         var i = 0
         while i < p.length {
-            if p.charCodeAt(i) == 47 {
+            if p.charCodeAt(i) == '/' {
                 out = out + "\\"
             } else {
                 out = out + p.substring(i, 1)
@@ -360,7 +360,7 @@ function runBuilt(o: Options): void {
 function hasSpace(s: string): bool {
     var i = 0
     while i < s.length {
-        if s.charCodeAt(i) == 32 {
+        if s.charCodeAt(i) == ' ' {
             return true
         }
         i += 1
@@ -391,7 +391,7 @@ function pkgOfPath(path: string): string {
         if i < path.length {
             c = path.charCodeAt(i)
         }
-        var isSep = i == path.length || c == 47 || c == 92
+        var isSep = i == path.length || c == '/' || c == '\\'
         if isSep {
             var seg = path.substring(segStart, i - segStart)
             if seg == "modules" && i < path.length {
@@ -400,7 +400,7 @@ function pkgOfPath(path: string): string {
                 var k = start
                 while k < path.length {
                     var c2 = path.charCodeAt(k)
-                    if c2 == 47 || c2 == 92 {
+                    if c2 == '/' || c2 == '\\' {
                         break
                     }
                     k += 1
@@ -675,7 +675,7 @@ function dirOfPath(p: string): string {
     var i = p.length - 1
     while i >= 0 {
         var c = p.charCodeAt(i)
-        if c == 47 || c == 92 {
+        if c == '/' || c == '\\' {
             return p.substring(0, i + 1)
         }
         i -= 1
@@ -689,10 +689,10 @@ function joinPathOf(base: string, rel: string): string {
         return base
     }
     var c0 = rel.charCodeAt(0)
-    if c0 == 47 || c0 == 92 {
+    if c0 == '/' || c0 == '\\' {
         return rel
     }
-    if rel.length > 1 && rel.charCodeAt(1) == 58 {
+    if rel.length > 1 && rel.charCodeAt(1) == ':' {
         return rel
     }
     if base.length == 0 {
@@ -715,7 +715,7 @@ function expandImports(files: Vector<string>, bag: DiagBag): void {
             var k = 0
             while k < ln.length {
                 var c = ln.charCodeAt(k)
-                if c != 32 && c != 9 {
+                if c != ' ' && c != '\t' {
                     break
                 }
                 k += 1
@@ -727,14 +727,14 @@ function expandImports(files: Vector<string>, bag: DiagBag): void {
                 continue
             }
             var j = k + 7
-            while j < ln.length && ln.charCodeAt(j) == 32 {
+            while j < ln.length && ln.charCodeAt(j) == ' ' {
                 j += 1
             }
-            if j >= ln.length || ln.charCodeAt(j) != 34 {
+            if j >= ln.length || ln.charCodeAt(j) != '"' {
                 continue
             }
             var e = j + 1
-            while e < ln.length && ln.charCodeAt(e) != 34 {
+            while e < ln.length && ln.charCodeAt(e) != '"' {
                 e += 1
             }
             if e >= ln.length {
@@ -802,7 +802,7 @@ function baseNameOf(p: string): string {
     var i = p.length - 1
     while i >= 0 {
         var c = p.charCodeAt(i)
-        if c == 47 || c == 92 {
+        if c == '/' || c == '\\' {
             return p.substring(i + 1, p.length - i - 1)
         }
         i -= 1
@@ -852,7 +852,7 @@ function dbgFields(ln: string): Vector<string> {
     var cur = ""
     var i = 0
     while i < ln.length {
-        if ln.charCodeAt(i) == 32 {
+        if ln.charCodeAt(i) == ' ' {
             out.add(cur)
             cur = ""
         } else {
@@ -869,7 +869,7 @@ function dbgInt(s: string): int {
     var i = 0
     while i < s.length {
         var c = s.charCodeAt(i)
-        if c < 48 || c > 57 {
+        if c < '0' || c > '9' {
             return v
         }
         v = v * 10 + (c - 48)
@@ -1583,6 +1583,7 @@ function runMain(): void {
                                           rtRoot + "modules/runtime/object.y",
                                           rtRoot + "modules/runtime/string.y",
                                           rtRoot + "modules/runtime/mem.y",
+                                          rtRoot + "modules/runtime/buffer.y",
                                           rtRoot + "modules/runtime/memleak.y",
                                           rtRoot + "modules/runtime/gc.y",
                                           rtRoot + "modules/runtime/any.y",
@@ -1604,8 +1605,7 @@ function runMain(): void {
                                          collRoot + "modules/collection/vector.y",
                                          collRoot + "modules/collection/set.y",
                                          collRoot + "modules/collection/map.y",
-                                         collRoot + "modules/collection/list.y",
-                                         collRoot + "modules/collection/buffer.y"]
+                                         collRoot + "modules/collection/list.y"]
         for cf in collFiles {
             if fileExists(cf) && !containsStr(files, cf) {
                 files.add(cf)
@@ -1633,6 +1633,17 @@ function runMain(): void {
         for mf in mathFiles {
             if fileExists(mf) && !containsStr(files, mf) {
                 files.add(mf)
+            }
+        }
+        /* 数值/布尔与文本互转（strconv）是编译器自身字符串转换与运行时打印的依赖，
+         * 随程序自动并入 */
+        var scRoot = findRtRoot()
+        var scFiles: Vector<string> = [scRoot + "modules/strconv/int.y",
+                                       scRoot + "modules/strconv/float.y",
+                                       scRoot + "modules/strconv/bool.y"]
+        for sf in scFiles {
+            if fileExists(sf) && !containsStr(files, sf) {
+                files.add(sf)
             }
         }
         /* 类型与标签（kind/字段偏移/装箱 tag/元数据 tag/类型判定）在 reflect 包，

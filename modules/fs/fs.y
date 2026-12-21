@@ -95,7 +95,7 @@ export function file_read_bytes(path: string): Buffer {
     var chunk: byte[] = new byte[](FILE_CHUNK)
     var n = f.read(chunk)
     while n > 0 {
-        b.writeBytes(chunk.data, n)
+        b.writeBytes(chunk.slice(0, n))
         n = f.read(chunk)
     }
     f.close()

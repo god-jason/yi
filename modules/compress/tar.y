@@ -68,7 +68,7 @@ function tar_header(name: string, size: int): byte[] {
     }
     tar_put_octal(h, 148, 7, sum)
     h.setUint8(155, 32)
-    return h.toArray()
+    return h.bytes()
 }
 
 export class TarWriter {
@@ -84,9 +84,9 @@ export class TarWriter {
             n = data.length
         }
         var h = tar_header(name, n)
-        this.out.writeBytes(h.data, 512)
+        this.out.writeBytes(h)
         if n > 0 {
-            this.out.writeBytes(data.data, n)
+            this.out.writeBytes(data)
         }
         var pad = (512 - (n % 512)) % 512
         var k = 0
@@ -98,13 +98,13 @@ export class TarWriter {
 
     bytes(): byte[] {
         var out = new Buffer()
-        out.writeBytes(this.out.data, this.out.length())
+        out.writeBytes(this.out.bytes())
         var k = 0
         while k < 1024 {
             out.writeUint8(0)
             k += 1
         }
-        return out.toArray()
+        return out.bytes()
     }
 }
 
@@ -114,10 +114,10 @@ function tar_read_octal(b: byte[], off: int, width: int): int {
     var i = 0
     while i < width {
         var c = b[off + i] & 255
-        if c == 0 || c == 32 {
+        if c == 0 || c == ' ' {
             break
         }
-        if c < 48 || c > 55 {
+        if c < '0' || c > '7' {
             break
         }
         v = v * 8 + (c - 48)

@@ -14,7 +14,7 @@ class StarCodec {
 
     decode(text: string): string {
         var s = text
-        if s.length >= 2 && s.charCodeAt(0) == 42 {
+        if s.length >= 2 && s.charCodeAt(0) == '*' {
             s = s.substring(1, s.length - 2)
         }
         return s

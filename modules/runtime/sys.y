@@ -63,7 +63,7 @@ export function rt_time_format(ts: int, fmt: int): string {
     var i = 0
     while i < n && o < 500 {
         var c = rt_mem_load8(f, i)
-        if c != 37 {
+        if c != '%' {
             rt_mem_store8(buf, o, c)
             o += 1
             i += 1
@@ -73,24 +73,24 @@ export function rt_time_format(ts: int, fmt: int): string {
                 break
             }
             var e = rt_mem_load8(f, i)
-            if e == 89 {
+            if e == 'Y' {
                 /* %Y：四位年 */
                 o = rt_put_num(buf, o, rt_ld32(tm, 20) + 1900, 4)
-            } else if e == 121 {
+            } else if e == 'y' {
                 o = rt_put_num(buf, o, (rt_ld32(tm, 20) + 1900) - ((rt_ld32(tm, 20) + 1900) / 100) * 100, 2)
-            } else if e == 109 {
+            } else if e == 'm' {
                 o = rt_put_num(buf, o, rt_ld32(tm, 16) + 1, 2)
-            } else if e == 100 {
+            } else if e == 'd' {
                 o = rt_put_num(buf, o, rt_ld32(tm, 12), 2)
-            } else if e == 72 {
+            } else if e == 'H' {
                 o = rt_put_num(buf, o, rt_ld32(tm, 8), 2)
-            } else if e == 77 {
+            } else if e == 'M' {
                 o = rt_put_num(buf, o, rt_ld32(tm, 4), 2)
-            } else if e == 83 {
+            } else if e == 'S' {
                 o = rt_put_num(buf, o, rt_ld32(tm, 0), 2)
-            } else if e == 106 {
+            } else if e == 'j' {
                 o = rt_put_num(buf, o, rt_ld32(tm, 28) + 1, 3)
-            } else if e == 101 {
+            } else if e == 'e' {
                 o = rt_put_num(buf, o, rt_ld32(tm, 12), 2)
             } else {
                 rt_mem_store8(buf, o, e)
@@ -111,14 +111,14 @@ export function rt_timer_sleep(ms: int): int {
 
 export function rt_number_parse_int(s: int): int {
     var st = rt_mem_as_string(s)
-    return st.toInt()
+    return atoi(st)
 }
 
 export function rt_number_parse_float(s: int): float {
     var st = rt_mem_as_string(s)
-    return st.toFloat()
+    return parse_float(st)
 }
 
 export function rt_number_to_string(v: int): int {
-    return String.fromInt(v)
+    return itoa(v)
 }

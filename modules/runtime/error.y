@@ -49,7 +49,7 @@ export class Error {
             var next = rt_mem_load(fp, 0)
             var ra = rt_mem_load(fp, 8)
             if ra != 0 {
-                out = out + "#" + rt_int_to_dec(n) + " " + rt_addr_hex(ra) + "\n"
+                out = out + "#" + itoa(n) + " 0x" + itoa_base(ra, 16) + "\n"
                 n += 1
             }
             if next <= fp {
@@ -74,42 +74,4 @@ export class Error {
     static of(text: string): Error {
         return new Error(0, text)
     }
-}
-
-/* 地址 → "0x…" 文本（小写十六进制） */
-export function rt_addr_hex(v: int): string {
-    var digits = "0123456789abcdef"
-    var s = ""
-    var x = v
-    while x > 0 {
-        var d = x % 16
-        s = digits.substring(d, 1) + s
-        x = x / 16
-    }
-    if s.length == 0 {
-        s = "0"
-    }
-    return "0x" + s
-}
-
-/* 小整数 → 十进制文本（栈序号用，避免依赖格式化内置） */
-export function rt_int_to_dec(v: int): string {
-    var s = ""
-    var x = v
-    if x < 0 {
-        x = 0 - x
-    }
-    if x == 0 {
-        return "0"
-    }
-    while x > 0 {
-        var d = x % 10
-        s = rt_digit(d) + s
-        x = x / 10
-    }
-    return s
-}
-
-export function rt_digit(d: int): string {
-    return "0123456789".substring(d, 1)
 }

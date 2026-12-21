@@ -106,7 +106,7 @@ class X86Asm {
 
     regNum(name: string): int {
         var n = name
-        if n.length > 0 && n.charCodeAt(0) == 37 {
+        if n.length > 0 && n.charCodeAt(0) == '%' {
             n = n.substring(1, n.length - 1)
         }
         if n == "eax" {
@@ -150,11 +150,11 @@ class X86Asm {
 
     xmmNum(name: string): int {
         var n = name
-        if n.length > 0 && n.charCodeAt(0) == 37 {
+        if n.length > 0 && n.charCodeAt(0) == '%' {
             n = n.substring(1, n.length - 1)
         }
         if n.startsWith("xmm") {
-            return n.substring(3, n.length - 3).toInt()
+            return atoi(n.substring(3, n.length - 3))
         }
         return -1
     }
@@ -219,11 +219,11 @@ class X86Asm {
     /* ------------------------------------------------------------ 操作数 */
 
     isReg(s: string): bool {
-        return s.length > 0 && s.charCodeAt(0) == 37
+        return s.length > 0 && s.charCodeAt(0) == '%'
     }
 
     isImm(s: string): bool {
-        return s.length > 0 && s.charCodeAt(0) == 36
+        return s.length > 0 && s.charCodeAt(0) == '$'
     }
 
     immText(s: string): string {
@@ -231,13 +231,13 @@ class X86Asm {
     }
 
     immValue(s: string): int {
-        return this.immText(s).toInt()
+        return atoi(this.immText(s))
     }
 
     parenAt(s: string): int {
         var i = 0
         while i < s.length {
-            if s.charCodeAt(i) == 40 {
+            if s.charCodeAt(i) == '(' {
                 return i
             }
             i += 1
@@ -254,7 +254,7 @@ class X86Asm {
         if p <= 0 {
             return 0
         }
-        return s.substring(0, p).toInt()
+        return atoi(s.substring(0, p))
     }
 
     memBase(s: string): string {
@@ -262,7 +262,7 @@ class X86Asm {
         var q = p + 1
         while q < s.length {
             var c = s.charCodeAt(q)
-            if c == 41 || c == 44 {
+            if c == ')' || c == ',' {
                 break
             }
             q += 1
@@ -275,10 +275,10 @@ class X86Asm {
         var i = p + 1
         while i < s.length {
             var c = s.charCodeAt(i)
-            if c == 41 {
+            if c == ')' {
                 return false
             }
-            if c == 44 {
+            if c == ',' {
                 return true
             }
             i += 1
@@ -292,10 +292,10 @@ class X86Asm {
         var i = p + 1
         while i < s.length {
             var c = s.charCodeAt(i)
-            if c == 44 {
+            if c == ',' {
                 start = i + 1
             }
-            if c == 41 {
+            if c == ')' {
                 break
             }
             i += 1
@@ -312,7 +312,7 @@ class X86Asm {
             return false
         }
         var c = s.charCodeAt(0)
-        if c == 36 || c == 37 {
+        if c == '$' || c == '%' {
             return false
         }
         return !this.isNumber(s)
@@ -323,10 +323,10 @@ class X86Asm {
             return false
         }
         var c = s.charCodeAt(0)
-        if c == 45 || c == 43 {
+        if c == '-' || c == '+' {
             return s.length > 1
         }
-        return c >= 48 && c <= 57
+        return c >= '0' && c <= '9'
     }
 
     /* ------------------------------------------------------------ 行处理 */
@@ -336,14 +336,14 @@ class X86Asm {
         var n = s.length
         while a < n {
             var c = s.charCodeAt(a)
-            if c != 32 && c != 9 {
+            if c != ' ' && c != '\t' {
                 break
             }
             a += 1
         }
         while n > a {
             var c2 = s.charCodeAt(n - 1)
-            if c2 != 32 && c2 != 9 && c2 != 13 {
+            if c2 != ' ' && c2 != '\t' && c2 != '\r' {
                 break
             }
             n -= 1
@@ -360,11 +360,11 @@ class X86Asm {
                 i += 1
                 continue
             }
-            if ln.charCodeAt(0) == 35 {
+            if ln.charCodeAt(0) == '#' {
                 /* # 注释 / #loc 行号标记：x86 路径忽略调试信息 */
-            } else if ln.charCodeAt(ln.length - 1) == 58 {
+            } else if ln.charCodeAt(ln.length - 1) == ':' {
                 this.defineLabel(ln.substring(0, ln.length - 1))
-            } else if ln.charCodeAt(0) == 46 {
+            } else if ln.charCodeAt(0) == '.' {
                 this.directive(ln)
             } else {
                 this.instruction(ln)
@@ -412,12 +412,12 @@ class X86Asm {
         if ln.startsWith(".p2align") || ln.startsWith(".align") {
             var p = 0
             while p < ln.length {
-                if ln.charCodeAt(p) == 32 {
+                if ln.charCodeAt(p) == ' ' {
                     break
                 }
                 p += 1
             }
-            var n = this.trim(ln.substring(p, ln.length - p)).toInt()
+            var n = atoi(this.trim(ln.substring(p, ln.length - p)))
             var align = 1
             while n > 0 {
                 align = align * 2
@@ -429,7 +429,7 @@ class X86Asm {
         if ln.startsWith(".long") {
             var v = this.trim(ln.substring(5, ln.length - 5))
             if this.isNumber(v) {
-                this.b32(v.toInt())
+                this.b32(atoi(v))
                 this.flush()
             } else {
                 var off = this.curOff()
@@ -441,7 +441,7 @@ class X86Asm {
         }
         if ln.startsWith(".quad") {
             /* 32 位目标不产生 8 字节符号引用，仅写常量 */
-            var q = this.trim(ln.substring(5, ln.length - 5)).toInt()
+            var q = atoi(this.trim(ln.substring(5, ln.length - 5)))
             this.b32(q & 0xFFFFFFFF)
             this.b32((q >> 32) & 0xFFFFFFFF)
             this.flush()
@@ -449,7 +449,7 @@ class X86Asm {
         }
         if ln.startsWith(".double") {
             var t = this.trim(ln.substring(7, ln.length - 7))
-            var bits = rt_mem_f64_bits(t.toFloat())
+            var bits = rt_mem_f64_bits(parse_float(t))
             this.b32(bits & 0xFFFFFFFF)
             this.b32((bits >> 32) & 0xFFFFFFFF)
             this.flush()
@@ -458,7 +458,7 @@ class X86Asm {
         if ln.startsWith(".asciz") || ln.startsWith(".string") {
             var p2 = 0
             while p2 < ln.length {
-                if ln.charCodeAt(p2) == 32 {
+                if ln.charCodeAt(p2) == ' ' {
                     break
                 }
                 p2 += 1
@@ -469,7 +469,7 @@ class X86Asm {
         }
         if ln.startsWith(".byte") {
             var t2 = this.trim(ln.substring(5, ln.length - 5))
-            this.b8(t2.toInt() & 255)
+            this.b8(atoi(t2) & 255)
             this.flush()
             return
         }
@@ -477,25 +477,25 @@ class X86Asm {
 
     emitString(raw: string): void {
         var s = raw
-        if s.length >= 2 && s.charCodeAt(0) == 34 && s.charCodeAt(s.length - 1) == 34 {
+        if s.length >= 2 && s.charCodeAt(0) == '"' && s.charCodeAt(s.length - 1) == '"' {
             s = s.substring(1, s.length - 2)
         }
         var i = 0
         while i < s.length {
             var c = s.charCodeAt(i)
-            if c == 92 && i + 1 < s.length {
+            if c == '\\' && i + 1 < s.length {
                 var e = s.charCodeAt(i + 1)
-                if e == 110 {
+                if e == 'n' {
                     this.cur.data.writeUint8(10)
-                } else if e == 116 {
+                } else if e == 't' {
                     this.cur.data.writeUint8(9)
-                } else if e == 114 {
+                } else if e == 'r' {
                     this.cur.data.writeUint8(13)
-                } else if e == 34 {
+                } else if e == '"' {
                     this.cur.data.writeUint8(34)
-                } else if e == 92 {
+                } else if e == '\\' {
                     this.cur.data.writeUint8(92)
-                } else if e == 48 {
+                } else if e == '0' {
                     this.cur.data.writeUint8(0)
                 } else {
                     this.cur.data.writeUint8(e)
@@ -516,11 +516,11 @@ class X86Asm {
         var i = 0
         while i < rest.length {
             var c = rest.charCodeAt(i)
-            if c == 40 {
+            if c == '(' {
                 depth += 1
-            } else if c == 41 {
+            } else if c == ')' {
                 depth -= 1
-            } else if c == 44 && depth == 0 {
+            } else if c == ',' && depth == 0 {
                 out.add(this.trim(rest.substring(start, i - start)))
                 start = i + 1
             }
@@ -561,7 +561,7 @@ class X86Asm {
     instruction(ln: string): void {
         var p = 0
         while p < ln.length {
-            if ln.charCodeAt(p) == 32 || ln.charCodeAt(p) == 9 {
+            if ln.charCodeAt(p) == ' ' || ln.charCodeAt(p) == '\t' {
                 break
             }
             p += 1
@@ -741,7 +741,7 @@ class X86Asm {
             return
         }
         if mn == "jmp" {
-            if ops[0].length > 0 && ops[0].charCodeAt(0) == 42 {
+            if ops[0].length > 0 && ops[0].charCodeAt(0) == '*' {
                 /* jmp *%eax：间接跳转 */
                 var jr = this.regNum(ops[0].substring(1, ops[0].length - 1))
                 this.b8(0xFF)
@@ -764,7 +764,7 @@ class X86Asm {
         }
         if mn == "call" {
             var o0 = ops[0]
-            if o0.length > 0 && o0.charCodeAt(0) == 42 {
+            if o0.length > 0 && o0.charCodeAt(0) == '*' {
                 /* call *%eax */
                 this.b8(0xFF)
                 this.modrm(3, 2, this.regNum(o0.substring(1, o0.length - 1)))
@@ -872,7 +872,7 @@ class X86Asm {
                 var rd = this.regNum(b)
                 this.b8(0xB8 + rd)
                 if this.isNumber(t) {
-                    this.b32(t.toInt())
+                    this.b32(atoi(t))
                 } else {
                     this.abs32(t)
                 }
@@ -992,7 +992,7 @@ class X86Asm {
         var v = this.labels[name]
         var i = 0
         while i < v.length {
-            if v.charCodeAt(i) == 124 {
+            if v.charCodeAt(i) == '|' {
                 return v.substring(0, i)
             }
             i += 1
@@ -1004,8 +1004,8 @@ class X86Asm {
         var v = this.labels[name]
         var i = 0
         while i < v.length {
-            if v.charCodeAt(i) == 124 {
-                return v.substring(i + 1, v.length - i - 1).toInt()
+            if v.charCodeAt(i) == '|' {
+                return atoi(v.substring(i + 1, v.length - i - 1))
             }
             i += 1
         }

@@ -132,6 +132,8 @@ void *yi_buffer_new(void);
 void yi_buffer_write_u8(void *b, int64_t v);
 void yi_buffer_write_u16(void *b, int64_t v);
 void yi_buffer_write_u32(void *b, int64_t v);
+void yi_buffer_write_u16le(void *b, int64_t v);
+void yi_buffer_write_u32le(void *b, int64_t v);
 int64_t yi_buffer_read_u8(void *b);
 int64_t yi_buffer_read_u16(void *b);
 int64_t yi_buffer_read_u32(void *b);
@@ -248,6 +250,7 @@ void yi_file_append_bytes(void *path, void *buf);
 
 /* Buffer 的 64 位与块操作 */
 void yi_buffer_write_u64(void *b, int64_t v);
+void yi_buffer_write_u64le(void *b, int64_t v);
 int64_t yi_buffer_get_u64(void *b, int64_t off);
 void yi_buffer_set_u64(void *b, int64_t off, int64_t v);
 void yi_buffer_append_bytes(void *dst, void *src, int64_t srcOff, int64_t len);

@@ -26,7 +26,7 @@ export function deflate_raw(data: byte[]): byte[] {
         buf.writeUint8(0)
         buf.writeUint8(255)
         buf.writeUint8(255)
-        return buf.toArray()
+        return buf.bytes()
     }
     while off < n {
         var len = n - off
@@ -51,14 +51,14 @@ export function deflate_raw(data: byte[]): byte[] {
         }
         off += len
     }
-    return buf.toArray()
+    return buf.bytes()
 }
 
 /* 解析裸 deflate 流：仅支持存储块（BTYPE=0），遇到压缩块返回空数组 */
 export function inflate_raw(b: byte[]): byte[] {
     var out = new Buffer()
     if b == nil {
-        return out.toArray()
+        return out.bytes()
     }
     var i = 0
     var done = false
@@ -87,7 +87,7 @@ export function inflate_raw(b: byte[]): byte[] {
             done = true
         }
     }
-    return out.toArray()
+    return out.bytes()
 }
 
 /* zlib 容器：头 0x78 0x01 + 裸流 + adler32（大端） */
@@ -96,13 +96,13 @@ export function deflate(data: byte[]): byte[] {
     buf.writeUint8(120)
     buf.writeUint8(1)
     var body = deflate_raw(data)
-    buf.writeBytes(body.data, body.length)
+    buf.writeBytes(body)
     var ad = adler32_bytes(data)
     buf.writeUint8((ad >> 24) & 255)
     buf.writeUint8((ad >> 16) & 255)
     buf.writeUint8((ad >> 8) & 255)
     buf.writeUint8(ad & 255)
-    return buf.toArray()
+    return buf.bytes()
 }
 
 /* 解析 zlib 容器：跳过 2 字节头，按裸流解析 */
@@ -123,5 +123,5 @@ export function is_zlib(b: byte[]): bool {
     if b == nil || b.length < 2 {
         return false
     }
-    return (b[0] & 255) == 120
+    return (b[0] & 255) == 'x'
 }

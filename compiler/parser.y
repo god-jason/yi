@@ -908,11 +908,11 @@ class Parser {
         while i < s.length {
             var c = s.charCodeAt(i)
             var d = 0
-            if c >= 48 && c <= 57 {
+            if c >= '0' && c <= '9' {
                 d = c - 48
-            } else if c >= 97 && c <= 102 {
+            } else if c >= 'a' && c <= 'f' {
                 d = c - 87
-            } else if c >= 65 && c <= 70 {
+            } else if c >= 'A' && c <= 'F' {
                 d = c - 55
             } else {
                 i += 1
@@ -1467,7 +1467,7 @@ class Parser {
         if t.kind == TokenKind.FLOAT {
             this.i += 1
             var f = new Node("float", t.line, t.col)
-            f.fval = t.text.toFloat()
+            f.fval = parse_float(t.text)
             f.text = t.text
             return f
         }

@@ -339,8 +339,8 @@ Set/Map/string）、`break/continue/return`、`switch`（整数/字符串/枚举
 | `weak` | `weak var w = obj` / `weak var w: T = nil` | 非拥有引用，离开作用域不触发 deinit |
 | 包名 | 文件位于 `modules/<包>/` | 符号带包名前缀（函数/方法/类型/全局） |
 
-> `Vector/Set/Map/List/Buffer` 不是编译器内建类型，而是基础库 `modules/collection/*.y`
-> 里的 YI 类；`Array/Error/Event` 在 `modules/runtime/*.y`（泛型类按擦除处理）。基础库
+> `Vector/Set/Map/List` 不是编译器内建类型，而是基础库 `modules/collection/*.y`
+> 里的 YI 类；`Array/Error/Event/Buffer` 在 `modules/runtime/*.y`（泛型类按擦除处理）。基础库
 > （runtime + collection）编译任何程序都会自动并入，不需要 import。它们
 > **只有类、没有 `rt_*` 自由函数**；下标、`for in`、数组/映射字面量等语法糖
 > 由代码生成直接调用 `get/set/add/length/keys/values` 等方法。

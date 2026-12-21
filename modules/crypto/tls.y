@@ -45,9 +45,9 @@ export function tls_record(kind: int, payload: byte[]): byte[] {
     buf.writeUint8((n >> 8) & 255)
     buf.writeUint8(n & 255)
     if n > 0 {
-        buf.writeBytes(payload.data, n)
+        buf.writeBytes(payload.slice(0, n))
     }
-    return buf.toArray()
+    return buf.bytes()
 }
 
 /* 拆记录：数据不完整时丢弃尾巴（相当于等更多字节） */
@@ -130,10 +130,10 @@ export function tls_client_hello(host: string): byte[] {
     ext.writeString(host)
     hs.writeUint8((ext.length() >> 8) & 255)
     hs.writeUint8(ext.length() & 255)
-    hs.writeBytes(ext.data, ext.length())
+    hs.writeBytes(ext.bytes())
     /* 回填握手长度（3 字节，不含自身 4 字节头） */
     var bodyLen = hs.length() - 4
-    var hsb = hs.toArray()
+    var hsb = hs.bytes()
     hsb[1] = (bodyLen >> 16) & 255
     hsb[2] = (bodyLen >> 8) & 255
     hsb[3] = bodyLen & 255
@@ -198,8 +198,8 @@ export function tls_handshake(recs: Vector<TlsRecord>): byte[] {
     var out = new Buffer()
     for rec in recs {
         if rec.kind == TLS_HANDSHAKE && rec.data != nil {
-            out.writeBytes(rec.data.data, rec.data.length)
+            out.writeBytes(rec.data)
         }
     }
-    return out.toArray()
+    return out.bytes()
 }

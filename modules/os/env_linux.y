@@ -25,7 +25,7 @@ export function getenv(name: string): string {
             }
             j += 1
         }
-        if j == wl && rt_mem_load8(e, j) == 61 {
+        if j == wl && rt_mem_load8(e, j) == '=' {
             return String.fromCString(e + wl + 1)
         }
         i += 1

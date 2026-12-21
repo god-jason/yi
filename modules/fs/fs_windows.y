@@ -128,8 +128,8 @@ export function fs_list(path: string): string {
     while more != 0 {
         var np = data + 44
         var nl = strlen(np)
-        var dotOne = nl == 1 && rt_mem_load8(np, 0) == 46
-        var dotTwo = nl == 2 && rt_mem_load8(np, 0) == 46 && rt_mem_load8(np, 1) == 46
+        var dotOne = nl == 1 && rt_mem_load8(np, 0) == '.'
+        var dotTwo = nl == 2 && rt_mem_load8(np, 0) == '.' && rt_mem_load8(np, 1) == '.'
         if nl > 0 && !dotOne && !dotTwo {
             if first == 0 {
                 out.writeUint8(10)

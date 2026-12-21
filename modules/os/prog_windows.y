@@ -31,7 +31,7 @@ export function plat_args(): int {
     while n < 1024 {
         while 1 == 1 {
             var cc = rt_mem_load8(buf, i)
-            if cc == 32 || cc == 9 {
+            if cc == ' ' || cc == '\t' {
                 i += 1
             } else {
                 break
@@ -41,12 +41,12 @@ export function plat_args(): int {
             break
         }
         var start = i
-        if rt_mem_load8(buf, i) == 34 {
+        if rt_mem_load8(buf, i) == '"' {
             i += 1
             start = i
             while 1 == 1 {
                 var cq = rt_mem_load8(buf, i)
-                if cq == 0 || cq == 34 {
+                if cq == 0 || cq == '"' {
                     break
                 }
                 i += 1
@@ -54,7 +54,7 @@ export function plat_args(): int {
         } else {
             while 1 == 1 {
                 var cs = rt_mem_load8(buf, i)
-                if cs == 0 || cs == 32 || cs == 9 {
+                if cs == 0 || cs == ' ' || cs == '\t' {
                     break
                 }
                 i += 1

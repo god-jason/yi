@@ -1071,6 +1071,22 @@ void yi_buffer_write_u32(void *bv, int64_t v) {
     yi_buffer_write_u16(bv, (v >> 16) & 0xFFFF);
 }
 
+/* 小端变体（COFF/ELF/PE 等二进制写出用） */
+void yi_buffer_write_u16le(void *bv, int64_t v) {
+    yi_buffer_write_u8(bv, v & 0xFF);
+    yi_buffer_write_u8(bv, (v >> 8) & 0xFF);
+}
+
+void yi_buffer_write_u32le(void *bv, int64_t v) {
+    yi_buffer_write_u16le(bv, v & 0xFFFF);
+    yi_buffer_write_u16le(bv, (v >> 16) & 0xFFFF);
+}
+
+void yi_buffer_write_u64le(void *bv, int64_t v) {
+    yi_buffer_write_u32le(bv, v & 0xFFFFFFFF);
+    yi_buffer_write_u32le(bv, (int64_t)((uint64_t)v >> 32));
+}
+
 static int64_t g_read_pos;
 
 int64_t yi_buffer_read_u8(void *bv) {

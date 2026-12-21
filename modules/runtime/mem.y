@@ -135,8 +135,10 @@ export var g_mem_bytes: int = 0
 export var g_mem_chunks: int = 0
 export var g_mem_chunk_bytes: int = 0
 export var g_mem_big: int = 0
+
 /* 已分配块的头部标记（"YIOBLK"）：释放时校验，挡住内部指针与重复释放 */
 var RT_BLOCK_MAGIC: int = 0x59494F424C4B
+
 /* 对象块的头部标记（"YIOOBJ"）：rt_new_object 分配的对象才带这个标记，
  * rt_retain/rt_release 据此拒绝装箱值、数据缓冲、内部指针等误传的指针。 */
 export var RT_OBJ_MAGIC: int = 0x59494F424A4F

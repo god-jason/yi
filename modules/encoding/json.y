@@ -259,7 +259,7 @@ export function json_get_int(text: string, key: string, fallback: int): int {
     if v == "null" {
         return fallback
     }
-    return v.toInt()
+    return atoi(v)
 }
 
 export function json_get_float(text: string, key: string, fallback: float): float {
@@ -267,7 +267,7 @@ export function json_get_float(text: string, key: string, fallback: float): floa
     if v == nil || v.length == 0 || v == "null" {
         return fallback
     }
-    return v.toFloat()
+    return parse_float(v)
 }
 
 export function json_get_bool(text: string, key: string, fallback: bool): bool {

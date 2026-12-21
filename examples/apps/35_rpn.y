@@ -31,7 +31,7 @@ class Rpn {
                 continue
             }
             var c = tok.charCodeAt(0)
-            var isNum = (c >= 48 && c <= 57) || (c == 45 && tok.length > 1)
+            var isNum = (c >= '0' && c <= '9') || (c == '-' && tok.length > 1)
             if isNum {
                 this.push(parse_float(tok))
                 continue
