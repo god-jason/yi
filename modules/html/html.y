@@ -10,7 +10,7 @@
 //   attr(name, value)    name="转义后的值"
 //   link(href, text)     <a href="...">...</a>
 //
-// 所有名字以 html_ 前缀。
+// 名字不带包名前缀：escape / strip_tags / element …
 // ============================================================================
 
 export function escape(s: string): string {

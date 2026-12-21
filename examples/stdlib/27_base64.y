@@ -1,4 +1,4 @@
-// 27 标准库 encoding/base64：Base64 与十六进制编解码
+// 27 标准库 crypto/base64：Base64 与十六进制编解码
 function main(): void {
     var samples: Vector<string> = ["", "a", "ab", "abc", "Hello, YI!", "你好 YI"]
     for s in samples {

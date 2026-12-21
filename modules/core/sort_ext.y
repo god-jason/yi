@@ -1,7 +1,7 @@
 // ============================================================================
-// YI 标准库 —— sort
+// YI 标准库 —— core/sort_ext
 //
-// 排序与二分查找（平台无关，插入排序实现，稳定且结果确定）：
+// 排序与二分查找（平台无关，插入排序实现，稳定且结果确定；原 sort 包已并入 core）：
 //   arr_sort / arr_sort_in_place / arr_sort_desc     整数
 //   arr_sort_floats / arr_sort_floats_in_place                 浮点
 //   arr_sort_strings / arr_sort_strings_in_place / arr_sort_strings_desc  字符串
@@ -9,7 +9,7 @@
 //   arr_binary_search / arr_binary_search_str 二分查找
 //   arr_is_sorted / arr_is_sorted_str         有序判定
 //
-// 所有名字以 sort_ 前缀；InPlace 版本原地修改并返回 void。
+// 名字以 arr_ 前缀（与 core 的其他数组工具一致）；in_place 版本原地修改并返回 void。
 // ============================================================================
 
 function arr_insert(xs: Vector<int>, v: int): void {

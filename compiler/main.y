@@ -379,6 +379,10 @@ function quoteArg(s: string): string {
 /* 文件所属包：
  *   modules/<目录名>/... → <目录名>（标准库；runtime 也在这里，符号不加包名前缀）
  *   其它（工程自身与 compiler/）→ "" */
+/* 包名推导：modules/<包>/...
+ * 注意：collection（Vector/Set/Map/List/Buffer）与 runtime 同属**基础库**，
+ * 二者编进同一个单元、符号也不加包前缀，因此这里统一按 "runtime" 处理
+ * （等价于"不需要 import 就能用"）。 */
 function pkgOfPath(path: string): string {
     var i = 0
     var segStart = 0
@@ -401,7 +405,11 @@ function pkgOfPath(path: string): string {
                     }
                     k += 1
                 }
-                return path.substring(start, k - start)
+                var pkg = path.substring(start, k - start)
+                if pkg == "collection" {
+                    return "runtime"
+                }
+                return pkg
             }
             segStart = i + 1
         }
@@ -1577,13 +1585,7 @@ function runMain(): void {
                                           rtRoot + "modules/runtime/rt_print.y",
                                           rtRoot + "modules/runtime/rt_test.y",
                                           rtRoot + "modules/runtime/layout.y",
-                                          rtRoot + "modules/runtime/coll_common.y",
-                                          rtRoot + "modules/runtime/vector.y",
                                           rtRoot + "modules/runtime/array.y",
-                                          rtRoot + "modules/runtime/list.y",
-                                          rtRoot + "modules/runtime/map.y",
-                                          rtRoot + "modules/runtime/set.y",
-                                          rtRoot + "modules/runtime/buffer.y",
                                           rtRoot + "modules/runtime/error.y",
                                           rtRoot + "modules/runtime/event.y",
                                           rtRoot + "modules/runtime/sys.y",
@@ -1593,6 +1595,19 @@ function runMain(): void {
                 if fileExists(rf) && !containsStr(files, rf) {
                     files.add(rf)
                 }
+            }
+        }
+        /* 集合包（Vector/Set/Map/List/Buffer）也是基础库，随程序自动并入 */
+        var collRoot = findRtRoot()
+        var collFiles: Vector<string> = [collRoot + "modules/collection/common.y",
+                                         collRoot + "modules/collection/vector.y",
+                                         collRoot + "modules/collection/set.y",
+                                         collRoot + "modules/collection/map.y",
+                                         collRoot + "modules/collection/list.y",
+                                         collRoot + "modules/collection/buffer.y"]
+        for cf in collFiles {
+            if fileExists(cf) && !containsStr(files, cf) {
+                files.add(cf)
             }
         }
         /* 数学包随程序自动并入（纯 YI 实现，与平台无关） */

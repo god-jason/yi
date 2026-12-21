@@ -3,6 +3,9 @@ tcp port allocated 1
 tcp connected 1
 tcp reply tcp:ping
 tcp listener closed 1
+client connected 1
+client reply client:hello
+client closed 1
 udp open 1
 udp port allocated 1
 udp reply udp:hello

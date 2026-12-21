@@ -1,4 +1,4 @@
-// 35 标准库 sort / crypto / compress / html
+// 35 标准库 排序（core）/ crypto / compress / encoding.xml / html
 function main(): void {
     // ---- sort
     var xs: Vector<int> = [5, 3, 9, 1, 7]
@@ -26,6 +26,8 @@ function main(): void {
     print("sha256empty " + sha256(""))
     print("sha256long " + sha256("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"))
     print("hmac " + hmac_sha256("key", "The quick brown fox jumps over the lazy dog"))
+    print("md5 " + md5("abc") + " empty " + md5(""))
+    print("base64 " + base64_encode("YI") + " hex " + hex_encode("AB"))
     print("crc32 " + (string)crc32("123456789") + " adler " +
           (string)adler32("Wikipedia") + " fnv " + num_hex(fnv1a("abc"), 8))
     var x1 = from_string("hello")
@@ -40,6 +42,27 @@ function main(): void {
     var z = deflate(from_string("hello zlib"))
     print("zlib " + (string)z.length + " is " + (string)is_zlib(z) + " rt " +
           to_string(inflate(z)) + " ratio " + ratio_text(20, 7))
+
+    var zw = new ZipWriter()
+    zw.add("a.txt", from_string("hello"))
+    zw.add("b.txt", from_string("world"))
+    var zb = zw.bytes()
+    print("zip " + str_join(zip_entries(zb), ",") + " read " +
+          to_string(zip_read(zb, "b.txt")) + " has " + (string)zip_has(zb, "a.txt"))
+    var gz = gzip_encode(from_string("gzip body"))
+    print("gzip " + (string)is_gzip(gz) + " rt " + to_string(gzip_decode(gz)) + " size " +
+          (string)gzip_size(gz))
+    var tw = new TarWriter()
+    tw.add("x/y.txt", from_string("tar body"))
+    var tb = tw.bytes()
+    print("tar " + str_join(tar_entries(tb), ",") + " rt " +
+          to_string(tar_read(tb, "x/y.txt")))
+
+    // ---- xml
+    var doc = xml_document("user", [xml_element("name", "A&B"), xml_tag("tag", [xml_attr("id", "7")], [])])
+    print("xml esc " + xml_escape("<a&b>"))
+    print("xml get " + xml_get(doc, "name") + " has " + (string)xml_has(doc, "tag"))
+    print("xml text " + xml_text("<p>a &amp; b</p>"))
 
     // ---- html
     print("html esc " + escape("<a href=\"x\">&'"))

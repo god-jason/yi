@@ -8,5 +8,5 @@
 级别名(INFO) INFO
 级别名(DEBUG) DEBUG
 级别名(ERROR) ERROR
-内存日志 2 条，最后 W|第二条
+内存日志 2 条，最后 W|第二条 w
 [INFO] app: 回到默认日志

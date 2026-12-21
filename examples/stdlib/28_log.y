@@ -51,19 +51,19 @@ function main(): void {
 
     print("记录条数 " + (string)logger.count())
     print("最后一行 " + logger.lastLine())
-    print("级别名(INFO) " + log_level_name(LogLevel.INFO))
-    print("级别名(DEBUG) " + log_level_name(LogLevel.DEBUG))
-    print("级别名(ERROR) " + log_level_name(LogLevel.ERROR))
+    print("级别名(INFO) " + level_name(LogLevel.INFO))
+    print("级别名(DEBUG) " + level_name(LogLevel.DEBUG))
+    print("级别名(ERROR) " + level_name(LogLevel.ERROR))
 
-    /* --- 2) 替换全局默认日志：log_info 等入口随之改道 */
+    /* --- 2) 替换全局默认日志：info 等变参入口随之改道 */
     var mem = new MemoryLogger()
-    log_set_default(mem)
-    log_info("写进内存日志")
-    log_warn("第二条")
+    set_default(mem)
+    info("写进内存日志 %d", 1)
+    warn("第二条 %s", "w")
     print("内存日志 " + (string)mem.count() + " 条，最后 " + mem.lines[1])
 
     /* --- 3) 复位：回到内置 DefaultLogger（tag=app，级别 INFO） */
-    log_set_default(nil)
-    log_info("回到默认日志")
-    log_debug("默认级别下这条不显示")
+    set_default(nil)
+    info("回到默认日志")
+    debug("默认级别下这条不显示")
 }

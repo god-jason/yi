@@ -1,7 +1,7 @@
 // ============================================================================
 // YI 标准库 —— compress/gzip
 //
-// gzip 容器（RFC 1952）：10 字节头 + deflate 流 + CRC32 + 原始长度（小端）。
+// gzip 容器（RFC 1952）：10 字节头 + 裸 deflate 流 + CRC32 + 原始长度（小端）。
 //   gzip_encode(data)            生成 .gz 字节
 //   gzip_decode(gz)              解开（校验魔数；失败返回空数组）
 //   is_gzip(data)                是否 gzip（1f 8b）
@@ -30,7 +30,7 @@ export function gzip_encode(data: byte[]): byte[] {
     out.writeUint32(0)
     out.writeUint8(0)
     out.writeUint8(255)
-    var body = deflate(data)
+    var body = deflate_raw(data)
     if body.length > 0 {
         out.writeBytes(body.data, body.length)
     }
@@ -84,7 +84,7 @@ export function gzip_decode(b: byte[]): byte[] {
         body[k] = b[i + k] & 255
         k += 1
     }
-    return inflate(body)
+    return inflate_raw(body)
 }
 
 /* gzip 头里的原始长度（小端 4 字节，位于文件末尾 4 字节） */

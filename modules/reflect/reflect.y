@@ -233,7 +233,7 @@ function meta_fillMap(mp: int, inner: string, keyTag: int, valTag: int): void {
             vb = meta_box(2, json_get_int(inner, kt, 0))
         }
         if vb != 0 {
-            rt_map_put(mp, kb, vb)
+            coll_map_put(mp, kb, vb)
         }
         i += 1
     }
@@ -246,9 +246,9 @@ function meta_fillSet(sp: int, inner: string, elemTag: int): void {
     while i < toks.length {
         var t = toks[i]
         if json_tok_is_str(t) {
-            rt_set_put(sp, meta_box(5, rt_mem_ptr(json_tok_string(t))))
+            coll_set_put(sp, meta_box(5, rt_mem_ptr(json_tok_string(t))))
         } else {
-            rt_set_put(sp, meta_boxOfText(elemTag, t))
+            coll_set_put(sp, meta_boxOfText(elemTag, t))
         }
         i += 1
     }

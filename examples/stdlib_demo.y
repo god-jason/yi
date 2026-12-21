@@ -4,10 +4,10 @@
 //       modules/log/log.y modules/testing/testing.y \
 //       modules/core/string_ext.y modules/core/array_ext.y \
 //       modules/math/math_ext.y modules/fs/path.y modules/fs/file_ext.y \
-//       modules/os/os_info.y modules/time/time_ext.y \
+//       modules/os/env.y modules/os/info.y modules/time/time_ext.y \
 //       -o build/stdlib_demo.exe
 // 注意：modules/fs/path.y 会自动带上 path_windows.y（Windows 目标），
-//       modules/os/os_info.y 会自动带上 os_info_windows.y。
+//       modules/os/info.y 会自动带上 info_windows.y。
 // ============================================================================
 
 function main(): void {

@@ -9,7 +9,8 @@ YI 是一门静态类型的编译型语言。本仓库是它的**完整自举工
 | [bootstrap/](bootstrap/README.md) | 初代编译器（C11） | `bootstrap/by.exe`，stage-0；运行时 `bootstrap/runtime/*.c` |
 | [compiler/](compiler/README.md) | **正式编译器（YI 实现）** | `bin/y.exe`，自带五架构汇编器与 PE/ELF 链接器，可自举 |
 | [debugger/](debugger/README.md) | 调试器 | `bin/ydb.exe`（前端）+ `bin/ydbd.exe`（远程代理） |
-| [modules/runtime/](modules/runtime/) | 内置类型运行时（YI） | `Vector/Array/Map/Set/List/Buffer/Error/Event`、打印、panic、启动 |
+| [modules/runtime/](modules/runtime/) | 运行时（YI，基础库） | `Array/Error/Event`、`String/Object`、裸内存、打印、panic、启动 |
+| [modules/collection/](modules/collection/) | 集合（YI，基础库） | `Vector/Set/Map/List/Buffer` |
 | [modules/](modules/) | 标准库（YI） | 流/文件/编码/日志/网络/线程/同步… 按一级目录分包 |
 | [examples/](examples/) | 示例与回归用例 | 80 个示例，`expect/*.expect` 逐行比对输出 |
 | [benchmarks/](benchmarks/) | 跨语言基准 | 同一算法 C / Go / YI 三实现 |
@@ -71,16 +72,15 @@ bash debugger/build.sh linux           # 另出 bin/ydb-linux + bin/ydbd-linux
 
 ## 三、运行时与标准库
 
-`modules/runtime/*.y` 是**内置类型的运行时**（不是编译器内建）：`Object`（所有类的隐式基类，
-提供 `toString/typeName/equals`）、`String`（基础类型 `string` 的运行时类，字符串对象都是它的
-实例，构造用 `String.fromInt/fromFloat/fromCString` 等静态方法）、`Vector<T>`（装箱动态数组）、
-`Array<T>`（原生数组 `type[]` / `type[n]`，元素不装箱、长度不可变、`+` 拼接产生新数组）、`Map<K,V>`、
-`Set<T>`、`List<T>`、`Buffer`、`Error`、`Event`、字符串与打印、`panic/assert`、
-`memory.y` 的裸内存原语（`rt_mem_load/store/load8/store8/f64_bits/bits_f64/as_string/ptr`，
-由编译器直接内联成机器指令）、
-测试运行器、启动与参数解析，以及按目标系统选择的 `plat_<os>.y` / `sys_<os>.y`
-（Windows 走 msvcrt/kernel32 导入；Linux 走 `rt_sys_call` 系统调用；裸机为静态堆 + 内存输出）。
-编译任何程序时都会自动并入，因此每个程序都是"自带运行时"的独立产物。
+`modules/runtime/` 与 `modules/collection/` 是**基础库**，编译任何程序时都自动并入
+（**不需要 import**）：`runtime` 提供 `Object`（所有类的隐式基类）、`String`（基础类型
+`string` 的运行时类，构造用 `String.fromInt/fromFloat/fromCString` 等静态方法）、
+`Array<T>`（原生数组 `type[]` / `type[n]`）、`Error`、`Event`、裸内存原语（`memory.y` 的
+`rt_mem_*`，由编译器直接内联成机器指令）、打印、测试运行器、启动与参数解析，以及按目标
+系统选择的 `plat_<os>.y` / `sys_<os>.y`（Windows 走 msvcrt/kernel32 导入；Linux 走
+`rt_sys_call` 系统调用；裸机为静态堆 + 内存输出）；`collection` 提供容器类 `Vector<T>`
+（装箱动态数组）、`Set<T>`、`Map<K,V>`、`List<T>`、`Buffer`。两个包编进同一个单元、符号
+不加包前缀，因此每个程序都是"自带基础库"的独立产物。
 
 `modules/` 下每个一级目录是一个**包**，符号带包名前缀（`_YI_F_<包>_<名>` 等），
 跨包同名不冲突。**除 `runtime` 外，顶层声明默认只在包内可见，跨包使用必须显式
@@ -89,26 +89,29 @@ bash debugger/build.sh linux           # 另出 bin/ydb-linux + bin/ydbd-linux
 
 | 包 | 内容 |
 | --- | --- |
-| `core` | `string_ext` / `array_ext` 字符串与数组工具 |
-| `math` / `time` | C 库风格数学接口（`math_floor/ceil/sqrt/pow/exp/log/log10/sin/cos/tan`，平台文件提供实现）+ 整数算法/取整/插值（素数、阶乘…）/ 时间与格式化 |
-| `log` | `LogLevel` + **`Logger` 接口** + `DefaultLogger`，`log_setDefault` 可替换全局默认 |
-| `fs` | `path` 路径工具、`FileStream` 文件流、`file_*` 流式文件操作（含 `file_readText_sync`、`file_writeText_sync`、`file_exists_sync`、`file_remove_sync`、`file_listDir_sync`） |
+| `collection` | **基础库（无需 import）**：`Vector<T>` / `Set<T>` / `Map<K,V>` / `List<T>` / `Buffer`（含容器公共逻辑 `common.y`），随程序自动并入 |
+| `core` | `string_ext` / `array_ext` / `sort_ext`：字符串、数组与排序（`arr_sort/arr_binary_search/arr_is_sorted`）工具 |
+| `math` | 纯 YI 数学库（不依赖 libm）：`floor/ceil/round/sqrt/pow/exp/log/log10/sin/cos/tan/atan/atan2/cbrt/log2`、整数工具（`gcd/lcm/ipow/fib/factorial/is_prime`）、插值与常量（`lerp/clamp/pi/euler`） |
+| `log` | `LogLevel` + **`Logger` 接口** + `DefaultLogger`；变参入口 `debug/info/warn/error("格式串", ...)`（any 实参），`set_default`/`set_level` 管理全局日志 |
+| `fs` | `path` 路径工具、`FileStream` 文件流、`file_*` 流式文件操作（含 `file_read_text_sync`、`file_write_text_sync`、`file_exists_sync`、`file_remove_sync`、`file_list_dir_sync`） |
 | `io` | `Reader/Writer/Seeker/Flusher/Closer/Stream` 接口、`MemoryStream`、缓冲流 |
-| `os` | 平台信息、`os_argc/argv/getenv/getcwd/getpid/exit/run/mkdir/setenv/sleep`、`os_info_*` 平台实现 |
-| `encoding` | **`Encoder`/`Decoder` 接口** + raw/base64/json/yaml 编解码、JSON 与 YAML 工具 |
-| `strconv` | 数字/布尔/引号转换：`sc_parseInt`（任意进制）/`sc_formatFloat`/`sc_quote`/`sc_unquote` |
-| `fmt` | 文本格式化：宽度对齐、进制、千分位、字节单位、百分比、科学计数法、时长 |
+| `os` | `env.y`（`argc/argv/getenv/getcwd/getpid/exit/exec/mkdir/setenv/sleep`）+ `info.y`（`platform/arch/temp_dir/home_dir/summary/args`） |
+| `encoding` | **`Encoder`/`Decoder` 接口** + 子包 `json` / `yaml` / `xml`（`json_get`、`yaml_get`、`xml_get` 等） |
+| `strconv` | 数字/布尔/引号转换：`parse_int`（任意进制）/`parse_float`/`format_float`/`quote`/`unquote` |
+| `fmt` | `printf` / `sprintf` + 宽度对齐、进制、千分位、字节单位、百分比、科学计数法、时长 |
 | `bytes` | `byte[]` 工具：查找/比较/切片/拼接/反转/十六进制编解码 |
-| `unicode` | 码点分类与大小写、UTF-8 编解码（`uni_utf8Encode`/`uni_utf8Decode`） |
-| `sort` | 排序与二分查找：`sort_ints`/`sort_floats`/`sort_strings` + 自定义比较 |
-| `crypto` | CRC-32、Adler-32、FNV-1a、SHA-256、HMAC-SHA256 与字节异或 |
-| `compress` | 游程编码、zlib 存储块（`comp_deflateStore`/`comp_zlibDecode`，PNG 复用） |
-| `html` | HTML 转义/还原/去标签/空白折叠/元素与属性构造 |
+| `unicode` | 码点分类与大小写、UTF-8 编解码（`uni_utf8_encode`/`uni_utf8_decode`） |
+| `crypto` | 子包：`crc`（CRC-32/Adler-32/FNV-1a）、`sha256`（含 HMAC）、`md5`、`base64`（Base64 与十六进制）、`tls`（记录层/握手消息编解码）+ 字节异或 |
+| `compress` | 子包：`deflate`（zlib 存储块，PNG 复用）、`gzip`、`zip`、`tar`（产物可被标准 gzip/unzip/tar 解开）+ 游程编码 |
+| `html` | HTML 转义/还原/去标签/空白折叠/元素与属性构造（`escape/unescape/strip_tags/element/attr`） |
 | `image` | `Image` 位图 + PPM/BMP/PNG 编解码、反色/灰度/翻转/裁剪 |
-| `reflect` | **`@meta` 注解 + 反射**：元数据/字段读写（`meta_*`）、反射版 JSON/YAML 编解码（`json_encodeAny`/`json_decodeInto`） |
+| `reflect` | **`@meta` 注解 + 反射**：元数据/字段读写（`meta_*`）、反射版 JSON/YAML 编解码（`json_encode_any`/`json_decode_into`） |
 | `testing` | `TestRun`：`expectTrue/Int/Str/...` + `section/report` |
 | `thread` / `sync` | 线程（`Thread.start/join/sleep`）、`Mutex`/`Semaphore`/`SyncEvent` |
-| `net` | `NetStream` 字节流、TCP（`TcpListener`/`tcp_connect`）、UDP（`UdpSocket`）、Unix 域（`UnixListener`）、HTTP（客户端 + 服务器）、MQTT 3.1.1 客户端 |
+| `net` | `NetStream` 字节流、TCP（`TcpListener` / **`TCPClient`** / `tcp_connect`）、UDP（`UdpSocket`）、Unix 域（`UnixListener`）、HTTP（客户端 + 服务器）、MQTT 3.1.1 客户端 |
+
+**命名约定**：包内全局函数一律 snake_case 且尽量不带包名前缀（`sqrt`、`parse_int`、
+`file_read_text_sync`）；成员方法一律 camelCase（`st.readLine()`、`zw.bytes()`）。
 
 所有文件与网络 IO 都收敛到统一的**字节流**抽象（`io` 包），`FileStream`、`MemoryStream`、
 `NetStream` 可互相复制（`stream_copy`）。

@@ -12,6 +12,21 @@
 //   xml_has(text, tag)            是否包含某个元素
 // ============================================================================
 
+/* 从 from 开始查找子串（String.indexOf 不支持起始偏移） */
+function xml_find(text: string, sub: string, from: int): int {
+    var i = from
+    if i < 0 {
+        i = 0
+    }
+    while i + sub.length <= text.length {
+        if text.substring(i, sub.length) == sub {
+            return i
+        }
+        i += 1
+    }
+    return -1
+}
+
 export function xml_escape(s: string): string {
     var out = ""
     var i = 0
@@ -46,7 +61,7 @@ export function xml_unescape(s: string): string {
             i += 1
             continue
         }
-        var semi = s.indexOf(";", i + 1)
+        var semi = xml_find(s, ";", i + 1)
         if semi < 0 {
             out = out + s.substring(i, 1)
             i += 1
@@ -107,11 +122,11 @@ export function xml_document(root: string, kids: Vector<string>): string {
 
 /* 第一个 <tag ...>...</tag> 的内部文本（去掉其中标签后还原实体） */
 export function xml_get(text: string, tag: string): string {
-    var open = text.indexOf("<" + tag)
+    var open = xml_find(text, "<" + tag, 0)
     if open < 0 {
         return ""
     }
-    var gt = text.indexOf(">", open)
+    var gt = xml_find(text, ">", open)
     if gt < 0 {
         return ""
     }
@@ -119,7 +134,7 @@ export function xml_get(text: string, tag: string): string {
     if gt > 0 && text.charCodeAt(gt - 1) == 47 {
         return ""
     }
-    var close = text.indexOf("</" + tag + ">", gt)
+    var close = xml_find(text, "</" + tag + ">", gt)
     if close < 0 {
         return ""
     }
@@ -136,7 +151,7 @@ export function xml_text(text: string): string {
     var i = 0
     while i < text.length {
         if text.charCodeAt(i) == 60 {
-            var gt = text.indexOf(">", i)
+            var gt = xml_find(text, ">", i)
             if gt < 0 {
                 break
             }

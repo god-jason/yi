@@ -27,6 +27,10 @@ function main(): void {
     print("fmt align [" + center("ab", 6) + "][" + right_align("x", 4) + "][" +
           left_align("x", 4) + "]")
     print("fmt row [" + row2("name", "42", 12) + "]")
+    print("sprintf d/s/f " + sprintf("%d|%s|%.2f", 42, "ok", 3.14159))
+    print("sprintf pad " + sprintf("[%5d][%-5s][%05d][%x][%o][%b]", 42, "ab", 42, 255, 8, 5))
+    print("sprintf pct " + sprintf("%d%% %q", 99, "a\\\"b"))
+    printf("printf %s %d %c\n", "ok", 7, "@")
 
     // ---- bytes：查找、比较、编解码
     var b = from_string("banana")

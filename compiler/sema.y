@@ -2999,9 +2999,11 @@ class Sema {
                         packed.kids.add(n.params[kk])
                         kk += 1
                     }
+                    /* 元素按"声明的元素类型"求值：`...args: any` 不会把实参
+                     * 统一成第一个实参的类型（否则 float/字符串会被截断）。 */
                     var packedT = s.ptypes[fixedN]
-                    if packed.kids.length > 0 {
-                        packedT = this.semaExpr(packed)
+                    for pk in packed.kids {
+                        this.semaExpr(pk)
                     }
                     packed.ty = packedT
                     var out2: Vector<Node> = []

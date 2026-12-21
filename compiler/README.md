@@ -307,9 +307,9 @@ Set/Map/string）、`break/continue/return`、`switch`（整数/字符串/枚举
 `class X<T>` 泛型类（擦除）、`List<T>`。
 
 原内建命名空间（`Math` / `Number` / `Date` / `Timer` / `os` / `File` / `Memory` / `Sys`）
-已全部删除，改由模块包提供：`math_*`（modules/math）、`sc_*`（modules/strconv）、
-`time_*`（modules/time）、`os_*`（modules/os，`os_sleep` 取代 `Timer.sleep`）、
-`file_*` / `FileStream`（modules/fs，流式接口）。
+已全部删除，改由模块包提供（名字不带包名前缀）：`sqrt/pow/log…`（modules/math）、
+`parse_int/format_float`（modules/strconv）、`now/format_ms`（modules/time）、
+`getenv/exec/sleep`（modules/os）、`file_*` / `FileStream`（modules/fs，流式接口）。
 
 语言扩展（按实现阶段）：
 
@@ -339,8 +339,9 @@ Set/Map/string）、`break/continue/return`、`switch`（整数/字符串/枚举
 | `weak` | `weak var w = obj` / `weak var w: T = nil` | 非拥有引用，离开作用域不触发 deinit |
 | 包名 | 文件位于 `modules/<包>/` | 符号带包名前缀（函数/方法/类型/全局） |
 
-> `Vector/Array/Map/Set/List/Buffer/Error/Event` 不是编译器内建类型，而是根目录
-> `modules/runtime/*.y` 里的 YI 类（前五者是泛型类，类型参数按擦除处理）。它们
+> `Vector/Set/Map/List/Buffer` 不是编译器内建类型，而是基础库 `modules/collection/*.y`
+> 里的 YI 类；`Array/Error/Event` 在 `modules/runtime/*.y`（泛型类按擦除处理）。基础库
+> （runtime + collection）编译任何程序都会自动并入，不需要 import。它们
 > **只有类、没有 `rt_*` 自由函数**；下标、`for in`、数组/映射字面量等语法糖
 > 由代码生成直接调用 `get/set/add/length/keys/values` 等方法。
 >

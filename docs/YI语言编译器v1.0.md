@@ -203,8 +203,9 @@ codegen.y（AST → 抽象操作）
 | `rt_print.y` | 值格式化/打印 |
 | `rt_test.y` | 断言/panic/测试运行器 |
 | `layout.y` | 对象布局常量 |
-| `coll_common.y` | 集合公共逻辑（sameBox/hashBox 等） |
-| `vector.y` `array.y` `list.y` `map.y` `set.y` `buffer.y` `bytes.y` `error.y` `event.y` | 各容器/类型 |
+| `modules/collection/common.y` | 容器公共逻辑（装箱值相等/哈希/引用计数） |
+| `array.y` `error.y` `event.y` | 原生数组 / 错误 / 事件 |
+| `modules/collection/*.y`（同属基础库） | `Vector` `Set` `Map` `List` `Buffer` 容器类 |
 | `sys.y` `sys_*.y` | 平台系统封装（文件 `rt_file_*`、进程 `rt_os_*`、时间 `rt_time_*`、随机数、`rt_sys_call` 系统调用原语；原 `os`/`File`/`Sys` 内建已删除） |
 | `plat_*.y` | 平台层（分配/任务/内存原语） |
 

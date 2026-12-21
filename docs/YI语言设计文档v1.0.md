@@ -385,9 +385,19 @@ import core { arr_max }    // 选择性导入
 export function pubFn(): void { }   // 导出符号
 ```
 
-标准库包位于 `modules/<包>/`：`bytes` `compress` `core` `crypto` `encoding` `fmt`
-`fs` `html` `image` `io` `log` `math` `net` `os` `reflect` `sort` `strconv` `sync`
-`testing` `thread` `time` `unicode`。
+标准库包位于 `modules/<包>/`：`bytes` `collection` `compress` `core` `crypto` `encoding`
+`fmt` `fs` `html` `image` `io` `log` `math` `net` `os` `reflect` `strconv` `sync`
+`testing` `thread` `time` `unicode`（原 `sort` 包已删除，排序并入 `core` 的 `arr_*`）。
+
+其中 `runtime` 与 `collection` 是**基础库**：编译任何程序都会自动并入，**不需要 import**；
+二者编进同一个单元、符号不加包前缀。`collection` 提供 `Vector<T>` / `Set<T>` / `Map<K,V>` /
+`List<T>` / `Buffer`，`runtime` 提供 `Object`/`String`/`Array<T>`/`Error`/`Event`、裸内存
+原语与启动代码。
+
+**命名约定**：包内**全局函数**一律 snake_case 且尽量不带包名前缀（如 `sqrt`、`parse_int`、
+`file_read_text_sync`）；**成员方法**一律 camelCase（如 `st.readLine()`、`zw.bytes()`）。
+子包（如 `compress/zip`、`crypto/sha256`、`encoding/json`）在包内共享命名空间，
+因此保留子包前缀（`zip_*`、`sha256*`、`json_*`）用于区分。
 
 ---
 
@@ -450,16 +460,17 @@ buf.length()
 
 | 原命名空间 | 现在使用 | 所在包 |
 | --- | --- | --- |
-| `Math.abs/min/max/floor/ceil/round/sqrt/pow/log/log10/exp/sin/cos/tan/random` | `math_abs` / `math_sqrt` / `math_pow` … | `math` |
+| `Math.abs/min/max/floor/ceil/round/sqrt/pow/log/log10/exp/sin/cos/tan/random` | `abs` / `sqrt` / `pow` / `random` … | `math` |
 | `Math.f64Bits` / `bitsF64` | `rt_mem_f64_bits` / `rt_mem_bits_f64` | `runtime`（`memory.y`） |
-| `Number.parseInt/parseFloat` | `sc_parseInt` / `sc_parseFloat`，或 `s.toInt()` / `s.toFloat()` | `strconv` |
-| `Number.toString` | `(string)v` 或 `sc_itoa` | `strconv` / 语言强转 |
-| `Date.now` / `Date.format` | `time_now` / `time_formatMs` | `time` |
-| `Timer.sleep` | `os_sleep` | `os` |
-| `os.argc/argv/getenv/getcwd/getpid/exit/exec/mkdir/setenv` | `os_argc` / `os_argv` / `os_getenv` / `os_getcwd` / `os_getpid` / `os_exit` / `os_run` / `os_mkdir` / `os_setenv` | `os` |
-| `File.exists/readAll/writeText/appendText/remove/size/listDir` | `file_exists_sync` / `file_readText_sync` / `file_writeText_sync` / `file_appendText_sync` / `file_remove_sync` / `file_size_sync` / `file_listDir_sync` | `fs` |
+| `Number.parseInt/parseFloat` | `parse_int` / `parse_float`，或 `s.toInt()` / `s.toFloat()` | `strconv` |
+| `Number.toString` | `(string)v` 或 `itoa` | `strconv` / 语言强转 |
+| `Date.now` / `Date.format` | `now` / `format_ms` | `time` |
+| `Timer.sleep` | `sleep` | `os`（`env.y`） |
+| `os.argc/argv/getenv/getcwd/getpid/exit/exec/mkdir/setenv` | `argc` / `argv` / `getenv` / `getcwd` / `getpid` / `exit` / `exec` / `mkdir` / `setenv` | `os`（`env.y`） |
+| `os.平台信息相关` | `platform` / `arch` / `temp_dir` / `home_dir` / `summary` / `args` | `os`（`info.y`） |
+| `File.exists/readAll/writeText/appendText/remove/size/listDir` | `file_exists_sync` / `file_read_text_sync` / `file_write_text_sync` / `file_append_text_sync` / `file_remove_sync` / `file_size_sync` / `file_list_dir_sync` | `fs` |
 | `File.open/read/write/seek/close/flush`（句柄式） | `FileStream.open/create/append/readWrite` + `read/write/seek/flush/close` | `fs` |
-| `File.readBytes/writeBytes` | `file_stream_readBytes` / 流的 `write` | `fs` |
+| `File.readBytes/writeBytes` | `file_stream_read_bytes` / 流的 `write` | `fs` |
 | `Memory.load/load8/store/store8/ptr/frame/asString` | `rt_mem_load` / `rt_mem_load8` / `rt_mem_store` / `rt_mem_store8` / `rt_mem_ptr` / `rt_mem_frame` / `rt_mem_as_string` | `runtime`（`memory.y`） |
 | `Sys.call` | `rt_sys_call`（平台文件内部使用） | `runtime`（`sys.y`） |
 

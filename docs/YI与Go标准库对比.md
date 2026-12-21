@@ -11,7 +11,7 @@
 | --- | --- | --- |
 | 标准库规模 | 13 个包（`modules/`）+ 运行时（`modules/runtime/`） | 150+ 个包 |
 | 归属 | 容器/字符串/对象模型在**运行时**（随程序编译），扩展在**标准库** | 全部在标准库，运行时极小 |
-| 命名风格 | `snake_case` + 领域前缀（`arr_*` `str_*` `file_*` `path_*`） | `CamelCase` 包式 API（`strings.` `slices.` `os.`） |
+| 命名风格 | 全局函数 `snake_case`（尽量不带包名前缀，如 `sqrt`、`parse_int`）+ 领域前缀（`arr_*` `str_*` `file_*` `path_*`）；成员方法 `camelCase` | `CamelCase` 包式 API（`strings.` `slices.` `os.`） |
 | 内存模型 | ARC + bump 分配器 + 泄漏检测（`rt_leak_*`） | 三色标记 GC |
 | 并发模型 | `async/await`（Windows 真线程，Linux/裸机同步退化） | goroutine + channel |
 | 平台 | Windows 优先，Linux/裸机部分退化 | 全平台一致 |
@@ -69,7 +69,7 @@ YI 的 `io` 抽象对标 Go `io.Reader/Writer` + `bufio`，但**缺 `io` 那样�
 | 能力 | YI | Go |
 | --- | --- | --- |
 | JSON | `encoding` 包（`json_*`：编码/解码/取值）+ `reflect`（基于 `@meta` 的结构体互转） | `encoding/json`（Marshal/Unmarshal + struct tag） |
-| Base64 | `base64_*` | `encoding/base64` |
+| Base64 | `crypto/base64`（`base64_encode/decode`、`hex_encode/decode`） | `encoding/base64` |
 | Hex | `hex_*` | `encoding/hex` |
 | YAML | `yaml_*`（子集）+ `json_fromYaml` | 无内置（需 `gopkg.in/yaml.v3`） |
 | XML/CSV/binary/gob | 无 | `encoding/xml`、`encoding/csv`、`encoding/binary`、`encoding/gob` |
@@ -98,7 +98,7 @@ YI 有内置 MQTT 客户端（独特），但**无 TLS、无 crypto 全套**，H
 | 基础函数 | `math` 包（`floor/ceil/sqrt/pow/exp/log/log10/sin/cos/tan/abs/min/max/round`，C 库同名语义）+ `Math` 命名空间 | `math` 包 |
 | 整数算法 | `math` 包（`gcd/lcm/ipow/isPrime/factorial/fib/sqrtInt`） | `math/bits` + 第三方 |
 | 大数 | 无 | `math/big` |
-| 随机数 | `math_random` | `math/rand`、`crypto/rand` |
+| 随机数 | `random` / `seed` | `math/rand`、`crypto/rand` |
 | 复数 | 无 | `math/cmplx` |
 
 ### 7. 反射
@@ -145,8 +145,8 @@ YI 的 `sync` 包在 Linux/none 平台大量退化为空壳（`mutex_lock/unlock
 
 | 能力 | YI | Go |
 | --- | --- | --- |
-| 环境变量 | `os_getenv/os_setenv` + `os_info_*` | `os` 包 |
-| 进程 | `os_getpid/os_exit/os_run` | `os` + `os/exec` |
+| 环境变量 | `getenv/setenv` + `info` 的 `summary/args` | `os` 包 |
+| 进程 | `getpid/exit/exec` | `os` + `os/exec` |
 | 系统调用 | `rt_sys_call`（仅运行时平台文件内部使用，Linux/裸机） | `syscall` + `golang.org/x/sys` |
 
 ---
@@ -157,7 +157,7 @@ YI 的 `sync` 包在 Linux/none 平台大量退化为空壳（`mutex_lock/unlock
 2. **正则表达式** `regexp`：完全缺失
 3. **加密全家桶**：无 `crypto/*`、TLS、哈希（sha256/md5）
 4. **压缩**：无 `compress/*`
-5. **`sort` 通用排序**：只有 `arr_sortedInts/arr_sortedStr` 具体类型版本，无 `sort.Interface`
+5. **通用排序**：只有 `arr_sort/arr_sort_strings` 具体类型版本（原 `sort` 包已并入 `core`），无 `sort.Interface`
 6. **`io` 统一接口生态**：`io` 包的接口存在但未形成"一切皆 Reader"的组合范式
 7. **`context` 取消传播**：无
 8. **`sync/atomic`**：无原子操作
@@ -188,7 +188,7 @@ goroutine + GC。标准库是语言价值的一部分。
 
 **YI 的现状**：标准库处于"能跑起来"的阶段，深度和广度都远不及 Go。最突出的三个结构性差异：
 
-1. **类型特化 vs 泛型接口**：YI 的 `arr_sortedInts/arr_sortedStr`、`json_getInt/getFloat/getBool`
+1. **类型特化 vs 泛型接口**：YI 的 `arr_sort/arr_sort_strings`、`json_get_int/get_float/get_bool`
    是**按类型穷举**的，而 Go 用泛型 + 接口一个函数覆盖（`slices.Sort`、泛型
    `json.Unmarshal[T]`）。这直接导致 YI 标准库 API 数量虚高但复用性低。
 
@@ -198,5 +198,5 @@ goroutine + GC。标准库是语言价值的一部分。
 3. **并发是语言级空白**：Go 的 `go`/channel/context 是其标准库设计的中心，YI 的
    `async/await` 只是线程封装，`sync` 在非 Windows 平台还是空壳。
 
-**如果要缩小差距**，优先级建议：先补 `fmt` 式格式化与 `sort.Interface` 式泛型排序
+**如果要缩小差距**，优先级建议：先补完整的 `printf` 格式化（已有基础实现）与泛型排序
 （消除类型穷举），再补 `io` 式统一流接口，最后才是正则、Unicode、crypto 这些外围能力。

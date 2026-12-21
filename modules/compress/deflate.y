@@ -1,31 +1,32 @@
 // ============================================================================
 // YI 标准库 —— compress/deflate
 //
-// deflate 流（zlib 容器）读写，纯 YI 实现：
-//   deflate(data)        生成 zlib 流（存储块，不做熵编码，兼容 PNG/zip/gzip）
-//   inflate(zlib)        解析 zlib 存储块流（BTYPE=0）
-//   is_zlib(data)        是否 zlib 头（0x78）
+// deflate 流读写，纯 YI 实现：
+//   deflate_raw(data)      裸 deflate 流（存储块，BTYPE=0，无容器头）
+//   inflate_raw(deflate)   解析裸 deflate 流（存储块）
+//   deflate(data)          zlib 容器：0x78 0x01 + 裸流 + adler32
+//   inflate(zlib)          解析 zlib 容器
+//   is_zlib(data)          是否 zlib 头（0x78）
 //
-// 说明：存储块格式与 zlib 完全兼容，缺失熵编码只是压缩率问题，不影响正确性。
+// 说明：存储块与 zlib/deflate 规范完全兼容（PNG / zip / gzip 都能用），
+// 只是不做熵编码，压缩率等同于原样存放。
 // ============================================================================
 
-/* zlib 流（deflate 存储块）：头 0x78 0x01 + 块 + adler32（大端） */
-export function deflate(data: byte[]): byte[] {
+/* 裸 deflate 存储块流 */
+export function deflate_raw(data: byte[]): byte[] {
     var buf = new Buffer()
-    buf.writeUint8(120)
-    buf.writeUint8(1)
     var n = 0
     if data != nil {
         n = data.length
     }
     var off = 0
     if n == 0 {
-        /* 空数据：一个空的最终块 */
         buf.writeUint8(1)
         buf.writeUint8(0)
         buf.writeUint8(0)
         buf.writeUint8(255)
         buf.writeUint8(255)
+        return buf.toArray()
     }
     while off < n {
         var len = n - off
@@ -50,21 +51,16 @@ export function deflate(data: byte[]): byte[] {
         }
         off += len
     }
-    var ad = adler32_bytes(data)
-    buf.writeUint8((ad >> 24) & 255)
-    buf.writeUint8((ad >> 16) & 255)
-    buf.writeUint8((ad >> 8) & 255)
-    buf.writeUint8(ad & 255)
     return buf.toArray()
 }
 
-/* 解析 zlib 流：仅支持存储块（BTYPE=0），遇到压缩块返回空数组 */
-export function inflate(b: byte[]): byte[] {
+/* 解析裸 deflate 流：仅支持存储块（BTYPE=0），遇到压缩块返回空数组 */
+export function inflate_raw(b: byte[]): byte[] {
     var out = new Buffer()
-    if b == nil || b.length < 2 {
+    if b == nil {
         return out.toArray()
     }
-    var i = 2
+    var i = 0
     var done = false
     while i < b.length && !done {
         var head = b[i] & 255
@@ -92,6 +88,35 @@ export function inflate(b: byte[]): byte[] {
         }
     }
     return out.toArray()
+}
+
+/* zlib 容器：头 0x78 0x01 + 裸流 + adler32（大端） */
+export function deflate(data: byte[]): byte[] {
+    var buf = new Buffer()
+    buf.writeUint8(120)
+    buf.writeUint8(1)
+    var body = deflate_raw(data)
+    buf.writeBytes(body.data, body.length)
+    var ad = adler32_bytes(data)
+    buf.writeUint8((ad >> 24) & 255)
+    buf.writeUint8((ad >> 16) & 255)
+    buf.writeUint8((ad >> 8) & 255)
+    buf.writeUint8(ad & 255)
+    return buf.toArray()
+}
+
+/* 解析 zlib 容器：跳过 2 字节头，按裸流解析 */
+export function inflate(b: byte[]): byte[] {
+    if b == nil || b.length < 2 {
+        return new byte[](0)
+    }
+    var body = new byte[](b.length - 2)
+    var i = 0
+    while i < body.length {
+        body[i] = b[i + 2] & 255
+        i += 1
+    }
+    return inflate_raw(body)
 }
 
 export function is_zlib(b: byte[]): bool {

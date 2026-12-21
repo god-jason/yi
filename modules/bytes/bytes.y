@@ -9,7 +9,7 @@
 //   原地修改：fill / reverse / copy_into
 //   编解码：  to_hex / from_hex
 //
-// 所有名字以 bytes_ 前缀（与运行时 of_string 区分）。
+// 名字不带包名前缀：from_string / to_hex / index_of …
 // ============================================================================
 
 export function empty(n: int): byte[] {

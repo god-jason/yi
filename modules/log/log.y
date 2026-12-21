@@ -5,13 +5,15 @@
 // 当作日志器使用（结构匹配，无需显式 implements）。
 //
 //   interface Logger
-//   class DefaultLogger implements Logger   // 分级过滤 + 历史记录（默认实现）
-//   log_set_default(l) / log_default()       // 替换 / 读取全局默认日志
-//   log_debug/log_info/log_warn/log_error   // 便捷入口（走全局默认日志）
+//   class DefaultLogger        // 分级过滤 + 历史记录（默认实现）
+//   set_default(l) / default_logger()   // 替换 / 读取全局默认日志
 //
-// 用户可替换默认日志：
-//   log_set_default(new FileLogger(...))     // 自定义实现
-//   log_set_default(nil)                     // 复位为默认实现
+// 便捷入口是**变参 any**（格式串 + 实参，转义规则同 printf）：
+//   info("用户 %s 登录，耗时 %d ms", name, cost)
+//   debug("x=%d y=%.2f", x, y)
+//   warn / error 同理
+//
+// 名字不带包名前缀；方法名用 camelCase。
 // ============================================================================
 
 export enum LogLevel: int {
@@ -21,7 +23,7 @@ export enum LogLevel: int {
     ERROR = 3
 }
 
-export function log_level_name(lv: LogLevel): string {
+export function level_name(lv: LogLevel): string {
     var v = (int)lv
     if v == 0 {
         return "DEBUG"
@@ -35,7 +37,7 @@ export function log_level_name(lv: LogLevel): string {
     return "ERROR"
 }
 
-/* 日志器接口：实现这些方法即可被 log_set_default 接受 */
+/* 日志器接口：实现这些方法即可被 set_default 接受 */
 export interface Logger {
     debug(msg: string): void
     info(msg: string): void
@@ -49,7 +51,7 @@ export class DefaultLogger {
     var tag: string = ""
     var level: LogLevel = LogLevel.INFO
     var entries: Vector<string>
-    var history_limit: int = 256
+    var historyLimit: int = 256
 
     init(tag: string, level: LogLevel) {
         this.tag = tag
@@ -73,9 +75,9 @@ export class DefaultLogger {
         if !this.enabled(level) {
             return
         }
-        var line = "[" + log_level_name(level) + "] " + this.tag + ": " + msg
+        var line = "[" + level_name(level) + "] " + this.tag + ": " + msg
         print(line)
-        if this.entries.length >= this.history_limit {
+        if this.entries.length >= this.historyLimit {
             this.entries.remove(0)
         }
         this.entries.add(line)
@@ -112,38 +114,39 @@ export class DefaultLogger {
 /* ------------------------------------------------------------ 全局默认日志 */
 
 /* 当前默认日志器（nil 表示使用内置 DefaultLogger） */
-export var g_log_default: Logger = nil
+export var g_default_logger: Logger = nil
 
 /* 惰性创建内置默认日志器 */
-export function log_default(): Logger {
-    if g_log_default == nil {
-        g_log_default = new DefaultLogger("app", LogLevel.INFO)
+export function default_logger(): Logger {
+    if g_default_logger == nil {
+        g_default_logger = new DefaultLogger("app", LogLevel.INFO)
     }
-    return g_log_default
+    return g_default_logger
 }
 
 /* 替换全局默认日志；传 nil 复位为内置 DefaultLogger */
-export function log_set_default(l: Logger): void {
-    g_log_default = l
+export function set_default(l: Logger): void {
+    g_default_logger = l
 }
 
-/* 便捷入口：统一走全局默认日志 */
-export function log_debug(msg: string): void {
-    log_default().debug(msg)
+export function set_level(level: LogLevel): void {
+    default_logger().setLevel(level)
 }
 
-export function log_info(msg: string): void {
-    log_default().info(msg)
+/* ------------------------------------------------------------ 变参入口 */
+
+export function debug(format: string, ...args: any): void {
+    default_logger().debug(sprintf_va(format, args))
 }
 
-export function log_warn(msg: string): void {
-    log_default().warn(msg)
+export function info(format: string, ...args: any): void {
+    default_logger().info(sprintf_va(format, args))
 }
 
-export function log_error(msg: string): void {
-    log_default().error(msg)
+export function warn(format: string, ...args: any): void {
+    default_logger().warn(sprintf_va(format, args))
 }
 
-export function log_set_level(level: LogLevel): void {
-    log_default().setLevel(level)
+export function error(format: string, ...args: any): void {
+    default_logger().error(sprintf_va(format, args))
 }

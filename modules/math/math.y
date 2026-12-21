@@ -46,17 +46,17 @@ export function clamp(v: float, lo: float, hi: float): float {
 }
 
 /* 随机数种子（不调用时首次 random 会按时间自动播种） */
-export var g_math_seeded: int = 0
+export var g_seeded: int = 0
 
 export function seed(s: int): void {
     rt_rand_seed(s)
-    g_math_seeded = 1
+    g_seeded = 1
 }
 
 /* [0,1) 的伪随机浮点 */
 export function random(): float {
-    if g_math_seeded == 0 {
-        g_math_seeded = 1
+    if g_seeded == 0 {
+        g_seeded = 1
         rt_rand_seed(rt_time_seconds())
     }
     return (float)rt_rand_next() / 2147483647.0

@@ -25,6 +25,16 @@ function udpServer(): void {
     g_udp.sendTo(p.host, p.port, "udp:" + p.text())
 }
 
+function clientServer(l: TcpListener): void {
+    var st = l.acceptSync()
+    if st == nil {
+        return
+    }
+    var line = net_stream_read_line(st)
+    net_stream_write_text(st, "client:" + line + "\n")
+    st.close()
+}
+
 function unixServer(): void {
     var st = g_unix.acceptSync()
     if st == nil {
@@ -52,6 +62,18 @@ function main(): void {
     Thread.join(th)
     g_tcp.close()
     print("tcp listener closed " + (string)!g_tcp.isOpen())
+
+    /* --- 1b) TCPClient：面向对象客户端 */
+    var l2 = new TcpListener(0, 4)
+    var th2 = Thread.start(function(): void { clientServer(l2) })
+    var cst = new TCPClient("127.0.0.1", l2.port())
+    print("client connected " + (string)cst.isOpen())
+    cst.writeText("hello\n")
+    print("client reply " + cst.readLine())
+    cst.close()
+    Thread.join(th2)
+    l2.close()
+    print("client closed " + (string)!cst.isOpen())
 
     /* --- 2) UDP：服务端回显，客户端收到来源地址与端口 */
     g_udp = new UdpSocket("0.0.0.0", 0)

@@ -37,10 +37,10 @@ compiler/asm_riscv.y compiler/pe.y compiler/elf.y"
 LIBS="modules/core/array_ext.y modules/core/string_ext.y modules/fs/file_ext.y \
 modules/io/stream.y modules/fs/file_stream.y \
 modules/fs/path.y modules/fs/path_windows.y modules/log/log.y \
-modules/math/math_ext.y modules/os/os_info.y modules/os/os_info_windows.y \
+modules/math/math_ext.y modules/os/env.y modules/os/info.y modules/os/info_windows.y \
 modules/testing/testing.y modules/time/time_ext.y \
 modules/encoding/encoding.y modules/encoding/json.y modules/encoding/yaml.y \
-modules/encoding/base64.y"
+modules/crypto/base64.y"
 
 now_ns() { date +%s%N; }
 

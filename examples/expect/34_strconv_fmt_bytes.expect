@@ -11,6 +11,10 @@ fmt bytes 512 B 1.50 KB 1.00 MB 1.00 GB
 fmt pct 25.6% dur 1h02m03s 1m05s 9s
 fmt align [  ab  ][   x][x   ]
 fmt row [name      42]
+sprintf d/s/f 42|ok|3.14
+sprintf pad [   42][ab   ][00042][ff][10][101]
+sprintf pct 99% "a\\\"b"
+printf ok 7 @
 bytes len 6 hex 62616e fromHex hello
 bytes idx 2 last 4 cnt 3
 bytes cmp -1 eq 1 starts 1

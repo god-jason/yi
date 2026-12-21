@@ -18,6 +18,10 @@
 //           net_none.y（不支持）。
 // ============================================================================
 
+/* 说明：`net_*` 是平台层（套接字/地址）实现函数，保留前缀是为了与
+ * 面向对象的公开接口（Net / TcpListener / TCPClient / NetStream / UdpSocket）
+ * 以及子包里的同名封装（udp_bind / unix_listen …）区分。 */
+
 export class Net {
     static startup(): void {
         net_startup()
