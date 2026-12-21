@@ -415,5 +415,5 @@ export function sprintf(format: string, ...args: any): string {
 
 /* 格式化并输出到标准输出（不带换行，与 C 的 printf 一致） */
 export function printf(format: string, ...args: any): void {
-    rt_write_out(sprintf_va(format, args))
+    write_stdout(sprintf_va(format, args))
 }

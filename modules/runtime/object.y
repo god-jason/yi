@@ -10,7 +10,8 @@
 //
 // 运行时对象头的 [16] 是父类型描述符指针，"x is Object" 对任何类实例为真。
 //
-// rt_new_object(desc) 按类型描述符里的 size 分配并清零字段，是 new 的落点。
+// rt_new_object(desc) 按类型描述符里的 size 分配并清零字段，是 new 的落点；
+// rt_is_obj 判定指针是否为本分配器给出的对象块起点（ARC 的 retain/release 用）。
 // ============================================================================
 
 export class Object {
@@ -60,4 +61,18 @@ export function rt_new_object(desc: int): int {
         rt_desc_add(desc)
     }
     return p
+}
+
+/* 指针是否是本分配器给出的"对象块起点"。
+ * 装箱值、数据缓冲、内部指针的块标记不是 RT_OBJ_MAGIC，一律拒绝，
+ * 这样 ARC 的漏 retain / 多 release 只会造成泄漏，不会踩坏内存。 */
+function rt_is_obj(o: int): bool {
+    if o == 0 {
+        return false
+    }
+    var base = o - 16
+    if base < g_heap_lo || base >= g_heap_hi {
+        return false
+    }
+    return rt_mem_load(base, 8) == RT_OBJ_MAGIC
 }

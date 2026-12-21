@@ -1,5 +1,5 @@
 // ============================================================================
-// YI 运行时（YI 语言实现）—— 核心：启动、输出、断言、任务上下文
+// YI 运行时（YI 语言实现）—— 核心：启动、断言、任务上下文
 //
 // 设计说明：
 //   正式编译器不再使用 bootstrap/ 里的 C 运行时。codegen 把内置类型/内置函数
@@ -9,6 +9,7 @@
 //     * 内存分配与 memcpy/memset 等原语：mem.y；目标常量：const.y；
 //     * 字符串 → string.y，原生数组 → array.y，打印 → print.y，ARC → gc.y，
 //       any → any.y，类型判定 → reflect/type.y；
+//     * 标准输出/标准错误 → os 包的 write_stdout / write_stderr（os/io.y）；
 //     * 与系统交互只通过平台层（alloc/write/exit…，见 modules/os/plat_<os>.y）：
 //       Windows 走 msvcrt/kernel32 导入，Linux 走 rt_sys_call 系统调用。
 //
@@ -61,39 +62,14 @@ export function rt_init(): void {
     g_arc_free = 0
 }
 
-/* ---------------------------------------------------------------- 输出 */
-
-export function rt_write(fd: int, buf: int, n: int): void {
-    if n <= 0 {
-        return
-    }
-    write(fd, buf, n)
-}
-
-/* 写 YI 字符串（对象）到指定流：-11=stdout，-12=stderr */
-export function rt_write_str(fd: int, s: int): void {
-    if s == 0 {
-        return
-    }
-    rt_write(fd, rt_mem_load(s, 48), rt_mem_load(s, 32))
-}
-
-export function rt_write_out(s: int): void {
-    rt_write_str(-11, s)
-}
-
-export function rt_write_err(s: int): void {
-    rt_write_str(-12, s)
-}
-
 /* ---------------------------------------------------------------- 断言 */
 
 export function panic(msg: int): void {
-    rt_write_err("panic: ")
+    write_stderr("panic: ")
     if msg != 0 {
-        rt_write_err(msg)
+        write_stderr(rt_mem_as_string(msg))
     }
-    rt_write_err("\n")
+    write_stderr("\n")
     exit(2)
 }
 
@@ -101,10 +77,10 @@ export function assert(cond: int, msg: int): void {
     if cond != 0 {
         return
     }
-    rt_write_err("assertion failed: ")
+    write_stderr("assertion failed: ")
     if msg != 0 {
-        rt_write_err(msg)
+        write_stderr(rt_mem_as_string(msg))
     }
-    rt_write_err("\n")
+    write_stderr("\n")
     exit(1)
 }

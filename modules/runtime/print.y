@@ -18,12 +18,12 @@ var g_nl_buf: int = 0
 
 /* 打印字符串（不加换行） */
 export function prints(s: string): void {
-    rt_write(-11, rt_mem_load(s, 48), rt_mem_load(s, 32))
+    write_stdout(s)
 }
 
 /* 打印 C 字符串（运行时内部用） */
 export function print_cstr(p: int): void {
-    rt_write(-11, p, strlen(p))
+    write(-11, p, strlen(p))
 }
 
 /* 输出一个换行 */
@@ -32,7 +32,7 @@ function print_newline(): void {
         g_nl_buf = alloc(1)
         rt_mem_store8(g_nl_buf, 0, '\n')
     }
-    rt_write(-11, g_nl_buf, 1)
+    write(-11, g_nl_buf, 1)
 }
 
 /* 打印一组 any 值（空格分隔，不加换行） */
@@ -40,7 +40,7 @@ export function print(...v: any): void {
     var i = 0
     while i < v.length {
         if i > 0 {
-            rt_write_out(" ")
+            write_stdout(" ")
         }
         print_depth(rt_mem_ptr(v[i]), 0)
         i += 1
@@ -52,7 +52,7 @@ export function println(...v: any): void {
     var i = 0
     while i < v.length {
         if i > 0 {
-            rt_write_out(" ")
+            write_stdout(" ")
         }
         print_depth(rt_mem_ptr(v[i]), 0)
         i += 1
@@ -63,20 +63,20 @@ export function println(...v: any): void {
 /* 带嵌套深度的递归打印：容器元素逐层展开，深度到 0 的叶子只打印类型名 */
 export function print_depth(box: int, depth: int): void {
     if box == 0 {
-        rt_write_out("nil")
+        write_stdout("nil")
         return
     }
     var tag = rt_mem_load(box, 0)
     var v = rt_mem_load(box, 8)
     if tag == RtTag.Nil {
-        rt_write_out("nil")
+        write_stdout("nil")
         return
     }
     if tag == RtTag.Bool {
         if v != 0 {
-            rt_write_out("true")
+            write_stdout("true")
         } else {
-            rt_write_out("false")
+            write_stdout("false")
         }
         return
     }
@@ -94,31 +94,31 @@ export function print_depth(box: int, depth: int): void {
         return
     }
     if v == 0 {
-        rt_write_out("nil")
+        write_stdout("nil")
         return
     }
     var kind = rt_mem_load(v, 24)
     if kind == RtKind.String {
-        rt_write_out(v)
+        write_stdout(rt_mem_as_string(v))
         return
     }
     if kind == RtKind.Vector {
-        rt_write_out("[")
+        write_stdout("[")
         var n = rt_mem_load(v, 32)
         var d2 = rt_mem_load(v, 48)
         var i = 0
         while i < n {
             if i > 0 {
-                rt_write_out(", ")
+                write_stdout(", ")
             }
             print_depth(d2 + i * 16, depth + 1)
             i += 1
         }
-        rt_write_out("]")
+        write_stdout("]")
         return
     }
     if kind == RtKind.Map {
-        rt_write_out("{")
+        write_stdout("{")
         var c3 = rt_mem_load(v, 40)
         var d3 = rt_mem_load(v, 48)
         var first = 1
@@ -126,20 +126,20 @@ export function print_depth(box: int, depth: int): void {
         while i3 < c3 {
             if rt_mem_load(d3, i3 * 32) != -1 {
                 if first == 0 {
-                    rt_write_out(", ")
+                    write_stdout(", ")
                 }
                 first = 0
                 print_depth(d3 + i3 * 32, depth + 1)
-                rt_write_out(": ")
+                write_stdout(": ")
                 print_depth(d3 + i3 * 32 + 16, depth + 1)
             }
             i3 += 1
         }
-        rt_write_out("}")
+        write_stdout("}")
         return
     }
     if kind == RtKind.Set {
-        rt_write_out("Set{")
+        write_stdout("Set{")
         var c4 = rt_mem_load(v, 40)
         var d4 = rt_mem_load(v, 48)
         var first4 = 1
@@ -147,24 +147,24 @@ export function print_depth(box: int, depth: int): void {
         while i4 < c4 {
             if rt_mem_load(d4, i4 * 32) != -1 {
                 if first4 == 0 {
-                    rt_write_out(", ")
+                    write_stdout(", ")
                 }
                 first4 = 0
                 print_depth(d4 + i4 * 32, depth + 1)
             }
             i4 += 1
         }
-        rt_write_out("}")
+        write_stdout("}")
         return
     }
     if kind == RtKind.Buffer {
-        rt_write_out("<Buffer len=")
+        write_stdout("<Buffer len=")
         prints(itoa(rt_mem_load(v, 32)))
-        rt_write_out(">")
+        write_stdout(">")
         return
     }
     if kind == RtKind.File {
-        rt_write_out("<File>")
+        write_stdout("<File>")
         return
     }
     if kind == RtKind.Error {
@@ -172,26 +172,26 @@ export function print_depth(box: int, depth: int): void {
         if nm != 0 {
             print_cstr(nm)
         } else {
-            rt_write_out("Error")
+            write_stdout("Error")
         }
         var msg = rt_mem_load(v, 32)
         if msg != 0 {
-            rt_write_out("(")
+            write_stdout("(")
             prints(msg)
-            rt_write_out(")")
+            write_stdout(")")
         }
         return
     }
     if kind == RtKind.Event {
-        rt_write_out("<Event>")
+        write_stdout("<Event>")
         return
     }
     var tn = rt_type_name(v)
-    rt_write_out("<")
+    write_stdout("<")
     if tn != 0 {
         print_cstr(tn)
     } else {
-        rt_write_out("object")
+        write_stdout("object")
     }
-    rt_write_out(">")
+    write_stdout(">")
 }

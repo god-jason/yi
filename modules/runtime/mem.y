@@ -206,7 +206,7 @@ function rt_free_tab_init(): void {
     }
     var t = alloc(8 * 16)
     if t == 0 {
-        rt_write_out("yi: out of memory\n")
+        write_stdout("yi: out of memory\n")
         exit(2)
     }
     var i = 0
@@ -226,7 +226,7 @@ function rt_new_chunk(sz: int): int {
     }
     var p = alloc(blk)
     if p == 0 {
-        rt_write_out("yi: out of memory\n")
+        write_stdout("yi: out of memory\n")
         exit(2)
     }
     g_bump = p
@@ -274,7 +274,7 @@ export function rt_alloc(n: int): int {
         /* 超大块：单独向平台申请；长度记在旁表里，释放时归还平台层 */
         base = alloc(total)
         if base == 0 {
-            rt_write_out("yi: out of memory\n")
+            write_stdout("yi: out of memory\n")
             exit(2)
         }
         rt_mem_store(base, 0, -1)
@@ -390,7 +390,7 @@ function rt_big_rehash(oldTab: int, oldCap: int): void {
     }
     var t = alloc(ncap * 16)
     if t == 0 {
-        rt_write_out("yi: out of memory (big table)\n")
+        write_stdout("yi: out of memory (big table)\n")
         exit(2)
     }
     memset(t, 0, ncap * 16)

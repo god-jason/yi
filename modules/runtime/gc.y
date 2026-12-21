@@ -34,7 +34,7 @@ export function rt_release(o: int): void {
     if !rt_is_obj(o) {
         g_arc_bare += 1
         if g_arc_dbg != 0 {
-            rt_write_out("arc: non-object release\n")
+            write_stdout("arc: non-object release\n")
         }
         return
     }
@@ -43,7 +43,7 @@ export function rt_release(o: int): void {
         /* 已经归零还来 release：说明前面有地方多减了一次 */
         g_arc_over += 1
         if g_arc_dbg != 0 {
-            rt_write_out("arc: over-release\n")
+            write_stdout("arc: over-release\n")
         }
         return
     }
@@ -53,25 +53,11 @@ export function rt_release(o: int): void {
         return
     }
     if g_arc_dbg != 0 {
-        rt_write_out("arc: rc0\n")
+        write_stdout("arc: rc0\n")
     }
     if g_arc_free != 0 {
         rt_destroy(o)
     }
-}
-
-/* 指针是否是本分配器给出的"对象块起点"。
- * 装箱值、数据缓冲、内部指针的块标记不是 RT_OBJ_MAGIC，一律拒绝，
- * 这样 ARC 的漏 retain / 多 release 只会造成泄漏，不会踩坏内存。 */
-function rt_is_obj(o: int): bool {
-    if o == 0 {
-        return false
-    }
-    var base = o - 16
-    if base < g_heap_lo || base >= g_heap_hi {
-        return false
-    }
-    return rt_mem_load(base, 8) == RT_OBJ_MAGIC
 }
 
 /* 回收统计（--leak-check 观察用）：归零销毁次数 / 调用字段助手次数 */

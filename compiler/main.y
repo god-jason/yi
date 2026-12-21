@@ -1661,7 +1661,8 @@ function runMain(): void {
                                        osRoot + "modules/os/prog_" + target.os + ".y",
                                        osRoot + "modules/os/env_" + target.os + ".y",
                                        osRoot + "modules/os/prog.y",
-                                       osRoot + "modules/os/env.y"]
+                                       osRoot + "modules/os/env.y",
+                                       osRoot + "modules/os/io.y"]
         for of in osFiles {
             if fileExists(of) && !containsStr(files, of) {
                 files.add(of)

@@ -101,7 +101,7 @@ Linux 走 `rt_sys_call` 系统调用，裸机为静态堆 + 内存输出）；`r
 | `log` | `LogLevel` + **`Logger` 接口** + `DefaultLogger`；变参入口 `debug/info/warn/error("格式串", ...)`（any 实参），`set_default`/`set_level` 管理全局日志 |
 | `fs` | `fs.y`（`file_exists/read_text/write_text/read_bytes/...`）+ 平台实现 `fs_<os>.y`（`fs_open/fs_read/...` 原始操作）；`file.y`（`File` 文件流：`readText/readAll/writeText/appendText/pipe/lines`）、`ops.y`（`file_*_sync` 高层接口）、`path` 路径工具（`PATH_SEP`） |
 | `io` | `Reader/Writer/Seeker/Flusher/Closer/Stream` 接口、`MemoryStream`、缓冲流 |
-| `os` | `env`（`getenv/setenv/tempdir/homedir/env_or`）、`prog`（`argc/argv/args`）、`sys`（`exec/cwd/pid/now/sleep/rand_*`）、`plat`（分配/输出/退出），每个都有 `_<os>` 平台实现 |
+| `os` | `env`（`getenv/setenv/tempdir/homedir/env_or`）、`prog`（`argc/argv/args`）、`sys`（`exec/cwd/pid/now/sleep/rand_*`）、`io`（`write_stdout/write_stderr`）、`plat`（分配/输出/退出），每个都有 `_<os>` 平台实现 |
 | `encoding` | 子包：`codec.y`（**`Encoder`/`Decoder` 接口** + 注册表 `formats/encoder_for/transcode`）、`util.y`、`json` / `yaml` / `xml` |
 | `strconv` | 子包：`int.y`（`parse_int/atoi/itoa/itoa_base/is_int`）、`float.y`（`parse_float/atof/format_float/format_float6/format_float_g/format_sci/is_float`）、`bool.y`（`parse_bool/bool_text/is_bool`）、`quote.y`（`quote/unquote`）；数值/布尔与文本互转统一走这里 |
 | `fmt` | `printf` / `sprintf` + 宽度对齐、进制、千分位、字节单位、百分比、科学计数法、时长 |

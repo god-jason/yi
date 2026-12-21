@@ -194,9 +194,9 @@ codegen.y（AST → 抽象操作）
 
 | 文件 | 职责 |
 | --- | --- |
-| `core.y` | 启动、输出、`panic`/`assert`、内置错误类描述符登记（`rt_set_error_descs`） |
+| `core.y` | 启动、`panic`/`assert`、内置错误类描述符登记（`rt_set_error_descs`）；标准输出/错误在 `modules/os/io.y`（`write_stdout/write_stderr`） |
 | `const.y` | 目标常量 `PLATFORM`/`ARCH`（编译器注入初值） |
-| `object.y` | 对象基类 `Object`（所有类隐式继承：`toString/typeName/equals`）+ 对象分配 `rt_new_object`（按描述符 size 分配、字段清零、打对象块标记） |
+| `object.y` | 对象基类 `Object`（所有类隐式继承：`toString/typeName/equals`）+ 对象分配 `rt_new_object`（按描述符 size 分配、字段清零、打对象块标记）+ `rt_is_obj`（指针是否为对象块起点，ARC 用） |
 | `string.y` | 字符串类 `String`（构造/比较/拼接/查找/解析/格式化，原 `rt_string_*` 已并入） |
 | `mem.y` | 裸内存原语 `rt_mem_load/load8/store/store8/f64_bits/bits_f64/as_string/ptr/frame`（编译器直接内联成指令）+ 堆分配器 `rt_alloc/rt_free` + `memcpy/memset/memcmp/strlen`（纯 YI）+ 小工具 `mem_put_num`（十进制补零写入缓冲）/`mem_ld32`（读 C 结构体 32 位有符号字段） |
 | `any.y` | `any` 的装箱值类 `Any`（实例方法：`tag/value/set/copy/setAuto/text/isNil`）+ 全局 `rt_nil_box` |
@@ -213,6 +213,7 @@ codegen.y（AST → 抽象操作）
 | `modules/thread/thread*.y`（基础库） | 任务/线程：`rt_task_new`、`task_spawn/task_join` 与 `Thread`（Windows 走 CreateThread；Linux/裸机同步退化） |
 | `modules/os/prog_<os>.y`（基础库） | 入口参数解析 `plat_args`，公共部分 `prog.y`（`argc/argv/args`） |
 | `modules/os/env_<os>.y`（基础库） | 环境：`getenv/setenv/tempdir/homedir`，公共部分 `env.y`（`env_or`） |
+| `modules/os/io.y`（基础库） | 标准输出/错误：`write_stdout(s)` / `write_stderr(s)`（底层是平台层字节写 `write(fd,…)`） |
 | `modules/runtime/crt_<os>.y` | `memcpy`/`memset`/`memcmp`/`strlen`（Windows 转发 msvcrt，Linux/裸机为纯 YI 循环） |
 | `modules/fs/fs.y` + `fs_<os>.y`（基础库） | 文件系统：`file_*` 封装 + 平台原始操作 `fs_*` |
 | `modules/io/io.y`（基础库） | 字节流接口 `Stream`（`Reader/Writer/Seeker/Flusher/Closer` 聚合）与 `stream_*` 工具 |

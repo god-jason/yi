@@ -62,7 +62,7 @@ function rt_leak_grow(): void {
     }
     var t = alloc(ncap * 8)
     if t == 0 {
-        rt_write_out("yi: out of memory (leak table)\n")
+        write_stdout("yi: out of memory (leak table)\n")
         exit(2)
     }
     memset(t, 0, ncap * 8)
@@ -213,7 +213,7 @@ function rt_leak_write_name(p: int): void {
     while n < 48 && rt_mem_load8(p, n) != 0 {
         n += 1
     }
-    rt_write(-11, p, n)
+    write(-11, p, n)
 }
 
 /* 内置 kind → 类型名：见 type.y 的 rt_kind_name */
@@ -290,19 +290,19 @@ export function rt_leak_report(): void {
         }
         if c2 > 0 {
             if shown == 0 {
-                rt_write_out("yi: [leak] 类型分布：")
+                write_stdout("yi: [leak] 类型分布：")
             } else {
-                rt_write_out("，")
+                write_stdout("，")
             }
-            rt_write_out(rt_kind_name(q))
-            rt_write_out("×")
-            rt_write_out(itoa(c2))
+            write_stdout(rt_kind_name(q))
+            write_stdout("×")
+            write_stdout(itoa(c2))
             shown += 1
         }
         q += 1
     }
     if shown > 0 {
-        rt_write_out("\n")
+        write_stdout("\n")
     }
     /* 类分布：按类名（描述符 +32 的 C 字符串）统计前 12 种。
      * 只解引用 rt_new_object 登记过的描述符，绝不猜野指针。 */
@@ -362,23 +362,23 @@ export function rt_leak_report(): void {
         var np = rt_mem_load(names, j * 8)
         if np != 0 {
             if shown2 == 0 {
-                rt_write_out("yi: [leak] 类分布：")
+                write_stdout("yi: [leak] 类分布：")
             } else {
-                rt_write_out("，")
+                write_stdout("，")
             }
             rt_leak_write_name(np)
-            rt_write_out("×")
-            rt_write_out(itoa(rt_mem_load(nums, j * 8)))
+            write_stdout("×")
+            write_stdout(itoa(rt_mem_load(nums, j * 8)))
             shown2 += 1
         }
         j += 1
     }
     if shown2 > 0 {
         if otherCls > 0 {
-            rt_write_out("，其它×")
-            rt_write_out(itoa(otherCls))
+            write_stdout("，其它×")
+            write_stdout(itoa(otherCls))
         }
-        rt_write_out("\n")
+        write_stdout("\n")
     }
     print("yi: [leak] 说明：以上是启动基线之外仍未释放的块（全局变量持有属正常）；")
     print("yi: [leak]       循环引用不会被引用计数回收，需用 weak 手动断开。")

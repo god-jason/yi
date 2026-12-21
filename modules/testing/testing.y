@@ -136,21 +136,21 @@ export var g_test_done: int = 0
 export function test_begin(total: int): void {
     g_test_total = total
     g_test_done = 0
-    rt_write_out("运行测试 ")
-    rt_write_out(itoa(total))
-    rt_write_out(" 个")
+    write_stdout("运行测试 ")
+    write_stdout(itoa(total))
+    write_stdout(" 个")
     println()
 }
 
 export function test_step(): void {
     g_test_done += 1
-    rt_write_out(".")
+    write_stdout(".")
 }
 
 export function test_end(): void {
     println()
-    rt_write_out("通过 ")
-    rt_write_out(itoa(g_test_done))
-    rt_write_out(" 个测试")
+    write_stdout("通过 ")
+    write_stdout(itoa(g_test_done))
+    write_stdout(" 个测试")
     println()
 }
