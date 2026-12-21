@@ -1,4 +1,9 @@
 // 50 待办清单：CRUD + 过滤 + 排序 + 持久化（文本格式）
+
+
+import "strconv"
+import "fs"
+
 class Task {
     var id: int = 0
     var title: string = ""
@@ -117,20 +122,20 @@ class TodoList {
         for t in this.tasks {
             lines.add(t.serialize())
         }
-        file_write_lines_sync(path, lines)
+        fs.file_write_lines_sync(path, lines)
     }
 
     load(path: string): void {
         this.tasks = []
-        var lines = file_read_lines_sync(path)
+        var lines = fs.file_read_lines_sync(path)
         var maxId = 0
         for line in lines {
             var cells = line.split("|")
             if cells.length < 4 {
                 continue
             }
-            var id = atoi(cells[0])
-            var t = new Task(id, cells[3], atoi(cells[2]))
+            var id = strconv.atoi(cells[0])
+            var t = new Task(id, cells[3], strconv.atoi(cells[2]))
             if cells[1] == "1" {
                 t.done = true
             }
@@ -162,10 +167,10 @@ function main(): void {
     }
 
     var dir = "examples/build/tmp"
-    file_ensure_dir_sync(dir)
-    var path = path_join(dir, "todo.txt")
+    fs.file_ensure_dir_sync(dir)
+    var path = fs.path_join(dir, "todo.txt")
     list.save(path)
-    print("保存行数 " + (string)file_line_count_sync(path))
+    print("保存行数 " + (string)fs.file_line_count_sync(path))
 
     var other = new TodoList()
     other.load(path)

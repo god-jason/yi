@@ -55,16 +55,16 @@ export function alloc(n: int): int {
 export function free(p: int): void {
 }
 
-/* 输出：追加到内存缓冲（首次 4 KiB，不足则翻倍） */
-export function write(fd: int, buf: int, n: int): void {
+/* 输出：追加到内存缓冲（首次 4 KiB，不足则翻倍），返回追加的字节数 */
+export function write(fd: int, buf: int, n: int): int {
     if n <= 0 {
-        return
+        return 0
     }
     if g_none_out == 0 {
         g_none_out_cap = 4096
         g_none_out = alloc(g_none_out_cap)
         if g_none_out == 0 {
-            return
+            return 0
         }
     }
     if g_none_out_len + n > g_none_out_cap {
@@ -74,7 +74,7 @@ export function write(fd: int, buf: int, n: int): void {
         }
         var nb = alloc(nc)
         if nb == 0 {
-            return
+            return 0
         }
         if g_none_out_len > 0 {
             memcpy(nb, g_none_out, g_none_out_len)
@@ -84,6 +84,12 @@ export function write(fd: int, buf: int, n: int): void {
     }
     memcpy(g_none_out + g_none_out_len, buf, n)
     g_none_out_len = g_none_out_len + n
+    return n
+}
+
+/* 裸机没有输入设备 */
+export function read(fd: int, buf: int, n: int): int {
+    return 0
 }
 
 /* 停机：记录退出码后原地自旋（入口桩随后会 hlt） */

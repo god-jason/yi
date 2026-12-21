@@ -26,6 +26,8 @@
 //    class 的空闲链表，下次同尺寸分配直接复用 —— ARC 能真正回收内存的基础。
 // ============================================================================
 
+import "os"
+
 export function rt_mem_load(base: int, off: int): int {
     return 0
 }
@@ -204,10 +206,10 @@ function rt_free_tab_init(): void {
     if g_free_tab != 0 {
         return
     }
-    var t = alloc(8 * 16)
+    var t = os.alloc(8 * 16)
     if t == 0 {
-        write_stdout("yi: out of memory\n")
-        exit(2)
+        os.write_stdout("yi: out of memory\n")
+        os.exit(2)
     }
     var i = 0
     while i < 16 {
@@ -224,10 +226,10 @@ function rt_new_chunk(sz: int): int {
         blk = sz + 16
         g_mem_big += 1
     }
-    var p = alloc(blk)
+    var p = os.alloc(blk)
     if p == 0 {
-        write_stdout("yi: out of memory\n")
-        exit(2)
+        os.write_stdout("yi: out of memory\n")
+        os.exit(2)
     }
     g_bump = p
     g_bump_end = p + blk
@@ -247,7 +249,7 @@ export function rt_alloc(n: int): int {
     if need < 16 {
         need = 16
     }
-    heap_lock()
+    os.heap_lock()
     rt_free_tab_init()
     /* 块总长 = 16 字节头 + payload，size class 必须按总长选，
      * 否则下一块的块头会压掉本块 payload 的尾部 16 字节。 */
@@ -272,10 +274,10 @@ export function rt_alloc(n: int): int {
         g_live_bytes += sz
     } else {
         /* 超大块：单独向平台申请；长度记在旁表里，释放时归还平台层 */
-        base = alloc(total)
+        base = os.alloc(total)
         if base == 0 {
-            write_stdout("yi: out of memory\n")
-            exit(2)
+            os.write_stdout("yi: out of memory\n")
+            os.exit(2)
         }
         rt_mem_store(base, 0, -1)
         rt_big_put(base, total)
@@ -295,7 +297,7 @@ export function rt_alloc(n: int): int {
     if g_memleak != 0 {
         rt_leak_add(base)
     }
-    heap_unlock()
+    os.heap_unlock()
     var p = base + 16
     memset(p, 0, need)
     return p
@@ -340,7 +342,7 @@ export function rt_free(p: int): void {
     }
     /* 超大块（cls = -1）：以前直接丢弃，等于所有 >64KiB 缓冲永不回收 */
     if cls == -1 {
-        heap_lock()
+        os.heap_lock()
         var szb = rt_big_take(base)
         if szb > 0 {
             if g_live_bytes >= szb {
@@ -351,16 +353,16 @@ export function rt_free(p: int): void {
             if g_memleak != 0 {
                 rt_leak_del(base)
             }
-            free(base)
+            os.free(base)
         }
-        heap_unlock()
+        os.heap_unlock()
         return
     }
     if cls < 0 || cls > 12 {
         return
     }
     var sz = rt_class_size(cls)
-    heap_lock()
+    os.heap_lock()
     rt_mem_store(base, 8, rt_mem_load(g_free_tab, cls * 8))
     rt_mem_store(g_free_tab, cls * 8, base)
     if g_live_bytes >= sz {
@@ -371,7 +373,7 @@ export function rt_free(p: int): void {
     if g_memleak != 0 {
         rt_leak_del(base)
     }
-    heap_unlock()
+    os.heap_unlock()
 }
 
 /* -------------------------------------------------- 超大块登记表（base → 总长）
@@ -388,10 +390,10 @@ function rt_big_rehash(oldTab: int, oldCap: int): void {
     if oldCap > 0 {
         ncap = oldCap * 2
     }
-    var t = alloc(ncap * 16)
+    var t = os.alloc(ncap * 16)
     if t == 0 {
-        write_stdout("yi: out of memory (big table)\n")
-        exit(2)
+        os.write_stdout("yi: out of memory (big table)\n")
+        os.exit(2)
     }
     memset(t, 0, ncap * 16)
     g_big_tab = t

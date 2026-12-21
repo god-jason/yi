@@ -10,6 +10,8 @@
 //   is_float(s)                   是否浮点字面量
 // ============================================================================
 
+import "math"
+
 export function parse_float(s: string): float {
     var txt = s.trim()
     var i = 0
@@ -76,7 +78,7 @@ export function parse_float(s: string): float {
     }
     var v = intPart + frac / scale
     if exp != 0 {
-        v = v * pow10(exp)
+        v = v * math.pow10(exp)
     }
     if neg {
         return -v
@@ -104,7 +106,7 @@ export function format_float(v: float, prec: int): string {
         x = -x
     }
     var scaleInt = pow10_int(p)
-    var scaled = (int)round(x * (float)scaleInt)
+    var scaled = (int)math.round(x * (float)scaleInt)
     var ipart = scaled / scaleInt
     var fpart = scaled % scaleInt
     var out = (string)ipart

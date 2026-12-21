@@ -3,6 +3,7 @@
 // 目标为 windows 时自动参与编译（Go 风格后缀）。
 // ============================================================================
 
+import "os"
 /* 路径分隔符（Windows） */
 export const PATH_SEP: string = "\\"
 
@@ -30,9 +31,9 @@ export function path_is_abs(p: string): bool {
 
 /* Windows 用户主目录 */
 export function path_home(): string {
-    var h = getenv("USERPROFILE")
+    var h = os.getenv("USERPROFILE")
     if h.length == 0 {
-        h = getenv("HOMEDRIVE") + getenv("HOMEPATH")
+        h = os.getenv("HOMEDRIVE") + os.getenv("HOMEPATH")
     }
     return h
 }

@@ -12,6 +12,7 @@
 // 只是不做熵编码，压缩率等同于原样存放。
 // ============================================================================
 
+import "crypto"
 /* 裸 deflate 存储块流 */
 export function deflate_raw(data: byte[]): byte[] {
     var buf = new Buffer()
@@ -97,7 +98,7 @@ export function deflate(data: byte[]): byte[] {
     buf.writeUint8(1)
     var body = deflate_raw(data)
     buf.writeBytes(body)
-    var ad = adler32_bytes(data)
+    var ad = crypto.adler32_bytes(data)
     buf.writeUint8((ad >> 24) & 255)
     buf.writeUint8((ad >> 16) & 255)
     buf.writeUint8((ad >> 8) & 255)

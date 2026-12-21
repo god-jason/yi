@@ -398,7 +398,7 @@ export class String {
  * 供 split() 之类的接口返回 Vector<any> 元素时使用。 */
 function str_box(s: int): int {
     var b = rt_alloc(16)
-    rt_mem_store(b, 0, RtTag.Ref)
+    rt_mem_store(b, 0, reflect.RtTag.Ref)
     rt_mem_store(b, 8, rt_mem_ptr(s))
     return b
 }

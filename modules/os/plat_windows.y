@@ -15,6 +15,7 @@ extern function malloc(n: int): int
 extern function c_free(p: int): void
 extern function GetStdHandle(kind: int): int
 extern function WriteFile(h: int, buf: int, n: int, written: int, ov: int): int
+extern function ReadFile(h: int, buf: int, n: int, read: int, ov: int): int
 extern function ExitProcess(code: int): void
 extern function SetConsoleOutputCP(cp: int): int
 extern function SetConsoleCP(cp: int): int
@@ -26,6 +27,8 @@ extern function ReleaseMutex(h: int): int
 export var g_heap_mutex: int = 0
 /* WriteFile 的"已写字节数"缓冲区（首次写时建，避免每次输出都分配） */
 var g_write_done: int = 0
+/* ReadFile 的"已读字节数"缓冲区（同上） */
+var g_read_done: int = 0
 
 /* 启动初始化：把控制台输入/输出代码页切到 UTF-8（65001）。
  * 程序内部字符串一律 UTF-8，Windows 控制台默认 GBK，不切换就会乱码。 */
@@ -43,7 +46,10 @@ export function free(p: int): void {
     c_free(p)
 }
 
-export function write(fd: int, buf: int, n: int): void {
+export function write(fd: int, buf: int, n: int): int {
+    if n <= 0 {
+        return 0
+    }
     var h = GetStdHandle(fd)
     /* 已写字节数缓冲区只建一次：以前每次 write 都分配且不归还，
      * 每次输出都会漏一个堆块（--memleak 能直接看到）。 */
@@ -51,7 +57,24 @@ export function write(fd: int, buf: int, n: int): void {
         g_write_done = alloc(8)
         rt_mem_store(g_write_done, 0, 0)
     }
+    rt_mem_store(g_write_done, 0, 0)
     WriteFile(h, buf, n, g_write_done, 0)
+    return rt_mem_load(g_write_done, 0)
+}
+
+/* 读标准输入：返回实际读到的字节数（0 = EOF/无输入） */
+export function read(fd: int, buf: int, n: int): int {
+    if n <= 0 {
+        return 0
+    }
+    var h = GetStdHandle(fd)
+    if g_read_done == 0 {
+        g_read_done = alloc(8)
+        rt_mem_store(g_read_done, 0, 0)
+    }
+    rt_mem_store(g_read_done, 0, 0)
+    ReadFile(h, buf, n, g_read_done, 0)
+    return rt_mem_load(g_read_done, 0)
 }
 
 export function exit(code: int): void {

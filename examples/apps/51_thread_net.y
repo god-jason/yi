@@ -1,9 +1,15 @@
 // 综合测试：多线程 + 互斥锁 + 信号量 + 事件 + TCP 回环
+
+
+import "sync"
+import "net"
+import "thread"
+
 var g_counter: int = 0
-var g_mtx: Mutex
-var g_sem: Semaphore
-var g_evt: SyncEvent
-var g_server_ready: SyncEvent
+var g_mtx: sync.Mutex
+var g_sem: sync.Semaphore
+var g_evt: sync.SyncEvent
+var g_server_ready: sync.SyncEvent
 var g_echo: string = ""
 
 function workerAdd(): void {
@@ -18,30 +24,30 @@ function workerAdd(): void {
 }
 
 function serverThread(): void {
-    var srv = Net.listen(8899, 4)
+    var srv = net.Net.listen(8899, 4)
     if srv < 0 {
         print("listen failed")
         g_server_ready.set()
         return
     }
     g_server_ready.set()
-    var c = Net.accept(srv)
+    var c = net.Net.accept(srv)
     if c >= 0 {
-        var got = Net.recv(c, 256)
-        Net.send(c, "echo:" + got)
-        Net.close(c)
+        var got = net.Net.recv(c, 256)
+        net.Net.send(c, "echo:" + got)
+        net.Net.close(c)
     }
-    Net.close(srv)
+    net.Net.close(srv)
 }
 
 function main(): void {
     // --- 1) 互斥锁 + 4 个线程各加 20000 次
-    g_mtx = new Mutex()
-    g_sem = new Semaphore(0, 8)
+    g_mtx = new sync.Mutex()
+    g_sem = new sync.Semaphore(0, 8)
     var hs: Vector<int> = []
     var t = 0
     while t < 4 {
-        var h = Thread.start(function(): void { workerAdd() })
+        var h = thread.Thread.start(function(): void { workerAdd() })
         if h == 0 {
             print("thread start failed")
             return
@@ -57,14 +63,14 @@ function main(): void {
     }
     t = 0
     while t < hs.length {
-        Thread.join(hs[t])
+        thread.Thread.join(hs[t])
         t += 1
     }
     print("counter", g_counter)
     g_mtx.dispose()
 
     // --- 2) 事件：置位/等待/复位
-    g_evt = new SyncEvent(true, false)
+    g_evt = new sync.SyncEvent(true, false)
     print("event before", g_evt.wait(0))
     g_evt.set()
     print("event after", g_evt.wait(0))
@@ -73,25 +79,25 @@ function main(): void {
     g_evt.dispose()
 
     // --- 3) 线程 + TCP 回环：服务端线程 accept，主线程收发
-    Net.startup()
-    g_server_ready = new SyncEvent(false, false)
-    var sh = Thread.start(function(): void { serverThread() })
+    net.Net.startup()
+    g_server_ready = new sync.SyncEvent(false, false)
+    var sh = thread.Thread.start(function(): void { serverThread() })
     if sh == 0 {
         print("server thread failed")
         return
     }
     g_server_ready.wait(2000)
-    Thread.sleep(50)
-    var cli = Net.connect("127.0.0.1", 8899)
+    thread.Thread.sleep(50)
+    var cli = net.Net.connect("127.0.0.1", 8899)
     if cli < 0 {
         print("connect failed")
-        Thread.join(sh)
+        thread.Thread.join(sh)
         return
     }
-    Net.send(cli, "hello")
-    g_echo = Net.recv(cli, 256)
-    Net.close(cli)
-    Thread.join(sh)
+    net.Net.send(cli, "hello")
+    g_echo = net.Net.recv(cli, 256)
+    net.Net.close(cli)
+    thread.Thread.join(sh)
     print("echo", g_echo)
     g_server_ready.dispose()
     print("done")

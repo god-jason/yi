@@ -1,9 +1,14 @@
 // 48 统计：均值、中位数、众数、方差、标准差、分位数
+
+
+import "core"
+import "math"
+
 class Stats {
     var xs: Vector<int> = []
 
     init(xs: Vector<int>) {
-        this.xs = arr_sorted_ints(xs)
+        this.xs = core.arr_sorted_ints(xs)
     }
 
     count(): int {
@@ -11,14 +16,14 @@ class Stats {
     }
 
     sum(): int {
-        return arr_sum(this.xs)
+        return core.arr_sum(this.xs)
     }
 
     mean(): float {
         if this.xs.length == 0 {
             return 0.0
         }
-        return (float)arr_sum(this.xs) / (float)this.xs.length
+        return (float)core.arr_sum(this.xs) / (float)this.xs.length
     }
 
     median(): float {
@@ -66,7 +71,7 @@ class Stats {
     }
 
     stddev(): float {
-        return sqrt(this.variance())
+        return math.sqrt(this.variance())
     }
 
     percentile(p: int): float {
@@ -87,15 +92,15 @@ class Stats {
 
 function main(): void {
     var s = new Stats([7, 3, 9, 3, 12, 5, 8, 3, 15, 6])
-    print("样本 " + arr_join_ints(s.xs, ","))
+    print("样本 " + core.arr_join_ints(s.xs, ","))
     print("个数 " + (string)s.count())
     print("合计 " + (string)s.sum())
-    print("均值 " + (string)round_to(s.mean(), 3))
+    print("均值 " + (string)math.round_to(s.mean(), 3))
     print("中位数 " + (string)s.median())
     print("众数 " + (string)s.mode())
     print("极差 " + (string)s.range())
-    print("方差 " + (string)round_to(s.variance(), 3))
-    print("标准差 " + (string)round_to(s.stddev(), 3))
+    print("方差 " + (string)math.round_to(s.variance(), 3))
+    print("标准差 " + (string)math.round_to(s.stddev(), 3))
     print("P25 " + (string)s.percentile(25) + " P50 " + (string)s.percentile(50) +
           " P90 " + (string)s.percentile(90))
 

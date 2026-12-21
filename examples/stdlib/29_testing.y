@@ -1,4 +1,8 @@
 // 29 标准库 testing：断言集合与汇总
+
+
+import "core"
+
 class Calculator {
     var memory: int = 0
 
@@ -35,10 +39,10 @@ function main(): void {
     t.expectFalse(c.memory == 0, "记忆值非零")
 
     t.section("字符串与浮点")
-    t.expectStr(str_upper("yi"), "YI", "大写转换")
+    t.expectStr(core.str_upper("yi"), "YI", "大写转换")
     t.expectContains("hello world", "world", "包含子串")
     t.expectFloat(1.0 / 3.0, 0.333, 0.01, "浮点容差")
-    t.expectArrayInt(arr_sorted_ints([3, 1, 2]), [1, 2, 3], "排序结果")
+    t.expectArrayInt(core.arr_sorted_ints([3, 1, 2]), [1, 2, 3], "排序结果")
 
     // 故意制造一次失败，演示失败信息格式
     t.expectInt(c.add(1, 1), 3, "故意失败")

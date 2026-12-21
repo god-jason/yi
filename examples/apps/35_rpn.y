@@ -1,4 +1,8 @@
 // 35 逆波兰表达式计算器：栈 + 词法切分 + 双精度运算
+
+
+import "strconv"
+
 class EvalError {
     var message: string = ""
 
@@ -33,7 +37,7 @@ class Rpn {
             var c = tok.charCodeAt(0)
             var isNum = (c >= '0' && c <= '9') || (c == '-' && tok.length > 1)
             if isNum {
-                this.push(parse_float(tok))
+                this.push(strconv.parse_float(tok))
                 continue
             }
             if tok == "+" || tok == "-" || tok == "*" || tok == "/" {

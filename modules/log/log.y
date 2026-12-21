@@ -16,6 +16,9 @@
 // 名字不带包名前缀；方法名用 camelCase。
 // ============================================================================
 
+/* 格式化输出在 fmt 包（sprintf_va）：整包引入 */
+import "fmt"
+
 export enum LogLevel: int {
     DEBUG = 0
     INFO = 1
@@ -136,17 +139,17 @@ export function set_level(level: LogLevel): void {
 /* ------------------------------------------------------------ 变参入口 */
 
 export function debug(format: string, ...args: any): void {
-    default_logger().debug(sprintf_va(format, args))
+    default_logger().debug(fmt.sprintf_va(format, args))
 }
 
 export function info(format: string, ...args: any): void {
-    default_logger().info(sprintf_va(format, args))
+    default_logger().info(fmt.sprintf_va(format, args))
 }
 
 export function warn(format: string, ...args: any): void {
-    default_logger().warn(sprintf_va(format, args))
+    default_logger().warn(fmt.sprintf_va(format, args))
 }
 
 export function error(format: string, ...args: any): void {
-    default_logger().error(sprintf_va(format, args))
+    default_logger().error(fmt.sprintf_va(format, args))
 }

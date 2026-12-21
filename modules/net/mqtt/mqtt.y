@@ -17,6 +17,9 @@
 // next() 只返回 PUBLISH，其它包（SUBACK/PINGRESP）内部跳过。
 // ============================================================================
 
+/* 子包只带自己目录的文件：TCP 连接在父包 net 里，整包引入 */
+import "net"
+
 export class MqttMessage {
     var topic: string = ""
     var payload: string = ""

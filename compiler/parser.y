@@ -12,6 +12,9 @@
 //   类型：基本类型、泛型、function(A): R、Ptr<T>/&T、T[] / T[N] 原生数组
 // ============================================================================
 
+import "strconv"
+/* 整包导入：符号写「包名.名字」 */
+
 class TypeRef {
     var name: string = ""
     var args: Vector<TypeRef>
@@ -254,6 +257,23 @@ class Parser {
         return ""
     }
 
+    /* import ... from "路径" 的 from（不是关键字，按标识符文本匹配） */
+    expectFrom(): void {
+        if this.cur().isName() && this.cur().text == "from" {
+            this.i += 1
+            return
+        }
+        this.errHere("期望 'from'（import 语句）")
+    }
+
+    expectString(what: string): string {
+        if this.cur().kind == TokenKind.STRING {
+            return this.advance().text
+        }
+        this.errHere("期望字符串（" + what + "）")
+        return ""
+    }
+
     expectOp(s: string, what: string): void {
         if this.acceptOp(s) {
             return
@@ -294,6 +314,11 @@ class Parser {
         }
         if this.isName() || this.isWord("void") {
             text = this.advance().text
+            /* 模块限定的类型名：fs.File / crypto.Hash（包名只是定位用） */
+            while this.isOp(".") && this.peekTok(1).isName() {
+                this.i += 1
+                text = text + "." + this.advance().text
+            }
         } else {
             this.errHere("期望类型名")
             return new TypeRef("void")
@@ -473,27 +498,38 @@ class Parser {
             var kw = this.advance()
             var im = new Node("import", kw.line, kw.col)
             if this.cur().kind == TokenKind.STRING {
-                /* import "相对路径"：把源文件并入编译单元（驱动阶段处理） */
+                /* import "路径"：'./'、'../' 或 .y 结尾按相对文件，否则按包路径 */
                 im.text = this.advance().text
-            } else {
-                var nm = this.expectName("模块名")
-                while this.acceptOp(".") {
-                    nm = nm + "." + this.expectName("模块名")
+            } else if this.isOp("*") {
+                /* import * as 别名 from "包路径" */
+                this.i += 1
+                if !this.acceptWord("as") {
+                    this.errHere("期望 'as'（import * as 别名 from \"包路径\"）")
                 }
-                im.name = nm
-                if this.acceptWord("as") {
-                    im.op = this.expectName("模块别名")
-                }
-                /* 选择性导入：import pkg { a, b } */
-                if this.acceptOp("{") {
-                    while !this.atEnd() && !this.isOp("}") {
-                        im.kids.add(this.expectName("导入名"))
-                        if !this.acceptOp(",") {
-                            break
-                        }
+                im.flag = true
+                im.name = this.expectName("模块别名")
+                this.expectFrom()
+                im.text = this.expectString("模块路径")
+            } else if this.isOp("{") {
+                /* import { a, b as c } from "包路径" */
+                this.i += 1
+                while !this.atEnd() && !this.isOp("}") {
+                    var nmn = new Node("ident", this.cur().line, this.cur().col)
+                    nmn.text = this.expectName("导入名")
+                    nmn.name = nmn.text
+                    if this.acceptWord("as") {
+                        nmn.name = this.expectName("导入别名")
                     }
-                    this.expectOp("}", "选择性导入结束")
+                    im.kids.add(nmn)
+                    if !this.acceptOp(",") {
+                        break
+                    }
                 }
+                this.expectOp("}", "具名导入结束")
+                this.expectFrom()
+                im.text = this.expectString("模块路径")
+            } else {
+                this.errHere("import 后需要字符串路径、'*' 或 '{'")
             }
             this.acceptOp(";")
             return im
@@ -1467,7 +1503,7 @@ class Parser {
         if t.kind == TokenKind.FLOAT {
             this.i += 1
             var f = new Node("float", t.line, t.col)
-            f.fval = parse_float(t.text)
+            f.fval = strconv.parse_float(t.text)
             f.text = t.text
             return f
         }

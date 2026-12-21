@@ -11,6 +11,8 @@
 // TCP 不可定位：seek 恒返回 -1。close 之后套接字不可再用。
 // ============================================================================
 
+import "bytes"
+
 export class NetStream {
     var s: int = -1
     var closed: bool = false
@@ -94,7 +96,7 @@ export class NetStream {
 
 /* 一次写出文本，返回写出的字节数（失败 -1） */
 export function net_stream_write_text(st: NetStream, text: string): int {
-    var b: byte[] = from(text)
+    var b: byte[] = bytes.from(text)
     return st.write(b)
 }
 

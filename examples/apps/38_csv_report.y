@@ -1,4 +1,10 @@
 // 38 CSV 报表：解析、汇总、格式化输出与写文件
+
+
+import "strconv"
+import "fs"
+import "core"
+
 class Row {
     var name: string = ""
     var dept: string = ""
@@ -27,7 +33,7 @@ function parseRow(line: string): Row {
         dept = cells[1]
     }
     if cells.length > 2 {
-        salary = atoi(cells[2])
+        salary = strconv.atoi(cells[2])
     }
     return new Row(name, dept, salary)
 }
@@ -44,8 +50,8 @@ function main(): void {
 
     var total = 0
     for r in rows {
-        print("  " + str_pad_right(r.name, 6, " ") + str_pad_right(r.dept, 6, " ") +
-              str_pad_left((string)r.salary, 7, " "))
+        print("  " + core.str_pad_right(r.name, 6, " ") + core.str_pad_right(r.dept, 6, " ") +
+              core.str_pad_left((string)r.salary, 7, " "))
         total += r.salary
     }
     print("薪资合计 " + (string)total)
@@ -83,8 +89,8 @@ function main(): void {
         out = out + r.text() + "\n"
     }
     var path = "examples/build/tmp/report.csv"
-    file_ensure_dir_sync("examples/build/tmp")
-    file_write_text_sync(path, out)
-    print("写文件行数 " + (string)file_line_count_sync(path))
-    print("文件里含研发 " + (string)(file_read_or_sync(path, "").contains("研发")))
+    fs.file_ensure_dir_sync("examples/build/tmp")
+    fs.file_write_text_sync(path, out)
+    print("写文件行数 " + (string)fs.file_line_count_sync(path))
+    print("文件里含研发 " + (string)(fs.file_read_or_sync(path, "").contains("研发")))
 }

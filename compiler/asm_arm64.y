@@ -13,6 +13,9 @@
 // 9=ADD 低 12 位、5=分支 imm26、6=条件分支 imm19。
 // ============================================================================
 
+import "strconv"
+/* 整包导入：符号写「包名.名字」 */
+
 class A64Fixup {
     var sec: CoffSec
     var off: int = 0
@@ -82,7 +85,7 @@ class Arm64Asm {
             return 31
         }
         if n.length > 1 && (n.charCodeAt(0) == 'x' || n.charCodeAt(0) == 'w') {
-            return atoi(n.substring(1, n.length - 1))
+            return strconv.atoi(n.substring(1, n.length - 1))
         }
         return -1
     }
@@ -90,7 +93,7 @@ class Arm64Asm {
     dregNum(name: string): int {
         var n = name
         if n.length > 1 && n.charCodeAt(0) == 'd' {
-            return atoi(n.substring(1, n.length - 1))
+            return strconv.atoi(n.substring(1, n.length - 1))
         }
         return -1
     }
@@ -223,7 +226,7 @@ class Arm64Asm {
                 }
                 p += 1
             }
-            var n = atoi(this.trim(ln.substring(p, ln.length - p)))
+            var n = strconv.atoi(this.trim(ln.substring(p, ln.length - p)))
             var align = 1
             while n > 0 {
                 align = align * 2
@@ -236,7 +239,7 @@ class Arm64Asm {
             var v = this.trim(ln.substring(5, ln.length - 5))
             var off = this.curOff()
             if this.isNumber(v) {
-                var q = atoi(v)
+                var q = strconv.atoi(v)
                 this.cur.data.writeUint32LE(q & 0xFFFFFFFF)
                 this.cur.data.writeUint32LE((q >> 32) & 0xFFFFFFFF)
             } else {
@@ -248,7 +251,7 @@ class Arm64Asm {
         }
         if ln.startsWith(".double") {
             var t = this.trim(ln.substring(7, ln.length - 7))
-            var bits = rt_mem_f64_bits(parse_float(t))
+            var bits = rt_mem_f64_bits(strconv.parse_float(t))
             this.cur.data.writeUint32LE(bits & 0xFFFFFFFF)
             this.cur.data.writeUint32LE((bits >> 32) & 0xFFFFFFFF)
             return
@@ -265,7 +268,7 @@ class Arm64Asm {
             return
         }
         if ln.startsWith(".word") || ln.startsWith(".long") {
-            var wv = atoi(this.trim(ln.substring(5, ln.length - 5)))
+            var wv = strconv.atoi(this.trim(ln.substring(5, ln.length - 5)))
             this.cur.data.writeUint32LE(wv & 0xFFFFFFFF)
             return
         }
@@ -349,7 +352,7 @@ class Arm64Asm {
         if !this.isNumber(t) {
             return -999999
         }
-        return atoi(t)
+        return strconv.atoi(t)
     }
 
     /* ------------------------------------------------------------ 指令 */
@@ -805,7 +808,7 @@ class Arm64Asm {
         var i = 0
         while i < v.length {
             if v.charCodeAt(i) == '|' {
-                return atoi(v.substring(i + 1, v.length - i - 1))
+                return strconv.atoi(v.substring(i + 1, v.length - i - 1))
             }
             i += 1
         }

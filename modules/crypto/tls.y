@@ -15,6 +15,7 @@
 // 尚未实现，因此还不具备真正加密会话的能力。
 // ============================================================================
 
+import "os"
 export var TLS_CCS: int = 20
 export var TLS_ALERT: int = 21
 export var TLS_HANDSHAKE: int = 22
@@ -96,7 +97,7 @@ export function tls_client_hello(host: string): byte[] {
     hs.writeUint8(3)
     hs.writeUint8(3)                       /* legacy_version TLS 1.2 */
     /* 32 字节随机数：时间 + 递增序列（仅占位，不用于安全） */
-    var t = now()
+    var t = os.now()
     var i = 0
     while i < 32 {
         hs.writeUint8((t + i * 37) & 255)

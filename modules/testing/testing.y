@@ -4,6 +4,9 @@
 // 配合 xxx_test.y 与 --test 使用：test "名字" { ... } 块由测试运行器调用。
 // ============================================================================
 
+import "strconv"
+import "os"
+
 /* 整数数组 -> "a,b,c"（断言失败信息用，本模块自包含） */
 export function test_join_ints(xs: Vector<int>): string {
     var out = ""
@@ -136,21 +139,21 @@ export var g_test_done: int = 0
 export function test_begin(total: int): void {
     g_test_total = total
     g_test_done = 0
-    write_stdout("运行测试 ")
-    write_stdout(itoa(total))
-    write_stdout(" 个")
+    os.write_stdout("运行测试 ")
+    os.write_stdout(strconv.itoa(total))
+    os.write_stdout(" 个")
     println()
 }
 
 export function test_step(): void {
     g_test_done += 1
-    write_stdout(".")
+    os.write_stdout(".")
 }
 
 export function test_end(): void {
     println()
-    write_stdout("通过 ")
-    write_stdout(itoa(g_test_done))
-    write_stdout(" 个测试")
+    os.write_stdout("通过 ")
+    os.write_stdout(strconv.itoa(g_test_done))
+    os.write_stdout(" 个测试")
     println()
 }

@@ -1,4 +1,8 @@
 // 20 循环模式：九九表、金字塔、菱形、斐波那契三角
+
+
+import "core"
+
 function main(): void {
     print("九九乘法表（下三角）")
     for i in 1..=9 {
@@ -18,17 +22,17 @@ function main(): void {
             pad = pad + " "
             k += 1
         }
-        var stars = str_repeat("*", row * 2 - 1)
+        var stars = core.str_repeat("*", row * 2 - 1)
         print(pad + stars)
     }
 
     print("菱形")
     for row in 1..=n {
-        print(str_repeat(" ", n - row) + str_repeat("#", row * 2 - 1))
+        print(core.str_repeat(" ", n - row) + core.str_repeat("#", row * 2 - 1))
     }
     for row in 1..n {
         var r = n - row
-        print(str_repeat(" ", n - r) + str_repeat("#", r * 2 - 1))
+        print(core.str_repeat(" ", n - r) + core.str_repeat("#", r * 2 - 1))
     }
 
     print("斐波那契前 12 项")

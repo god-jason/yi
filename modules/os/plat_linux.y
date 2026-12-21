@@ -62,22 +62,34 @@ export function free(p: int): void {
     /* 只增不回收：编译器进程生命周期短，避免引入空闲链表 */
 }
 
-export function write(fd: int, buf: int, n: int): void {
+export function write(fd: int, buf: int, n: int): int {
     var f = fd
     if f < 0 {
-        /* -11 → 1（stdout），-12 → 2（stderr） */
+        /* -10 → 0（stdin），-11 → 1（stdout），-12 → 2（stderr） */
         f = 0 - f - 10
     }
+    var done = 0
     var left = n
     var p = buf
     while left > 0 {
         var w = rt_sys_call(1, f, p, left, 0, 0, 0)
         if w <= 0 {
-            return
+            break
         }
         p = p + w
         left = left - w
+        done += w
     }
+    return done
+}
+
+/* 读标准输入：返回实际读到的字节数（0 = EOF） */
+export function read(fd: int, buf: int, n: int): int {
+    var f = fd
+    if f < 0 {
+        f = 0 - f - 10
+    }
+    return rt_sys_call(0, f, buf, n, 0, 0, 0)
 }
 
 export function exit(code: int): void {

@@ -13,6 +13,9 @@
 // 其中 string 编码为 u32 长度 + 原始字节。
 // ============================================================================
 
+import "fs"
+/* 整包导入：符号写「包名.名字」 */
+
 /* 字符串读写（带长度前缀；逐字节写入，两种运行时都支持） */
 function yar_writeStr(b: Buffer, s: string): void {
     b.writeUint32LE(s.length)
@@ -81,10 +84,10 @@ class YarCache {
         if slash > 0 {
             var parent = this.dir.substring(0, slash)
             if parent.length > 0 && !fileExists(parent) {
-                file_mkdir(parent)
+                fs.file_mkdir(parent)
             }
         }
-        file_mkdir(this.dir)
+        fs.file_mkdir(this.dir)
     }
 
     pathOf(unit: string, target: string): string {

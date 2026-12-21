@@ -16,6 +16,10 @@
 // 但格式完全合法，可被常见工具解码）。
 // ============================================================================
 
+import "bytes"
+import "crypto"
+import "compress"
+
 export class Image {
     var w: int = 0
     var h: int = 0
@@ -167,7 +171,7 @@ export function img_encode_ppm(img: Image): byte[] {
     buf.writeUint8(54)
     buf.writeUint8(10)
     var header = (string)img.w + " " + (string)img.h + "\n255\n"
-    var hb = from(header)
+    var hb = bytes.from(header)
     img_appendBytes(buf, hb, 0, hb.length)
     var i = 0
     while i < img.pix.length {
@@ -346,13 +350,13 @@ export function img_decode_bmp(b: byte[]): Image {
 
 function img_pngChunk(buf: Buffer, type: string, data: byte[]): void {
     img_writeU32BE(buf, data.length)
-    var t = from(type)
+    var t = bytes.from(type)
     var crcBuf = new Buffer()
     img_appendBytes(crcBuf, t, 0, t.length)
     img_appendBytes(crcBuf, data, 0, data.length)
     img_appendBytes(buf, t, 0, t.length)
     img_appendBytes(buf, data, 0, data.length)
-    img_writeU32BE(buf, crc32_bytes(crcBuf.bytes()))
+    img_writeU32BE(buf, crypto.crc32_bytes(crcBuf.bytes()))
 }
 
 export function img_encode_png(img: Image): byte[] {
@@ -393,7 +397,7 @@ export function img_encode_png(img: Image): byte[] {
         }
         y += 1
     }
-    img_pngChunk(buf, "IDAT", deflate(raw.bytes()))
+    img_pngChunk(buf, "IDAT", compress.deflate(raw.bytes()))
     img_pngChunk(buf, "IEND", new byte[](0))
     return buf.bytes()
 }
@@ -410,7 +414,7 @@ export function img_decode_png(b: byte[]): Image {
     var done = false
     while !done && i + 8 <= b.length {
         var len = img_readU32BE(b, i)
-        var typ = to_string(slice(b, i + 4, 4))
+        var typ = bytes.to_string(bytes.slice(b, i + 4, 4))
         var dataOff = i + 8
         if typ == "IHDR" {
             w = img_readU32BE(b, dataOff)
@@ -436,7 +440,7 @@ export function img_decode_png(b: byte[]): Image {
     } else if colorType == 0 {
         bytesPerPixel = 1
     }
-    var raw = inflate(idat.bytes())
+    var raw = compress.inflate(idat.bytes())
     var img = new Image(w, h)
     var stride = w * bytesPerPixel + 1
     var y = 0
@@ -543,5 +547,5 @@ export function img_crop(img: Image, sx: int, sy: int, cw: int, ch: int): Image 
 
 /* 图像指纹（用于测试/校验）：FNV-1a over 像素 */
 export function img_checksum(img: Image): int {
-    return fnv1a_bytes(img.pix)
+    return crypto.fnv1a_bytes(img.pix)
 }

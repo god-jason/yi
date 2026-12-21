@@ -15,6 +15,9 @@
 //             重定位项（REL32 / ADDR64），交给链接器处理。
 // ============================================================================
 
+import "strconv"
+/* 整包导入：符号写「包名.名字」 */
+
 /* 待定符号引用：在 fix.sec 的 fix.off 处需要写入目标的地址 */
 class Fixup {
     var sec: CoffSec
@@ -199,7 +202,7 @@ class X64Asm {
             n = n.substring(1, n.length - 1)
         }
         if n.startsWith("xmm") {
-            return atoi(n.substring(3, n.length - 3))
+            return strconv.atoi(n.substring(3, n.length - 3))
         }
         return -1
     }
@@ -279,7 +282,7 @@ class X64Asm {
     }
 
     immValue(s: string): int {
-        return atoi(s.substring(1, s.length - 1))
+        return strconv.atoi(s.substring(1, s.length - 1))
     }
 
     isMem(s: string): bool {
@@ -305,7 +308,7 @@ class X64Asm {
         if p == 0 {
             return 0
         }
-        return atoi(s.substring(0, p))
+        return strconv.atoi(s.substring(0, p))
     }
 
     /* 内存操作数的基址寄存器名：off(%base) 或 off(%base,%index) 的第一个 */
@@ -805,7 +808,7 @@ class X64Asm {
                 }
                 p += 1
             }
-            var n = atoi(this.trim(ln.substring(p, ln.length - p)))
+            var n = strconv.atoi(this.trim(ln.substring(p, ln.length - p)))
             var align = 1
             while n > 0 {
                 align = align * 2
@@ -817,8 +820,8 @@ class X64Asm {
         if ln.startsWith(".quad") {
             var v = this.trim(ln.substring(5, ln.length - 5))
             if this.isNumber(v) {
-                this.cur.data.writeUint32LE(atoi(v) & 0xFFFFFFFF)
-                this.cur.data.writeUint32LE((atoi(v) >> 32) & 0xFFFFFFFF)
+                this.cur.data.writeUint32LE(strconv.atoi(v) & 0xFFFFFFFF)
+                this.cur.data.writeUint32LE((strconv.atoi(v) >> 32) & 0xFFFFFFFF)
             } else {
                 var off = this.cur.data.length()
                 this.cur.data.writeUint32LE(0)
@@ -829,7 +832,7 @@ class X64Asm {
         }
         if ln.startsWith(".double") {
             var t = this.trim(ln.substring(7, ln.length - 7))
-            var bits = rt_mem_f64_bits(parse_float(t))
+            var bits = rt_mem_f64_bits(strconv.parse_float(t))
             this.cur.data.writeUint32LE(bits & 0xFFFFFFFF)
             this.cur.data.writeUint32LE((bits >> 32) & 0xFFFFFFFF)
             return
@@ -848,7 +851,7 @@ class X64Asm {
         }
         if ln.startsWith(".byte") {
             var t2 = this.trim(ln.substring(5, ln.length - 5))
-            this.cur.data.writeUint8(atoi(t2) & 255)
+            this.cur.data.writeUint8(strconv.atoi(t2) & 255)
             return
         }
         /* 其余指示（.def/.type/.scl/.endef 等）忽略 */
@@ -1218,7 +1221,7 @@ class X64Asm {
         var i = 0
         while i < v.length {
             if v.charCodeAt(i) == '|' {
-                return atoi(v.substring(i + 1, v.length - i - 1))
+                return strconv.atoi(v.substring(i + 1, v.length - i - 1))
             }
             i += 1
         }

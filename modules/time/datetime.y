@@ -227,7 +227,7 @@ export class Date {
 
     /* 时间戳（毫秒）→ 本地日期 */
     static function fromMillis(ms: int): Date {
-        var tm = localtime(ms / 1000)
+        var tm = os.localtime(ms / 1000)
         return new Date(mem_ld32(tm, 20) + 1900, mem_ld32(tm, 16) + 1, mem_ld32(tm, 12))
     }
 
@@ -496,7 +496,7 @@ export class Time {
 
     /* 时间戳（毫秒）→ 本地时刻 */
     static function fromMillis(ms: int): Time {
-        var tm = localtime(ms / 1000)
+        var tm = os.localtime(ms / 1000)
         var frac = ms % 1000
         if frac < 0 {
             frac += 1000

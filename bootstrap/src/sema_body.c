@@ -209,6 +209,20 @@ static Type *member_access(Sema *S, Node *n) {
         Type *et = enum_member(S, obj, n);
         if (et) return et;
     }
+    /* 模块限定的枚举常量：pkg.Enum.Item */
+    if (obj->kind == N_MEMBER && obj->a != NULL && obj->a->kind == N_IDENT) {
+        Sym *ms = (Sym *)map_get(&S->global->names, obj->a->name);
+        if (ms && ms->kind == SYM_MODULE) {
+            char buf[256];
+            snprintf(buf, sizeof(buf), "%s.%s", obj->name, n->name);
+            Sym *item = (Sym *)map_get(&S->global->names, buf);
+            if (item && item->kind == SYM_ENUM_ITEM) {
+                n->sym = item;
+                n->type = item->type;
+                return item->type;
+            }
+        }
+    }
     Type *ot = sema_expr(S, obj);
     if (!ot) return S->t_err;
 
@@ -225,6 +239,11 @@ static Type *member_access(Sema *S, Node *n) {
         else prefix = mod;
         snprintf(buf, sizeof(buf), "%s.%s", prefix, n->name);
         Sym *fn = (Sym *)map_get(&S->global->names, buf);
+        if (!fn) {
+            /* 别名.成员：内建命名空间里没有时，回退到同名全局符号
+             * （modules/<包>/ 里定义的 YI 函数/变量，stage-0 不区分包） */
+            fn = (Sym *)map_get(&S->global->names, n->name);
+        }
         if (!fn) {
             terr(S, n, "E3033", "模块 '%s' 没有成员 '%s'", mod, n->name);
             return S->t_err;

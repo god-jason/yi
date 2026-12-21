@@ -8,6 +8,8 @@
 // 不把整个文件一次性读进内存。
 // ============================================================================
 
+import "io"
+
 /* 每次读写的块大小 */
 export function file_chunk(): int {
     return 8192
@@ -107,9 +109,9 @@ export function file_write_lines_sync(path: string, lines: Vector<string>): void
     var w = new BufferedWriter(fs, file_chunk())
     var i = 0
     while i < lines.length {
-        write_text(w, lines[i])
+        io.write_text(w, lines[i])
         if i + 1 < lines.length {
-            write_text(w, "\n")
+            io.write_text(w, "\n")
         }
         i += 1
     }
@@ -171,7 +173,7 @@ export function file_append_line_sync(path: string, line: string): void {
         return
     }
     var w = new BufferedWriter(fs, file_chunk())
-    write_text(w, line + "\n")
+    io.write_text(w, line + "\n")
     w.flush()
     w.close()
 }

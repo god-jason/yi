@@ -73,23 +73,61 @@ bash debugger/build.sh linux           # 另出 bin/ydb-linux + bin/ydbd-linux
 ## 三、运行时与标准库
 
 `modules/runtime/` 与 `modules/collection/` 是**基础库**，编译任何程序时都自动并入
-（**不需要 import**）：`runtime` 提供 `Object`（所有类的隐式基类）、`String`（基础类型
+（**不需要 import**）；其余包（`os`/`fs`/`io`/`strconv`/`math`/`reflect`/`log`…）都要用
+`import` 引入，语法模仿 ES6：
+
+```yi
+import "fs"                                      // 整体导入：fs.file_exists(...)
+import * as fs2 from "fs"                        // 别名导入：fs2.file_exists(...)
+import "net/http"                                // 子包导入（整个子目录）：http.http_reason(...)
+import { file_exists, file_rename as rn } from "fs"   // 选择性导入：file_exists(...) / rn(...)
+```
+
+**整体导入/别名导入时，成员一律用「模块名.」做前缀**（模块名 = 包路径末段：`"fs"` → `fs.`，
+`"net/http"` → `http.`）；裸写模块里的符号会报 `S0068`/`S0069` 并提示改法。选择性导入后的
+裸名才可直接使用，函数、变量、类和枚举都能选择性导入。**这条规则对 `modules/` 下的库代码
+同样适用**：只有本包内可以裸写，跨包（除 runtime/collection 基础库）一律写前缀。前缀后面
+可以取包里的函数、变量和类，类还能出现在类型位置与 `new` 里，枚举写成 `包名.枚举名.成员`：
+
+```yi
+import "fs"
+import "log"
+
+var f: fs.File = fs.File.open("a.txt")   // fs.File：模块里的类
+print(fs.file_exists("a.txt"))           // fs.file_exists：模块里的函数
+print((int)log.LogLevel.WARN)            // log.LogLevel.WARN：模块里的枚举
+
+// 也可以选择性导入，之后写裸名
+import { file_write_text, File } from "fs"
+```
+
+包路径只用于**定位目录**：`import "fs"` 取 `modules/fs/` 整个包，`import "net/http"` 取
+`modules/net/http/` 整个子包（该目录下所有 `.y` 一起编译，但不递归子目录）。指向包内某个
+文件的写法（如 `import "reflect/type"`）是错的——同一包里的文件本就互相可见，直接
+`import "reflect"` 即可。包目录先查当前工程的 `modules/`，找不到再查编译器目录的
+`modules/`；`./`、`../` 开头或以 `.y` 结尾的字符串按**相对文件**并入。`runtime` 内部
+会 import `os`/`strconv`/`reflect`，这些依赖会跟着运行时自动进来。
+
+**同目录即同一工程单元**：入口文件所在目录若存在 `y.mod`（或 `yi.mod`），该目录下的
+所有 `.y` 会一起编译，文件之间不需要互相 `import` 就能使用对方的非 `private` 定义
+（类似 Go 的包内可见性）。没有 `y.mod` 的目录（如 `examples/`）不做自动并入，避免
+多个示例的 `main` 互相冲突。
+
+`runtime` 提供 `Object`（所有类的隐式基类）、`String`（基础类型
 `string` 的运行时类，构造用 `String.fromCString/alloc`，数值/布尔与文本互转在
 `strconv` 包）、
 `Array<T>`（原生数组 `type[]` / `type[n]`）、`Error`、`Event`、`Any`（`any` 的装箱值类，实例方法 `tag/value/set/copy/setAuto/text`）、裸内存原语（`mem.y` 的 `rt_mem_*`，由编译器直接内联成机器
 指令）、`panic/assert`、打印、`--memleak` 泄漏检测（`memleak.y`）、引用计数回收
-（`gc.y` 的 `rt_retain/rt_release/rt_destroy`）、启动与参数解析；`os` 包
-（同样自动并入）提供平台层与系统实现：按目标系统选择的 `plat_<os>.y`（堆分配、输出、停机、
-内存原语、任务线程）与 `sys_<os>.y`（文件/进程/时间/随机数；Windows 走 msvcrt/kernel32 导入，
-Linux 走 `rt_sys_call` 系统调用，裸机为静态堆 + 内存输出）；`reflect` 包的 `type.y` 提供
-`RtKind/RtOff/RtTag/RtMetaTag` 与类型判定；`runtime` 的 `buffer.y` 提供 `Buffer`
-（可增长字节缓冲，数值写入默认大端、另有 `writeUint*LE` 小端接口，也是多段字符串
-拼接的内部工具）；`collection` 提供容器类 `Vector<T>`（装箱动态数组）、`Set<T>`、
-`Map<K,V>`、`List<T>`。这些基础包编进各自单元、
+（`gc.y` 的 `rt_retain/rt_release/rt_destroy`）、启动与参数解析；`collection` 提供容器类
+`Vector<T>`（装箱动态数组）、`Set<T>`、`Map<K,V>`、`List<T>`。这些基础包编进各自单元、
 符号按包前缀区分，因此每个程序都是"自带基础库"的独立产物。
 
-`modules/` 下每个一级目录是一个**包**，符号带包名前缀（`_YI_F_<包>_<名>` 等），
-跨包同名不冲突。**除 `runtime` 外，顶层声明默认只在包内可见，跨包使用必须显式
+`modules/` 下每个一级目录是一个**包**，编译生成的符号一律带包名：
+函数 `_YI_F_<包>_<名>`、方法 `_YI_M_<包>_<类>_<方法>`、类型描述符 `_YI_T_<包>_<类>`、
+虚表 `_YI_VT_<包>_<类>`、接口表 `_YI_IF_<包>_<接口>`、全局 `_YI_G_<包>_<名>`，
+接口 id 也用"`包名.接口名`"的哈希。只有 `runtime`（含并入其中的 `collection`）
+不加包前缀。跨包同名互不冲突，因此访问时也必须写 `包名.` 前缀。
+**除 `runtime` 外，顶层声明默认只在包内可见，跨包使用必须显式
 `export`**（`export function` / `export class` / `export interface` / `export enum` /
 `export var`），未导出符号被外部引用会报 `S0060`：
 
@@ -101,7 +139,7 @@ Linux 走 `rt_sys_call` 系统调用，裸机为静态堆 + 内存输出）；`r
 | `log` | `LogLevel` + **`Logger` 接口** + `DefaultLogger`；变参入口 `debug/info/warn/error("格式串", ...)`（any 实参），`set_default`/`set_level` 管理全局日志 |
 | `fs` | `fs.y`（`file_exists/read_text/write_text/read_bytes/...`）+ 平台实现 `fs_<os>.y`（`fs_open/fs_read/...` 原始操作）；`file.y`（`File` 文件流：`readText/readAll/writeText/appendText/pipe/lines`）、`ops.y`（`file_*_sync` 高层接口）、`path` 路径工具（`PATH_SEP`） |
 | `io` | `Reader/Writer/Seeker/Flusher/Closer/Stream` 接口、`MemoryStream`、缓冲流 |
-| `os` | `env`（`getenv/setenv/tempdir/homedir/env_or`）、`prog`（`argc/argv/args`）、`sys`（`exec/cwd/pid/now/sleep/rand_*`）、`io`（`write_stdout/write_stderr`）、`plat`（分配/输出/退出），每个都有 `_<os>` 平台实现 |
+| `os` | `env`（`getenv/setenv/tempdir/homedir/env_or`）、`prog`（`argc/argv/args`）、`sys`（`exec/cwd/pid/now/sleep/rand_*`）、`io`（`write_stdout/write_stderr` + `Stdio` 封装与 `stdin/stdout/stderr`）、`plat`（分配/读写/退出），每个都有 `_<os>` 平台实现 |
 | `encoding` | 子包：`codec.y`（**`Encoder`/`Decoder` 接口** + 注册表 `formats/encoder_for/transcode`）、`util.y`、`json` / `yaml` / `xml` |
 | `strconv` | 子包：`int.y`（`parse_int/atoi/itoa/itoa_base/is_int`）、`float.y`（`parse_float/atof/format_float/format_float6/format_float_g/format_sci/is_float`）、`bool.y`（`parse_bool/bool_text/is_bool`）、`quote.y`（`quote/unquote`）；数值/布尔与文本互转统一走这里 |
 | `fmt` | `printf` / `sprintf` + 宽度对齐、进制、千分位、字节单位、百分比、科学计数法、时长 |

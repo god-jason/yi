@@ -16,6 +16,9 @@
 //   名字超过 8 字节时存字符串表，名字域前 4 字节写 0、后 4 字节写偏移。
 // ============================================================================
 
+import "strconv"
+/* 整包导入：符号写「包名.名字」 */
+
 /* 重定位类型（IMAGE_REL_AMD64_*）：
  *   1 = ADDR64  绝对 64 位地址      2 = ADDR32   绝对 32 位地址
  *   3 = ADDR32NB 相对映像基址 32 位  4 = REL32    相对下一条指令 32 位
@@ -414,7 +417,7 @@ class CoffImage {
     /* 重定位里的 "#索引" 换成符号名（索引是 COFF 原始符号索引） */
     symRefName(ref: string): string {
         if ref.length > 0 && ref.charCodeAt(0) == '#' {
-            var idx = atoi(ref.substring(1, ref.length - 1))
+            var idx = strconv.atoi(ref.substring(1, ref.length - 1))
             var s = this.findSymByRaw(idx)
             if s != nil {
                 return s.name

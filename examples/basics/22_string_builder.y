@@ -1,6 +1,11 @@
 // 22 字符串拼装：Buffer 累加、格式化表格、JSON 片段
+
+
+import "encoding"
+import "core"
+
 function pad(s: string, width: int): string {
-    return str_pad_right(s, width, " ")
+    return core.str_pad_right(s, width, " ")
 }
 
 function main(): void {
@@ -24,7 +29,7 @@ function main(): void {
         line = line + pad(h, 8)
     }
     print(line)
-    print(str_repeat("-", 24))
+    print(core.str_repeat("-", 24))
     for row in rows {
         var l = ""
         for c in row {
@@ -34,13 +39,13 @@ function main(): void {
     }
 
     // 手上的字符串工具组合
-    print(str_pad_center("标题", 20, "="))
-    print(str_pad_center(str_upper("done"), 20, "*"))
+    print(core.str_pad_center("标题", 20, "="))
+    print(core.str_pad_center(core.str_upper("done"), 20, "*"))
 
     // 拼接 CSV 与 JSON 片段
-    var csv = str_join(["a", "b", "c"], ",")
+    var csv = core.str_join(["a", "b", "c"], ",")
     print("csv " + csv)
-    print("json " + json_array([json_quote("x"), json_number(2)]))
+    print("json " + encoding.json_array([encoding.json_quote("x"), encoding.json_number(2)]))
 
     // 字符统计
     var text = "abracadabra"

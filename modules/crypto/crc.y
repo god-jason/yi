@@ -7,6 +7,8 @@
 //   fnv1a / fnv1a_bytes     FNV-1a 32 位哈希
 // ============================================================================
 
+import "bytes"
+
 /* CRC-32：多项式 0xEDB88320（反转），初值/终值取反 */
 export function crc32_bytes(b: byte[]): int {
     var crc = 4294967295
@@ -31,7 +33,7 @@ export function crc32_bytes(b: byte[]): int {
 }
 
 export function crc32(s: string): int {
-    return crc32_bytes(from(s))
+    return crc32_bytes(bytes.from(s))
 }
 
 /* Adler-32 */
@@ -51,7 +53,7 @@ export function adler32_bytes(b: byte[]): int {
 }
 
 export function adler32(s: string): int {
-    return adler32_bytes(from(s))
+    return adler32_bytes(bytes.from(s))
 }
 
 /* FNV-1a 32 位 */
@@ -69,5 +71,5 @@ export function fnv1a_bytes(b: byte[]): int {
 }
 
 export function fnv1a(s: string): int {
-    return fnv1a_bytes(from(s))
+    return fnv1a_bytes(bytes.from(s))
 }

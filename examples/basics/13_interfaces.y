@@ -1,4 +1,8 @@
 // 13 接口：interface、implements、结构匹配、多态调用
+
+
+import "math"
+
 interface Shape {
     function area(): int
     function perimeter(): int
@@ -70,7 +74,7 @@ class Triangle implements Shape {
         // 海伦公式的整数近似（仅示例）
         var s = (this.a + this.b + this.c) / 2
         var v = s * (s - this.a) * (s - this.b) * (s - this.c)
-        return sqrt_int(v)
+        return math.sqrt_int(v)
     }
 
     function perimeter(): int {

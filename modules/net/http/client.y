@@ -18,6 +18,10 @@
 // 每个请求发送 Connection: close，正文用 Content-Length 定长，读到对端关闭为止。
 // ============================================================================
 
+import "strconv"
+/* 子包只带自己目录的文件：TCP 连接（NetStream）在父包 net 里，整包引入 */
+import "net"
+
 export class HttpUrl {
     var raw: string = ""
     var scheme: string = "http"
@@ -46,7 +50,7 @@ export class HttpUrl {
             this.host = authority.substring(0, colon)
             var pt = authority.substring(colon + 1, authority.length - colon - 1)
             if pt.length > 0 {
-                this.port = atoi(pt)
+                this.port = strconv.atoi(pt)
             }
         } else {
             this.host = authority
@@ -116,10 +120,10 @@ export function http_parse_response(text: string): HttpResponse {
         var rest = first.substring(sp + 1, first.length - sp - 1)
         var sp2 = rest.indexOf(" ")
         if sp2 > 0 {
-            r.status = atoi(rest.substring(0, sp2))
+            r.status = strconv.atoi(rest.substring(0, sp2))
             r.reason = rest.substring(sp2 + 1, rest.length - sp2 - 1)
         } else {
-            r.status = atoi(rest)
+            r.status = strconv.atoi(rest)
         }
     }
     var bodyAt = text.indexOf("\r\n\r\n")

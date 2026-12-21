@@ -329,7 +329,7 @@ Set/Map/string）、`break/continue/return`、`switch`（整数/字符串/枚举
 | `inline` | `inline function add1(x: int): int {...}` | 优化器在调用点展开（限单 `return` 顶层函数） |
 | 函数名作值 | `var f = function(): void { hello() }` | 函数类型值按**闭包**表示；裸函数名当值报 `S0062` |
 | `rt_mem_fnaddr` | `rt_mem_fnaddr(rt_task_entry)` | 取顶层函数地址（仅运行时/线程入口桩使用） |
-| `import` | `import "lib/util.y"` / `import core` / `import core as c` / `import core { arr_sum }` | 路径导入并入编译单元；包导入登记 `包名.成员` |
+| `import` | `import "fs"` / `import * as fs2 from "fs"` / `import "net/http"` / `import { file_exists, file_rename as rn } from "fs"` | **整体/别名导入的成员必须带「模块名.」前缀**（`fs.file_exists(...)`；模块名 = 路径末段，`net/http` → `http.`），裸写模块符号报 `S0068`/`S0069` 并提示改法——**modules/ 下的库代码同样遵守**（只有本包内可裸写，runtime/collection 例外）；选择性导入（函数/变量/类/枚举）后才可用裸名。前缀后能取类/变量并用于类型位置与 `new`，枚举写成 `包名.枚举名.成员`。包路径只定位**目录**：`"fs"` 取 `modules/fs/` 整个包、`"net/http"` 取 `modules/net/http/` 整个子包（不递归）；指向包内文件的写法（`reflect/type`）是错的，直接 `import "reflect"`。目录先查工程 `modules/` 再查编译器 `modules/`；`./`、`../` 或 `.y` 结尾按相对文件并入。除 runtime + collection 外，其它包都要 import |
 | `export` | `export function add(...)` / `export class C {...}` | **跨包可见性**开关；工程自身代码（包名为空）里的 export 另进 Windows PE `.edata` 导出表 |
 | `private` | `private function f()` / `private var x` | 顶层：仅本文件可见（`S0064`）；成员：仅本类可见（`S0065`） |
 | 注解 | `@meta class User { ... }` | 生成类型元数据表（每字段 40 字节：名字/标签/元素标签/元素2标签/偏移），供反射与 JSON·YAML 编解码使用 |
@@ -337,7 +337,7 @@ Set/Map/string）、`break/continue/return`、`switch`（整数/字符串/枚举
 | `async`/`await` | `async function f(n: int): int` / `var t = f(1)` / `await t` | Windows 真线程；Linux/裸机同步执行；支持 int/float/string/对象/void |
 | `deinit` | `deinit() { ... }` | 对象局部变量离开作用域时逆序自动调用 |
 | `weak` | `weak var w = obj` / `weak var w: T = nil` | 非拥有引用，离开作用域不触发 deinit |
-| 包名 | 文件位于 `modules/<包>/` | 符号带包名前缀（函数/方法/类型/全局） |
+| 包名 | 文件位于 `modules/<包>/` | 符号带包名前缀：函数 `_YI_F_<包>_<名>`、方法 `_YI_M_<包>_<类>_<方法>`、类型 `_YI_T_/VT_/IF_/META_<包>_<名>`、全局 `_YI_G_<包>_<名>`，接口 id 按"包名.接口名"哈希；只有 runtime（含 collection）不加前缀 |
 
 > `Vector/Set/Map/List` 不是编译器内建类型，而是基础库 `modules/collection/*.y`
 > 里的 YI 类；`Array/Error/Event/Buffer` 在 `modules/runtime/*.y`（泛型类按擦除处理）。基础库
@@ -384,6 +384,10 @@ export var g_count: int = 0
 > 内部全局、平台实现）不加 `export` 就不会泄漏。`modules/` 下现有对外 API 已全部
 > 补上 `export`（平台实现文件如 `net_windows.y` 同样导出，因为它们与 `net.y`
 > 同属 `net` 包，加不加不影响同包调用）。
+>
+> **同目录即同一编译单元**：入口文件所在目录若存在 `y.mod`/`yi.mod`，该目录下的
+> 所有 `.y` 会被一起收集，文件之间不需要互相 `import` 就能用对方的非 `private`
+> 顶层定义。没有 `y.mod` 的目录不做自动并入（`examples/` 里每个文件都是独立程序）。
 
 尚未实现（标注"诊断"的会给出明确报错）：
 

@@ -12,6 +12,9 @@
 //   12=R_RISCV_JAL（±1MB 范围 jal 偏移）。
 // ============================================================================
 
+import "strconv"
+/* 整包导入：符号写「包名.名字」 */
+
 class RvFixup {
     var sec: CoffSec
     var off: int = 0
@@ -92,7 +95,7 @@ class RiscvAsm {
             return 4
         }
         if n.startsWith("t") && n.length == 2 {
-            var ti = atoi(n.substring(1, 1))
+            var ti = strconv.atoi(n.substring(1, 1))
             if ti < 3 {
                 return 5 + ti
             }
@@ -105,13 +108,13 @@ class RiscvAsm {
             return 9
         }
         if n.startsWith("s") && n.length <= 3 {
-            return 16 + atoi(n.substring(1, n.length - 1))   /* s2=18 ... s11=27 */
+            return 16 + strconv.atoi(n.substring(1, n.length - 1))   /* s2=18 ... s11=27 */
         }
         if n.startsWith("a") {
-            return 10 + atoi(n.substring(1, n.length - 1))
+            return 10 + strconv.atoi(n.substring(1, n.length - 1))
         }
         if n.startsWith("x") {
-            return atoi(n.substring(1, n.length - 1))
+            return strconv.atoi(n.substring(1, n.length - 1))
         }
         return -1
     }
@@ -120,16 +123,16 @@ class RiscvAsm {
     fregNum(name: string): int {
         var n = name
         if n.startsWith("fa") {
-            return 10 + atoi(n.substring(2, n.length - 2))
+            return 10 + strconv.atoi(n.substring(2, n.length - 2))
         }
         if n.startsWith("ft") {
-            return 0 + atoi(n.substring(2, n.length - 2))
+            return 0 + strconv.atoi(n.substring(2, n.length - 2))
         }
         if n.startsWith("fs") {
-            return 8 + atoi(n.substring(2, n.length - 2))
+            return 8 + strconv.atoi(n.substring(2, n.length - 2))
         }
         if n.startsWith("f") {
-            return atoi(n.substring(1, n.length - 1))
+            return strconv.atoi(n.substring(1, n.length - 1))
         }
         return -1
     }
@@ -215,7 +218,7 @@ class RiscvAsm {
                 }
                 p += 1
             }
-            var n = atoi(this.trim(ln.substring(p, ln.length - p)))
+            var n = strconv.atoi(this.trim(ln.substring(p, ln.length - p)))
             var align = 1
             while n > 0 {
                 align = align * 2
@@ -228,7 +231,7 @@ class RiscvAsm {
             var v = this.trim(ln.substring(5, ln.length - 5))
             var off = this.curOff()
             if this.isNumber(v) {
-                var q = atoi(v)
+                var q = strconv.atoi(v)
                 this.cur.data.writeUint32LE(q & 0xFFFFFFFF)
                 this.cur.data.writeUint32LE((q >> 32) & 0xFFFFFFFF)
             } else {
@@ -240,7 +243,7 @@ class RiscvAsm {
         }
         if ln.startsWith(".double") {
             var t = this.trim(ln.substring(7, ln.length - 7))
-            var bits = rt_mem_f64_bits(parse_float(t))
+            var bits = rt_mem_f64_bits(strconv.parse_float(t))
             this.cur.data.writeUint32LE(bits & 0xFFFFFFFF)
             this.cur.data.writeUint32LE((bits >> 32) & 0xFFFFFFFF)
             return
@@ -339,7 +342,7 @@ class RiscvAsm {
         if p == 0 {
             return 0
         }
-        return atoi(s.substring(0, p))
+        return strconv.atoi(s.substring(0, p))
     }
 
     memBase(s: string): int {
@@ -654,7 +657,7 @@ class RiscvAsm {
         if !this.isNumber(t) {
             return 0
         }
-        return atoi(t)
+        return strconv.atoi(t)
     }
 
     /* ------------------------------------------------------------ 收尾 */
@@ -676,7 +679,7 @@ class RiscvAsm {
         var i = 0
         while i < v.length {
             if v.charCodeAt(i) == '|' {
-                return atoi(v.substring(i + 1, v.length - i - 1))
+                return strconv.atoi(v.substring(i + 1, v.length - i - 1))
             }
             i += 1
         }

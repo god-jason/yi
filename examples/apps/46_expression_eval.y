@@ -1,4 +1,9 @@
 // 46 表达式求值：词法切分 + 递归下降（支持 + - * / 与括号、一元负号）
+
+
+import "strconv"
+import "core"
+
 class Parser2 {
     var toks: Vector<string> = []
     var pos: int = 0
@@ -112,7 +117,7 @@ class Parser2 {
             this.failed = true
             return 0.0
         }
-        return parse_float(t)
+        return strconv.parse_float(t)
     }
 
     eval(text: string): float {
@@ -135,9 +140,9 @@ function main(): void {
     for e in exprs {
         var v = p.eval(e)
         if p.failed {
-            print(str_pad_right(e, 14, " ") + " 解析失败")
+            print(core.str_pad_right(e, 14, " ") + " 解析失败")
         } else {
-            print(str_pad_right(e, 14, " ") + " = " + (string)v)
+            print(core.str_pad_right(e, 14, " ") + " = " + (string)v)
         }
     }
 }

@@ -17,6 +17,9 @@
 // 说明：分类覆盖 ASCII 与 Latin-1 常用区间；非法 UTF-8 序列解码为 U+FFFD。
 // ============================================================================
 
+import "bytes"
+import "strconv"
+
 export function uni_is_upper(c: int): bool {
     if c >= 'A' && c <= 'Z' {
         return true
@@ -275,12 +278,12 @@ export function uni_utf8_decode(b: byte[]): Vector<int> {
 
 /* UTF-8 文本解码为码点数组 */
 export function uni_utf8_decode_str(s: string): Vector<int> {
-    return uni_utf8_decode(from(s))
+    return uni_utf8_decode(bytes.from(s))
 }
 
 /* UTF-8 文本的码点个数 */
 export function uni_utf8_count(s: string): int {
-    var b = from(s)
+    var b = bytes.from(s)
     var n = 0
     var i = 0
     while i < b.length {
@@ -292,7 +295,7 @@ export function uni_utf8_count(s: string): int {
 
 /* 码点数组 -> 十六进制文本（U+4E2D 形式） */
 export function uni_rune_name(cp: int): string {
-    var h = itoa_base(cp, 16).toUpperCase()
+    var h = strconv.itoa_base(cp, 16).toUpperCase()
     while h.length < 4 {
         h = "0" + h
     }

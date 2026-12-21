@@ -1,4 +1,10 @@
 // 41 JSON 配置文件：读默认值、合并、写回、再读校验
+
+
+import "encoding"
+import "fs"
+import "core"
+
 class AppConfig {
     var name: string = ""
     var port: int = 8080
@@ -12,24 +18,24 @@ class AppConfig {
     toJson(): string {
         var pairs: Vector<string> = []
         pairs.add("name")
-        pairs.add(json_quote(this.name))
+        pairs.add(encoding.json_quote(this.name))
         pairs.add("port")
-        pairs.add(json_number(this.port))
+        pairs.add(encoding.json_number(this.port))
         pairs.add("workers")
-        pairs.add(json_number(this.workers))
+        pairs.add(encoding.json_number(this.workers))
         pairs.add("verbose")
-        pairs.add(json_bool(this.verbose))
-        return json_object(pairs)
+        pairs.add(encoding.json_bool(this.verbose))
+        return encoding.json_object(pairs)
     }
 
     /* 从 JSON 合并到当前配置（缺字段保留默认值） */
     merge(text: string): void {
-        if json_has(text, "name") {
-            this.name = json_get(text, "name")
+        if encoding.json_has(text, "name") {
+            this.name = encoding.json_get(text, "name")
         }
-        this.port = json_get_int(text, "port", this.port)
-        this.workers = json_get_int(text, "workers", this.workers)
-        this.verbose = json_get_bool(text, "verbose", this.verbose)
+        this.port = encoding.json_get_int(text, "port", this.port)
+        this.workers = encoding.json_get_int(text, "workers", this.workers)
+        this.verbose = encoding.json_get_bool(text, "verbose", this.verbose)
     }
 
     show(): string {
@@ -46,7 +52,7 @@ function main(): void {
     var cfg = new AppConfig("默认")
     print("默认 " + cfg.show())
 
-    var partial = json_object(["name", json_quote("服务"), "port", json_number(9000)])
+    var partial = encoding.json_object(["name", encoding.json_quote("服务"), "port", encoding.json_number(9000)])
     cfg.merge(partial)
     print("合并 " + cfg.show())
 
@@ -56,16 +62,16 @@ function main(): void {
     print("导出 " + text)
 
     var dir = "examples/build/tmp"
-    file_ensure_dir_sync(dir)
-    var path = path_join(dir, "app.json")
-    file_write_text_sync(path, text)
-    print("写入长度 " + (string)file_size_sync(path))
+    fs.file_ensure_dir_sync(dir)
+    var path = fs.path_join(dir, "app.json")
+    fs.file_write_text_sync(path, text)
+    print("写入长度 " + (string)fs.file_size_sync(path))
 
     var loaded = new AppConfig("空")
-    loaded.merge(file_read_or_sync(path, "{}"))
+    loaded.merge(fs.file_read_or_sync(path, "{}"))
     print("重新加载 " + loaded.show())
 
-    print("键 " + str_join(json_keys(text), "/"))
-    print("端口 " + (string)json_get_int(text, "port", -1))
-    print("未知键默认 " + (string)json_get_int(text, "timeout", 30))
+    print("键 " + core.str_join(encoding.json_keys(text), "/"))
+    print("端口 " + (string)encoding.json_get_int(text, "port", -1))
+    print("未知键默认 " + (string)encoding.json_get_int(text, "timeout", 30))
 }

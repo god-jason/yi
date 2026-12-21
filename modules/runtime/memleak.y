@@ -9,6 +9,10 @@
 // 由 core.y 的 rt_alloc/rt_free 在 g_memleak 打开时调用。
 // ============================================================================
 
+import "os"
+import "reflect"
+import "strconv"
+
 export var g_memleak: int = 0
 var g_leak_tab: int = 0
 var g_leak_cap: int = 0
@@ -60,10 +64,10 @@ function rt_leak_grow(): void {
     if g_leak_cap > 0 {
         ncap = g_leak_cap * 2
     }
-    var t = alloc(ncap * 8)
+    var t = os.alloc(ncap * 8)
     if t == 0 {
-        write_stdout("yi: out of memory (leak table)\n")
-        exit(2)
+        os.write_stdout("yi: out of memory (leak table)\n")
+        os.exit(2)
     }
     memset(t, 0, ncap * 8)
     var old = g_leak_tab
@@ -194,9 +198,9 @@ export function rt_leak_snapshot(): void {
     if g_memleak == 0 || g_leak_cap == 0 || g_leak_base_st != 0 {
         return
     }
-    var st = alloc(8 * 5)
-    var clsCnt = alloc(8 * 13)
-    var kindCnt = alloc(8 * 12)
+    var st = os.alloc(8 * 5)
+    var clsCnt = os.alloc(8 * 13)
+    var kindCnt = os.alloc(8 * 12)
     rt_leak_scan(st, clsCnt, kindCnt)
     g_leak_base = rt_mem_load(st, 0)
     g_leak_base_st = st
@@ -213,7 +217,7 @@ function rt_leak_write_name(p: int): void {
     while n < 48 && rt_mem_load8(p, n) != 0 {
         n += 1
     }
-    write(-11, p, n)
+    os.write(-11, p, n)
 }
 
 /* 内置 kind → 类型名：见 type.y 的 rt_kind_name */
@@ -225,9 +229,9 @@ export function rt_leak_report(): void {
     }
     /* 先停止记账：报告自身的临时字符串不应计入泄漏 */
     g_memleak = 0
-    var st = alloc(8 * 5)
-    var clsCnt = alloc(8 * 13)
-    var kindCnt = alloc(8 * 12)
+    var st = os.alloc(8 * 5)
+    var clsCnt = os.alloc(8 * 13)
+    var kindCnt = os.alloc(8 * 12)
     rt_leak_scan(st, clsCnt, kindCnt)
     var blocks = rt_mem_load(st, 0)
     var objs = rt_mem_load(st, 8)
@@ -290,24 +294,24 @@ export function rt_leak_report(): void {
         }
         if c2 > 0 {
             if shown == 0 {
-                write_stdout("yi: [leak] 类型分布：")
+                os.write_stdout("yi: [leak] 类型分布：")
             } else {
-                write_stdout("，")
+                os.write_stdout("，")
             }
-            write_stdout(rt_kind_name(q))
-            write_stdout("×")
-            write_stdout(itoa(c2))
+            os.write_stdout(reflect.rt_kind_name(q))
+            os.write_stdout("×")
+            os.write_stdout(strconv.itoa(c2))
             shown += 1
         }
         q += 1
     }
     if shown > 0 {
-        write_stdout("\n")
+        os.write_stdout("\n")
     }
     /* 类分布：按类名（描述符 +32 的 C 字符串）统计前 12 种。
      * 只解引用 rt_new_object 登记过的描述符，绝不猜野指针。 */
-    var names = alloc(8 * 12)
-    var nums = alloc(8 * 12)
+    var names = os.alloc(8 * 12)
+    var nums = os.alloc(8 * 12)
     var j = 0
     while j < 12 {
         rt_mem_store(names, j * 8, 0)
@@ -362,23 +366,23 @@ export function rt_leak_report(): void {
         var np = rt_mem_load(names, j * 8)
         if np != 0 {
             if shown2 == 0 {
-                write_stdout("yi: [leak] 类分布：")
+                os.write_stdout("yi: [leak] 类分布：")
             } else {
-                write_stdout("，")
+                os.write_stdout("，")
             }
             rt_leak_write_name(np)
-            write_stdout("×")
-            write_stdout(itoa(rt_mem_load(nums, j * 8)))
+            os.write_stdout("×")
+            os.write_stdout(strconv.itoa(rt_mem_load(nums, j * 8)))
             shown2 += 1
         }
         j += 1
     }
     if shown2 > 0 {
         if otherCls > 0 {
-            write_stdout("，其它×")
-            write_stdout(itoa(otherCls))
+            os.write_stdout("，其它×")
+            os.write_stdout(strconv.itoa(otherCls))
         }
-        write_stdout("\n")
+        os.write_stdout("\n")
     }
     print("yi: [leak] 说明：以上是启动基线之外仍未释放的块（全局变量持有属正常）；")
     print("yi: [leak]       循环引用不会被引用计数回收，需用 weak 手动断开。")
@@ -404,7 +408,7 @@ function rt_desc_grow(): void {
     if g_desc_cap > 0 {
         ncap = g_desc_cap * 2
     }
-    var t = alloc(ncap * 8)
+    var t = os.alloc(ncap * 8)
     if t == 0 {
         return
     }

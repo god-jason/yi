@@ -13,6 +13,9 @@
 // 机器类型写入 COFF 头 0x14C（i386）。
 // ============================================================================
 
+import "strconv"
+/* 整包导入：符号写「包名.名字」 */
+
 class X86Fixup {
     var sec: CoffSec
     var off: int = 0
@@ -154,7 +157,7 @@ class X86Asm {
             n = n.substring(1, n.length - 1)
         }
         if n.startsWith("xmm") {
-            return atoi(n.substring(3, n.length - 3))
+            return strconv.atoi(n.substring(3, n.length - 3))
         }
         return -1
     }
@@ -231,7 +234,7 @@ class X86Asm {
     }
 
     immValue(s: string): int {
-        return atoi(this.immText(s))
+        return strconv.atoi(this.immText(s))
     }
 
     parenAt(s: string): int {
@@ -254,7 +257,7 @@ class X86Asm {
         if p <= 0 {
             return 0
         }
-        return atoi(s.substring(0, p))
+        return strconv.atoi(s.substring(0, p))
     }
 
     memBase(s: string): string {
@@ -417,7 +420,7 @@ class X86Asm {
                 }
                 p += 1
             }
-            var n = atoi(this.trim(ln.substring(p, ln.length - p)))
+            var n = strconv.atoi(this.trim(ln.substring(p, ln.length - p)))
             var align = 1
             while n > 0 {
                 align = align * 2
@@ -429,7 +432,7 @@ class X86Asm {
         if ln.startsWith(".long") {
             var v = this.trim(ln.substring(5, ln.length - 5))
             if this.isNumber(v) {
-                this.b32(atoi(v))
+                this.b32(strconv.atoi(v))
                 this.flush()
             } else {
                 var off = this.curOff()
@@ -441,7 +444,7 @@ class X86Asm {
         }
         if ln.startsWith(".quad") {
             /* 32 位目标不产生 8 字节符号引用，仅写常量 */
-            var q = atoi(this.trim(ln.substring(5, ln.length - 5)))
+            var q = strconv.atoi(this.trim(ln.substring(5, ln.length - 5)))
             this.b32(q & 0xFFFFFFFF)
             this.b32((q >> 32) & 0xFFFFFFFF)
             this.flush()
@@ -449,7 +452,7 @@ class X86Asm {
         }
         if ln.startsWith(".double") {
             var t = this.trim(ln.substring(7, ln.length - 7))
-            var bits = rt_mem_f64_bits(parse_float(t))
+            var bits = rt_mem_f64_bits(strconv.parse_float(t))
             this.b32(bits & 0xFFFFFFFF)
             this.b32((bits >> 32) & 0xFFFFFFFF)
             this.flush()
@@ -469,7 +472,7 @@ class X86Asm {
         }
         if ln.startsWith(".byte") {
             var t2 = this.trim(ln.substring(5, ln.length - 5))
-            this.b8(atoi(t2) & 255)
+            this.b8(strconv.atoi(t2) & 255)
             this.flush()
             return
         }
@@ -872,7 +875,7 @@ class X86Asm {
                 var rd = this.regNum(b)
                 this.b8(0xB8 + rd)
                 if this.isNumber(t) {
-                    this.b32(atoi(t))
+                    this.b32(strconv.atoi(t))
                 } else {
                     this.abs32(t)
                 }
@@ -1005,7 +1008,7 @@ class X86Asm {
         var i = 0
         while i < v.length {
             if v.charCodeAt(i) == '|' {
-                return atoi(v.substring(i + 1, v.length - i - 1))
+                return strconv.atoi(v.substring(i + 1, v.length - i - 1))
             }
             i += 1
         }

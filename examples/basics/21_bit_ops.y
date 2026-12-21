@@ -1,4 +1,8 @@
 // 21 位运算：掩码、置位、清零、翻转、统计位、十六进制输出
+
+
+import "core"
+
 function bitCount(v: int): int {
     var n = v
     var c = 0
@@ -14,13 +18,13 @@ function main(): void {
     flags = flags | (1 << 0)
     flags = flags | (1 << 3)
     flags = flags | (1 << 5)
-    print("flags " + (string)flags + " hex " + str_hex(flags, 2))
+    print("flags " + (string)flags + " hex " + core.str_hex(flags, 2))
 
     print("第 3 位 " + (string)((flags >> 3) & 1))
     print("第 2 位 " + (string)((flags >> 2) & 1))
 
     flags = flags & ~(1 << 3)
-    print("清除第 3 位后 " + (string)flags + " hex " + str_hex(flags, 2))
+    print("清除第 3 位后 " + (string)flags + " hex " + core.str_hex(flags, 2))
 
     flags = flags ^ (1 << 5)
     print("翻转第 5 位后 " + (string)flags)

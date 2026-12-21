@@ -20,6 +20,8 @@
 // 结构化（对象/数组）的 JSON / YAML / XML 工具分别在 json.y / yaml.y / xml.y。
 // ============================================================================
 
+/* Base64 编解码在 crypto 包（base64.y）：整包引入 */
+import "crypto"
 
 export interface Encoder {
     name(): string
@@ -56,11 +58,11 @@ export class Base64Codec {
     }
 
     encode(text: string): string {
-        return base64_encode(text)
+        return crypto.base64_encode(text)
     }
 
     decode(text: string): string {
-        return base64_decode(text)
+        return crypto.base64_decode(text)
     }
 }
 

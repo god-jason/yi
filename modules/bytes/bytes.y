@@ -12,6 +12,7 @@
 // 名字不带包名前缀：from_string / to_hex / index_of …
 // ============================================================================
 
+import "reflect"
 export function empty(n: int): byte[] {
     var cnt = n
     if cnt < 0 {
@@ -30,7 +31,7 @@ export function from(s: string): byte[] {
     out.length = n
     out.cap = n
     out.esz = 1
-    out.etag = RtTag.Uint
+    out.etag = reflect.RtTag.Uint
     var bytes = n
     if bytes < 8 {
         bytes = 8

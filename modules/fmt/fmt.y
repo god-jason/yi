@@ -8,6 +8,10 @@
 // 浮点格式化复用 strconv 的 format_float。
 // ============================================================================
 
+import "strconv"
+import "math"
+import "os"
+
 /* 右对齐（左侧补空格） */
 export function int_right(v: int, width: int): string {
     var out = (string)v
@@ -45,7 +49,7 @@ export function int_zero(v: int, width: int): string {
 
 /* 任意进制 + 宽度补 0（前缀 0x/0b/0o 单独由调用方加） */
 export function int_base(v: int, base: int, width: int): string {
-    var txt = itoa_base(v, base)
+    var txt = strconv.itoa_base(v, base)
     var neg = false
     if txt.startsWith("-") {
         neg = true
@@ -74,12 +78,12 @@ export function num_hex(v: int, width: int): string {
 
 /* 浮点定点 */
 export function num_float(v: float, prec: int): string {
-    return format_float(v, prec)
+    return strconv.format_float(v, prec)
 }
 
 /* 科学计数法 */
 export function num_sci(v: float, prec: int): string {
-    return format_sci(v, prec)
+    return strconv.format_sci(v, prec)
 }
 
 /* 千分位整数：1234567 -> 1,234,567 */
@@ -114,8 +118,8 @@ export function num_float_thousands(v: float, prec: int): string {
     if neg {
         x = -x
     }
-    var scaleInt = pow10_int(prec)
-    var scaled = (int)round(x * (float)scaleInt)
+    var scaleInt = strconv.pow10_int(prec)
+    var scaled = (int)math.round(x * (float)scaleInt)
     var ipart = scaled / scaleInt
     var fpart = scaled % scaleInt
     var out = num_thousands(ipart)
@@ -147,12 +151,12 @@ export function num_bytes(n: int): string {
         v = v / 1024.0
         u += 1
     }
-    return format_float(v, 2) + " " + units[u - 1]
+    return strconv.format_float(v, 2) + " " + units[u - 1]
 }
 
 /* 比例（0..1）-> 百分号文本 */
 export function num_percent(ratio: float, prec: int): string {
-    return format_float(ratio * 100.0, prec) + "%"
+    return strconv.format_float(ratio * 100.0, prec) + "%"
 }
 
 /* 秒数 -> 1h02m03s / 2m03s / 45s */
@@ -415,5 +419,5 @@ export function sprintf(format: string, ...args: any): string {
 
 /* 格式化并输出到标准输出（不带换行，与 C 的 printf 一致） */
 export function printf(format: string, ...args: any): void {
-    write_stdout(sprintf_va(format, args))
+    os.write_stdout(sprintf_va(format, args))
 }

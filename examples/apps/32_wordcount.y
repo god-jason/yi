@@ -1,4 +1,8 @@
 // 32 词频统计：切分、清洗、Map 计数与排序输出
+
+
+import "core"
+
 function normalize(w: string): string {
     var s = w.trim().toLowerCase()
     var out = ""
@@ -61,7 +65,7 @@ function main(): void {
 
     print("排序输出（次数降序）")
     for k in sorted {
-        print("  " + str_pad_right(k, 8, " ") + (string)counts[k])
+        print("  " + core.str_pad_right(k, 8, " ") + (string)counts[k])
     }
 
     print("the 出现 " + (string)counts["the"] + " 次")

@@ -378,9 +378,9 @@ function maxOf<T>(a: T, b: T): T where T: int {
 ## 10. 模块与导入
 
 ```yi
-import "lib/util.y"        // 文件导入：并入编译单元
-import core as c           // 模块别名：c.arr_sum(...)
-import core { arr_max }    // 选择性导入
+import "fs"                         // 无别名整体导入
+import * as fs2 from "fs"           // 别名：fs2.exists(...)
+import "net/http"                   // 子包导入
 
 export function pubFn(): void { }   // 导出符号
 ```
@@ -390,6 +390,17 @@ export function pubFn(): void { }   // 导出符号
 `testing` `thread` `time` `unicode`（原 `sort` 包已删除，排序并入 `core` 的 `arr_*`）。
 
 其中 `runtime` 与 `collection` 是**基础库**：编译任何程序都会自动并入，**不需要 import**；
+其余包一律用 ES6 形式的 `import` 引入（上例）。**整体导入/别名导入时成员必须用「模块名.」做前缀**
+（`"fs"` → `fs.file_exists(...)`，`"net/http"` → `http.http_reason(...)`），裸写模块符号报
+`S0068`/`S0069`；该规则对 `modules/` 下的库代码同样适用（只有本包内可裸写，runtime/collection
+例外）。选择性导入（函数/变量/类/枚举）后才可用裸名。前缀后可以取包里的函数、变量
+和类（类也能出现在类型位置和 `new` 里），枚举写成 `包名.枚举名.成员`（`log.LogLevel.WARN`）。
+编译生成的符号一律带包名：`_YI_F_<包>_<名>`、`_YI_M_<包>_<类>_<方法>`、
+`_YI_T_/VT_/IF_/META_<包>_<名>`、`_YI_G_<包>_<名>`，接口 id 按"包名.接口名"哈希。
+包路径只用于**定位目录**：`"fs"` 取 `modules/fs/` 整个包，`"net/http"` 取 `modules/net/http/`
+整个子包（目录下所有 `.y` 一起编译，不递归子目录）；指向包内某个文件的写法
+（如 `import "reflect/type"`）是错的，同包文件本就互相可见，直接 `import "reflect"` 即可。
+包目录先查当前工程的 `modules/`，再查编译器目录的 `modules/`。
 二者编进同一个单元、符号不加包前缀。`collection` 提供 `Vector<T>` / `Set<T>` / `Map<K,V>` /
 `List<T>`，`runtime` 提供 `Object`/`String`/`Array<T>`/`Error`/`Event`、`Buffer`（可增长
 字节缓冲，数值写入默认大端、另有 `writeUint*LE` 小端接口，兼作多段字符串拼接工具）、
@@ -397,8 +408,8 @@ export function pubFn(): void { }   // 导出符号
 
 **命名约定**：包内**全局函数**一律 snake_case 且尽量不带包名前缀（如 `sqrt`、`parse_int`、
 `file_read_text_sync`）；**成员方法**一律 camelCase（如 `st.readLine()`、`zw.bytes()`）。
-子包（如 `compress/zip`、`crypto/sha256`、`encoding/json`）在包内共享命名空间，
-因此保留子包前缀（`zip_*`、`sha256*`、`json_*`）用于区分。
+同一包里的多份文件（如 `compress/zip.y`、`crypto/sha256.y`、`encoding/json.y`）共享包级
+命名空间，因此用 `zip_*`、`sha256*`、`json_*` 前缀区分来源。
 
 ---
 

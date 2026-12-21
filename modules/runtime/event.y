@@ -25,7 +25,7 @@ export class Event {
 
     wait(): void {
         while this.aux == 0 {
-            sleep(1)
+            os.sleep(1)
         }
     }
 
@@ -36,7 +36,7 @@ export class Event {
             if left <= 0 {
                 return false
             }
-            sleep(1)
+            os.sleep(1)
             left -= 1
         }
         return true

@@ -1,4 +1,8 @@
 // 40 库存管理：Map 索引 + 类 + 增删改查 + 低库存预警
+
+
+import "core"
+
 class Item {
     var sku: string = ""
     var name: string = ""
@@ -17,8 +21,8 @@ class Item {
     }
 
     text(): string {
-        return str_pad_right(this.sku, 8, " ") + str_pad_right(this.name, 8, " ") +
-               str_pad_left((string)this.qty, 5, " ") + str_pad_left((string)this.price, 6, " ")
+        return core.str_pad_right(this.sku, 8, " ") + core.str_pad_right(this.name, 8, " ") +
+               core.str_pad_left((string)this.qty, 5, " ") + core.str_pad_left((string)this.price, 6, " ")
     }
 }
 
@@ -102,7 +106,7 @@ function main(): void {
     print("补货后 SKU-002 数量 " + (string)inv.items["SKU-002"].qty)
 
     var low = inv.lowStock(20)
-    print("低库存 " + str_join(low, ","))
+    print("低库存 " + core.str_join(low, ","))
     print("移除 SKU-004 " + (string)inv.remove("SKU-004"))
     print("移除不存在 " + (string)inv.remove("SKU-999"))
     print("剩余条目 " + (string)inv.items.size())

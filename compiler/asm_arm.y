@@ -12,6 +12,9 @@
 // 15=ARM 分支 imm24。
 // ============================================================================
 
+import "strconv"
+/* 整包导入：符号写「包名.名字」 */
+
 class ArmFixup {
     var sec: CoffSec
     var off: int = 0
@@ -96,7 +99,7 @@ class ArmAsm {
             return 9
         }
         if n.startsWith("r") {
-            return atoi(n.substring(1, n.length - 1))
+            return strconv.atoi(n.substring(1, n.length - 1))
         }
         return -1
     }
@@ -104,7 +107,7 @@ class ArmAsm {
     dregNum(name: string): int {
         var n = name
         if n.startsWith("d") {
-            return atoi(n.substring(1, n.length - 1))
+            return strconv.atoi(n.substring(1, n.length - 1))
         }
         return -1
     }
@@ -112,7 +115,7 @@ class ArmAsm {
     sregNum(name: string): int {
         var n = name
         if n.startsWith("s") {
-            return atoi(n.substring(1, n.length - 1))
+            return strconv.atoi(n.substring(1, n.length - 1))
         }
         return -1
     }
@@ -245,7 +248,7 @@ class ArmAsm {
                 }
                 p += 1
             }
-            var n = atoi(this.trim(ln.substring(p, ln.length - p)))
+            var n = strconv.atoi(this.trim(ln.substring(p, ln.length - p)))
             var align = 1
             while n > 0 {
                 align = align * 2
@@ -258,7 +261,7 @@ class ArmAsm {
             var v = this.trim(ln.substring(5, ln.length - 5))
             var off = this.curOff()
             if this.isNumber(v) {
-                this.cur.data.writeUint32LE(atoi(v) & 0xFFFFFFFF)
+                this.cur.data.writeUint32LE(strconv.atoi(v) & 0xFFFFFFFF)
             } else {
                 this.cur.data.writeUint32LE(0)
                 this.fixups.add(new ArmFixup(this.cur, off, v, 2))
@@ -267,7 +270,7 @@ class ArmAsm {
         }
         if ln.startsWith(".double") {
             var t = this.trim(ln.substring(7, ln.length - 7))
-            var bits = rt_mem_f64_bits(parse_float(t))
+            var bits = rt_mem_f64_bits(strconv.parse_float(t))
             this.cur.data.writeUint32LE(bits & 0xFFFFFFFF)
             this.cur.data.writeUint32LE((bits >> 32) & 0xFFFFFFFF)
             return
@@ -462,7 +465,7 @@ class ArmAsm {
         if !this.isNumber(t) {
             return 0
         }
-        return atoi(t)
+        return strconv.atoi(t)
     }
 
     /* 寄存器列表 {r4, r5, lr} → 位掩码 */
@@ -494,7 +497,7 @@ class ArmAsm {
         if !this.isNumber(t) {
             return 0
         }
-        return atoi(t)
+        return strconv.atoi(t)
     }
 
     /* ------------------------------------------------------------ 指令 */
@@ -798,7 +801,7 @@ class ArmAsm {
         var i = 0
         while i < v.length {
             if v.charCodeAt(i) == '|' {
-                return atoi(v.substring(i + 1, v.length - i - 1))
+                return strconv.atoi(v.substring(i + 1, v.length - i - 1))
             }
             i += 1
         }

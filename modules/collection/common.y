@@ -24,9 +24,9 @@ export function rt_coll_same_box(a: int, b: int): bool {
     if va == vb {
         return true
     }
-    if ta == RtTag.Ref && va != 0 && vb != 0 &&
-       rt_mem_load(va, RtOff.Kind) == RtKind.String &&
-       rt_mem_load(vb, RtOff.Kind) == RtKind.String {
+    if ta == reflect.RtTag.Ref && va != 0 && vb != 0 &&
+       rt_mem_load(va, reflect.RtOff.Kind) == reflect.RtKind.String &&
+       rt_mem_load(vb, reflect.RtOff.Kind) == reflect.RtKind.String {
         var sa = rt_mem_as_string(va)
         var sb = rt_mem_as_string(vb)
         return sa.equals(sb)
@@ -36,8 +36,8 @@ export function rt_coll_same_box(a: int, b: int): bool {
 
 /* 字符串对象 → FNV-1a（按 UTF-8 字节） */
 export function rt_coll_hash_str(s: int): int {
-    var n = rt_mem_load(s, RtOff.Len)
-    var d = rt_mem_load(s, RtOff.Data)
+    var n = rt_mem_load(s, reflect.RtOff.Len)
+    var d = rt_mem_load(s, reflect.RtOff.Data)
     var h = 2166136261
     var i = 0
     while i < n {
@@ -51,11 +51,11 @@ export function rt_coll_hash_str(s: int): int {
 export function rt_coll_hash_box(b: int): int {
     var t = rt_mem_load(b, 0)
     var v = rt_mem_load(b, 8)
-    if t == RtTag.Nil {
+    if t == reflect.RtTag.Nil {
         return 0
     }
-    if t == RtTag.Ref {
-        if v != 0 && rt_mem_load(v, RtOff.Kind) == RtKind.String {
+    if t == reflect.RtTag.Ref {
+        if v != 0 && rt_mem_load(v, reflect.RtOff.Kind) == reflect.RtKind.String {
             return rt_coll_hash_str(v)
         }
         return v
@@ -71,7 +71,7 @@ export function rt_coll_retain_box(b: int): void {
     if b == 0 {
         return
     }
-    if rt_mem_load(b, 0) == RtTag.Ref {
+    if rt_mem_load(b, 0) == reflect.RtTag.Ref {
         rt_retain(rt_mem_load(b, 8))
     }
 }
@@ -80,7 +80,7 @@ export function rt_coll_release_box(b: int): void {
     if b == 0 {
         return
     }
-    if rt_mem_load(b, 0) == RtTag.Ref {
+    if rt_mem_load(b, 0) == reflect.RtTag.Ref {
         rt_release(rt_mem_load(b, 8))
     }
 }

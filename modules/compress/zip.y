@@ -14,6 +14,7 @@
 // 只实现存储（不压缩），能被任何标准 unzip 工具解开。
 // ============================================================================
 
+import "crypto"
 export class ZipWriter {
     var body: Buffer
     var central: Buffer
@@ -32,7 +33,7 @@ export class ZipWriter {
         }
         var crc = 0
         if n > 0 {
-            crc = crc32_bytes(data)
+            crc = crypto.crc32_bytes(data)
         }
         var off = this.body.length()
         /* 本地文件头 */

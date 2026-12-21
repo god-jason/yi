@@ -1189,7 +1189,12 @@ class Cg {
                 }
                 continue
             }
-            var gs = this.sema.globals[gd.name]
+            /* 包内全局按 "包名.名字" 登记：优先用声明节点上挂好的符号，
+             * 不能按裸名查（裸名可能被别的包的同名符号占用） */
+            var gs = gd.sym
+            if gs == nil {
+                gs = this.sema.globals[gd.name]
+            }
             if gs == nil || gs.kind != "global" {
                 continue
             }

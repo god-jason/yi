@@ -14,9 +14,10 @@
 // 结尾是两个全零块。生成的归档可被 tar 命令直接解开。
 // ============================================================================
 
+import "strconv"
 /* 把 v 写成 width 字节的八进制字段（前导 0，末字节 NUL） */
 function tar_put_octal(h: Buffer, off: int, width: int, v: int): void {
-    var digits = itoa_base(v, 8)
+    var digits = strconv.itoa_base(v, 8)
     var need = width - 1
     while digits.length < need {
         digits = "0" + digits

@@ -9,6 +9,8 @@
 //   hmac_sha256_raw(key, text)   HMAC 原始 32 字节
 // ============================================================================
 
+import "bytes"
+
 /* SHA-256 轮常量 K（前 64 个素数立方根小数部分前 32 位） */
 export function sha256_k(): Vector<int> {
     var k: Vector<int> = [
@@ -142,11 +144,11 @@ export function sha256_raw(b: byte[]): byte[] {
 
 /* SHA-256 十六进制摘要 */
 export function sha256_bytes(b: byte[]): string {
-    return to_hex(sha256_raw(b))
+    return bytes.to_hex(sha256_raw(b))
 }
 
 export function sha256(s: string): string {
-    return sha256_bytes(from(s))
+    return sha256_bytes(bytes.from(s))
 }
 
 /* HMAC-SHA256 原始摘要（32 字节） */
@@ -170,12 +172,12 @@ export function hmac_sha256_raw(key: byte[], msg: byte[]): byte[] {
         opad[i] = kb ^ 92
         i += 1
     }
-    var inner = sha256_raw(concat(ipad, msg))
-    return sha256_raw(concat(opad, inner))
+    var inner = sha256_raw(bytes.concat(ipad, msg))
+    return sha256_raw(bytes.concat(opad, inner))
 }
 
 export function hmac_sha256(key: string, msg: string): string {
-    return to_hex(hmac_sha256_raw(from(key), from(msg)))
+    return bytes.to_hex(hmac_sha256_raw(bytes.from(key), bytes.from(msg)))
 }
 
 /* 字节异或（长度取较短者） */

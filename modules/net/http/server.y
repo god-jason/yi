@@ -23,6 +23,9 @@
 // 只支持 Content-Length 定长正文（不解析分块），每个连接一个请求。
 // ============================================================================
 
+/* 子包只带自己目录的文件：TCP 连接（NetStream）在父包 net 里，整包引入 */
+import "net"
+
 /* HTTP 请求处理器：实现 handle 即可 */
 export interface HttpHandler {
     handle(req: HttpRequest): HttpResponse
@@ -161,7 +164,7 @@ export function http_read_request(st: NetStream): HttpRequest {
     req.headers = HttpHeaders.parse(headText)
     var cl = req.headers.get("Content-Length")
     if cl.length > 0 {
-        req.body = net_stream_read_exact(st, atoi(cl))
+        req.body = net_stream_read_exact(st, strconv.atoi(cl))
     }
     return req
 }

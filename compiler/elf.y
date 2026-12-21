@@ -14,6 +14,9 @@
 //   镜像基址固定为 0x400000（不做 PIE），因此 ADDR64 重定位写入绝对地址。
 // ============================================================================
 
+import "strconv"
+/* 整包导入：符号写「包名.名字」 */
+
 /* 输出节 */
 class ElfSec {
     var name: string = ""
@@ -251,7 +254,7 @@ class ElfLinker {
     /* 取符号地址：先按原始索引找本映像，再查全局 */
     symAddr(img: CoffImage, ref: string): int {
         if ref.length > 0 && ref.charCodeAt(0) == '#' {
-            var raw = atoi(ref.substring(1, ref.length - 1))
+            var raw = strconv.atoi(ref.substring(1, ref.length - 1))
             var s = img.findSymByRaw(raw)
             if s != nil && s.sec > 0 {
                 var p = this.placeOf(this.imageIndex(img), s.sec)

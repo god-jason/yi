@@ -15,6 +15,9 @@
 //     5. 写 PE 头、节表与入口桩（先调用 .ctors 构造，再调 main，最后 ExitProcess）。
 // ============================================================================
 
+import "strconv"
+/* 整包导入：符号写「包名.名字」 */
+
 /* 输出节：合并后的 .text/.rdata/... */
 class PeSec {
     var name: string = ""
@@ -492,7 +495,7 @@ class PeLinker {
     /* 取符号地址：先按索引找本映像定义，再查全局 */
     symAddr(img: CoffImage, ref: string): int {
         if ref.length > 0 && ref.charCodeAt(0) == '#' {
-            var raw = atoi(ref.substring(1, ref.length - 1))
+            var raw = strconv.atoi(ref.substring(1, ref.length - 1))
             var s = img.findSymByRaw(raw)
             if s != nil && s.sec > 0 {
                 return this.secRva(this.imageIndex(img), s.sec) + s.value

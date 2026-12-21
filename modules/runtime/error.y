@@ -11,6 +11,8 @@
 //   * catch (e) 省略类型时 e 的静态类型就是 Error。
 // ============================================================================
 
+import "strconv"
+
 export class Error {
     var kind: int = 8
     var msg: string = ""
@@ -49,7 +51,7 @@ export class Error {
             var next = rt_mem_load(fp, 0)
             var ra = rt_mem_load(fp, 8)
             if ra != 0 {
-                out = out + "#" + itoa(n) + " 0x" + itoa_base(ra, 16) + "\n"
+                out = out + "#" + strconv.itoa(n) + " 0x" + strconv.itoa_base(ra, 16) + "\n"
                 n += 1
             }
             if next <= fp {

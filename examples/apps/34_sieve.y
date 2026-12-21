@@ -1,4 +1,8 @@
 // 34 埃氏筛：素数表与区间统计
+
+
+import "core"
+
 function sieve(limit: int): Vector<int> {
     var marks: Vector<bool> = []
     var i = 0
@@ -36,9 +40,9 @@ function main(): void {
     var limit = 100
     var primes = sieve(limit)
     print("不超过 " + (string)limit + " 的素数个数 " + (string)primes.length)
-    print("前 10 个 " + arr_join_ints(arr_slice(primes, 0, 10), ","))
-    print("后 5 个 " + arr_join_ints(arr_slice(primes, primes.length - 5, 5), ","))
-    print("素数之和 " + (string)arr_sum(primes))
+    print("前 10 个 " + core.arr_join_ints(core.arr_slice(primes, 0, 10), ","))
+    print("后 5 个 " + core.arr_join_ints(core.arr_slice(primes, primes.length - 5, 5), ","))
+    print("素数之和 " + (string)core.arr_sum(primes))
 
     var twin = 0
     var i = 1

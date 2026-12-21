@@ -1,4 +1,8 @@
 // 33 矩阵：构造、转置、乘法、单位阵与打印
+
+
+import "core"
+
 class Matrix {
     var rows: int = 0
     var cols: int = 0
@@ -89,7 +93,7 @@ class Matrix {
             var line = "  "
             var c = 0
             while c < this.cols {
-                line = line + str_pad_left((string)this.get(r, c), 4, " ")
+                line = line + core.str_pad_left((string)this.get(r, c), 4, " ")
                 c += 1
             }
             print(line)

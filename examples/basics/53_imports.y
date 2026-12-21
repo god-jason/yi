@@ -1,9 +1,10 @@
-// 53 模块导入：
-//   import "相对路径"    把源文件并入编译单元（驱动阶段递归展开）
-//   import 包 as 别名    以 别名.名字 访问包内符号（标准库 modules/<包>）
-//   import 包 { a, b }   选择性导入（校验名字确实存在于该包）
+// 53 模块导入（ES6 形式）：
+//   import "相对路径.y"                  把源文件并入编译单元（./ ../ 或 .y 结尾）
+//   import * as 别名 from "包路径"       以 别名.名字 访问包内符号
+//   import { a, b } from "包路径"        具名导入（裸名直接可用）
+// 包路径先查当前工程的 modules/，再查编译器目录的 modules/；子包用 / 间隔。
 import "lib/imp_util.y"
-import core as c
+import * as c from "core"
 
 function main(): int {
     /* 文件导入：直接调用被导入文件里的函数 */

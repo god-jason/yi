@@ -20,6 +20,8 @@
 // 构造对象/数组文本、按键取值、判断值的类型。
 // ============================================================================
 
+import "strconv"
+
 /* 最近一次 json_get_raw 扫描到的值类型：0 = 未找到，1 = 字符串，2 = 原始值 */
 export var g_json_lastKind: int = 0
 
@@ -259,7 +261,7 @@ export function json_get_int(text: string, key: string, fallback: int): int {
     if v == "null" {
         return fallback
     }
-    return atoi(v)
+    return strconv.atoi(v)
 }
 
 export function json_get_float(text: string, key: string, fallback: float): float {
@@ -267,7 +269,7 @@ export function json_get_float(text: string, key: string, fallback: float): floa
     if v == nil || v.length == 0 || v == "null" {
         return fallback
     }
-    return parse_float(v)
+    return strconv.parse_float(v)
 }
 
 export function json_get_bool(text: string, key: string, fallback: bool): bool {

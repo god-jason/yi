@@ -1,4 +1,9 @@
 // 44 文本统计：字符/单词/行/最长行/词频 Top
+
+
+import "fs"
+import "core"
+
 function longestLine(lines: Vector<string>): string {
     var best = ""
     for l in lines {
@@ -11,15 +16,15 @@ function longestLine(lines: Vector<string>): string {
 
 function main(): void {
     var dir = "examples/build/tmp"
-    file_ensure_dir_sync(dir)
-    var path = path_join(dir, "notes.txt")
+    fs.file_ensure_dir_sync(dir)
+    var path = fs.path_join(dir, "notes.txt")
     var text = "YI 是一门静态类型语言。\n它支持类与接口。\n它还支持泛型容器。\n最后一行较短\n"
-    file_write_text_sync(path, text)
+    fs.file_write_text_sync(path, text)
 
-    var content = file_read_or_sync(path, "")
-    var lines = file_read_lines_sync(path)
+    var content = fs.file_read_or_sync(path, "")
+    var lines = fs.file_read_lines_sync(path)
 
-    print("文件大小 " + (string)file_size_sync(path))
+    print("文件大小 " + (string)fs.file_size_sync(path))
     print("行数 " + (string)lines.length)
     print("字符数 " + (string)content.length)
     print("不含空白字符数 " + (string)content.replace(" ", "").replace("\n", "").length)
@@ -27,13 +32,13 @@ function main(): void {
     var longest = longestLine(lines)
     print("最长行 [" + longest + "] 长度 " + (string)longest.length)
 
-    var words = str_count_words(content)
+    var words = core.str_count_words(content)
     print("单词数 " + (string)words)
 
     // 逐行编号输出
     var i = 0
     while i < lines.length {
-        print(str_pad_left((string)(i + 1), 2, " ") + " | " + lines[i])
+        print(core.str_pad_left((string)(i + 1), 2, " ") + " | " + lines[i])
         i += 1
     }
 

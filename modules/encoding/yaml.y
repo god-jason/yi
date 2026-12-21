@@ -12,6 +12,8 @@
 // 完整 YAML 规范（锚点、合并键、流式集合、多文档等）不在本实现范围内。
 // ============================================================================
 
+import "strconv"
+
 /* 去掉左空白 */
 export function yaml_trim_left(s: string): string {
     var i = 0
@@ -186,7 +188,7 @@ export function yaml_get_int(text: string, key: string, fallback: int): int {
     if v.length == 0 {
         return fallback
     }
-    return atoi(v)
+    return strconv.atoi(v)
 }
 
 export function yaml_get_float(text: string, key: string, fallback: float): float {
@@ -197,7 +199,7 @@ export function yaml_get_float(text: string, key: string, fallback: float): floa
     if v.length == 0 {
         return fallback
     }
-    return parse_float(v)
+    return strconv.parse_float(v)
 }
 
 export function yaml_get_bool(text: string, key: string, fallback: bool): bool {

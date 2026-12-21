@@ -11,6 +11,8 @@
 // 操作系统回收；需要真正归还内存时把 g_arc_free 置 1。
 // ============================================================================
 
+import "reflect"
+
 /* 归零后是否真正回收（1 = 回收）：由 rt_init 赋值，见 core.y 的说明 */
 export var g_arc_free: int = 0
 
@@ -34,7 +36,7 @@ export function rt_release(o: int): void {
     if !rt_is_obj(o) {
         g_arc_bare += 1
         if g_arc_dbg != 0 {
-            write_stdout("arc: non-object release\n")
+            os.write_stdout("arc: non-object release\n")
         }
         return
     }
@@ -43,7 +45,7 @@ export function rt_release(o: int): void {
         /* 已经归零还来 release：说明前面有地方多减了一次 */
         g_arc_over += 1
         if g_arc_dbg != 0 {
-            write_stdout("arc: over-release\n")
+            os.write_stdout("arc: over-release\n")
         }
         return
     }
@@ -53,7 +55,7 @@ export function rt_release(o: int): void {
         return
     }
     if g_arc_dbg != 0 {
-        write_stdout("arc: rc0\n")
+        os.write_stdout("arc: rc0\n")
     }
     if g_arc_free != 0 {
         rt_destroy(o)
@@ -77,28 +79,28 @@ export var g_arc_dbg: int = 0
  * 也可能有同名同值的第一个字段，会被误判成容器。 */
 function rt_destroy(o: int): void {
     g_arc_destroy += 1
-    var kind = rt_mem_load(o, RtOff.Flags)
+    var kind = rt_mem_load(o, reflect.RtOff.Flags)
     var d = 0
     if kind != 0 {
-        d = rt_mem_load(o, RtOff.Data)
+        d = rt_mem_load(o, reflect.RtOff.Data)
         if d != 0 && (d < g_heap_lo || d >= g_heap_hi) {
             /* 缓冲指针不在堆内（已损坏/非本分配器）：只回收对象块本身 */
             d = 0
         }
     }
-    if kind == RtKind.String {
+    if kind == reflect.RtKind.String {
         /* 数字格式化把 data 指针前移过：aux 保存原始块起点 */
-        var orig = rt_mem_load(o, RtOff.Aux)
+        var orig = rt_mem_load(o, reflect.RtOff.Aux)
         if orig != 0 {
             d = orig
         }
-    } else if kind == RtKind.Vector {
-        var nv = rt_mem_load(o, RtOff.Len)
+    } else if kind == reflect.RtKind.Vector {
+        var nv = rt_mem_load(o, reflect.RtOff.Len)
         if nv > 0 && nv <= 1048576 && d != 0 {
             rt_coll_release_range(d, nv)
         }
-    } else if kind == RtKind.Map {
-        var nm = rt_mem_load(o, RtOff.Cap)
+    } else if kind == reflect.RtKind.Map {
+        var nm = rt_mem_load(o, reflect.RtOff.Cap)
         if nm < 0 || nm > 1048576 || d == 0 {
             nm = 0
         }
@@ -111,8 +113,8 @@ function rt_destroy(o: int): void {
             }
             i += 1
         }
-    } else if kind == RtKind.Set {
-        var ns = rt_mem_load(o, RtOff.Cap)
+    } else if kind == reflect.RtKind.Set {
+        var ns = rt_mem_load(o, reflect.RtOff.Cap)
         if ns < 0 || ns > 1048576 || d == 0 {
             ns = 0
         }

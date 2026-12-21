@@ -6,6 +6,7 @@
 // 以闭包方式调用（语言层不暴露裸函数地址）。
 // ============================================================================
 
+import "os"
 extern function CreateThread(attr: int, stackSize: int, start: int, param: int,
                              flags: int, tidPtr: int): int
 extern function WaitForSingleObject(h: int, ms: int): int
@@ -25,7 +26,7 @@ export function task_spawn(thunk: int, ctx: int): int {
     if thunk == 0 {
         return 0
     }
-    heap_mutex_init()
+    os.heap_mutex_init()
     return CreateThread(0, 0, thunk, ctx, 0, 0)
 }
 
@@ -33,7 +34,7 @@ export function task_start(env: int): int {
     if env == 0 {
         return 0
     }
-    heap_mutex_init()
+    os.heap_mutex_init()
     return CreateThread(0, 0, rt_mem_fnaddr(task_entry), env, 0, 0)
 }
 

@@ -18,6 +18,8 @@
 //   lines()                        按行读取（去掉行尾 \r）
 // ============================================================================
 
+import "io"
+
 export class File {
     var h: int = -1
     var path: string = ""
@@ -57,15 +59,15 @@ export class File {
         if !this.isOpen() {
             return -1
         }
-        var cur = fs_seek(this.h, 0, SeekWhence.CURRENT)
+        var cur = fs_seek(this.h, 0, io.SeekWhence.CURRENT)
         if cur < 0 {
             return -1
         }
-        var end = fs_seek(this.h, 0, SeekWhence.END)
+        var end = fs_seek(this.h, 0, io.SeekWhence.END)
         if end < 0 {
             return -1
         }
-        fs_seek(this.h, cur, SeekWhence.BEGIN)
+        fs_seek(this.h, cur, io.SeekWhence.BEGIN)
         return end - cur
     }
 
@@ -73,10 +75,10 @@ export class File {
         if !this.isOpen() {
             return -1
         }
-        var cur = fs_seek(this.h, 0, SeekWhence.CURRENT)
-        var end = fs_seek(this.h, 0, SeekWhence.END)
+        var cur = fs_seek(this.h, 0, io.SeekWhence.CURRENT)
+        var end = fs_seek(this.h, 0, io.SeekWhence.END)
         if cur >= 0 && end >= 0 {
-            fs_seek(this.h, cur, SeekWhence.BEGIN)
+            fs_seek(this.h, cur, io.SeekWhence.BEGIN)
         }
         return end
     }
@@ -131,7 +133,7 @@ export class File {
         if !this.isOpen() {
             return ""
         }
-        var b = read_all(this, 8192)
+        var b = io.read_all(this, 8192)
         return b.textAt(0, b.length)
     }
 
@@ -140,7 +142,7 @@ export class File {
         if !this.isOpen() {
             return new byte[](0)
         }
-        return read_all(this, 8192)
+        return io.read_all(this, 8192)
     }
 
     /* 写出整段文本，返回写入字节数 */
@@ -148,7 +150,7 @@ export class File {
         if !this.isOpen() {
             return -1
         }
-        return write_text(this, text)
+        return io.write_text(this, text)
     }
 
     /* 追加文本（File.append 打开的流直接写到文件尾） */
@@ -156,15 +158,15 @@ export class File {
         if !this.isOpen() {
             return -1
         }
-        return write_text(this, text)
+        return io.write_text(this, text)
     }
 
     /* 把剩余内容搬到 dst，返回搬运的字节数 */
-    pipe(dst: Stream): int {
+    pipe(dst: io.Stream): int {
         if !this.isOpen() || dst == nil {
             return -1
         }
-        return copy(this, dst, 8192)
+        return io.copy(this, dst, 8192)
     }
 
     /* 按行读取剩余内容（去掉行尾 \r，末尾换行不产生空行） */
@@ -173,7 +175,7 @@ export class File {
             var empty: Vector<string> = []
             return empty
         }
-        return lines(this, 8192)
+        return io.lines(this, 8192)
     }
 
     deinit() {

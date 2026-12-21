@@ -18,6 +18,8 @@
 //     32 len   40 cap   48 data（数据指针） 56 aux（句柄/描述符/标志） 64 aux2
 // ============================================================================
 
+import "os"
+
 /* 模块级状态（顶层全局变量：编译器为每个 var 生成 8 字节 .data 槽） */
 export var g_nilbox: int = 0
 export var g_err_runtime: int = 0
@@ -47,7 +49,7 @@ export function rt_set_error_descs(a: int, b: int, c: int, d: int, e: int, f: in
 /* 启动初始化：由 codegen 生成的入口桩调用一次。
  * 具体动作在平台层（Windows 切 UTF-8 控制台代码页，Linux 为空操作）。 */
 export function rt_init(): void {
-    plat_init()
+    os.plat_init()
     /* runtime 文件的全局初始化器不参与入口初始化（写成 `var x: int = 0x...` 不生效），
      * 所以带初值的运行时变量必须在这里显式赋值 —— 否则块标记会退化成 0，
      * rt_free / rt_is_obj 的校验形同虚设，会把内部指针当块起点二次释放。
@@ -65,22 +67,22 @@ export function rt_init(): void {
 /* ---------------------------------------------------------------- 断言 */
 
 export function panic(msg: int): void {
-    write_stderr("panic: ")
+    os.write_stderr("panic: ")
     if msg != 0 {
-        write_stderr(rt_mem_as_string(msg))
+        os.write_stderr(rt_mem_as_string(msg))
     }
-    write_stderr("\n")
-    exit(2)
+    os.write_stderr("\n")
+    os.exit(2)
 }
 
 export function assert(cond: int, msg: int): void {
     if cond != 0 {
         return
     }
-    write_stderr("assertion failed: ")
+    os.write_stderr("assertion failed: ")
     if msg != 0 {
-        write_stderr(rt_mem_as_string(msg))
+        os.write_stderr(rt_mem_as_string(msg))
     }
-    write_stderr("\n")
-    exit(1)
+    os.write_stderr("\n")
+    os.exit(1)
 }

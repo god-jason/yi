@@ -9,6 +9,7 @@
 // 名字不带包名前缀：直接 floor() / sqrt() / gcd() 使用。
 // ============================================================================
 
+import "os"
 export function abs(v: int): int {
     if v < 0 {
         return -v
@@ -49,7 +50,7 @@ export function clamp(v: float, lo: float, hi: float): float {
 export var g_seeded: int = 0
 
 export function seed(s: int): void {
-    rand_seed(s)
+    os.rand_seed(s)
     g_seeded = 1
 }
 
@@ -57,9 +58,9 @@ export function seed(s: int): void {
 export function random(): float {
     if g_seeded == 0 {
         g_seeded = 1
-        rand_seed(now())
+        os.rand_seed(os.now())
     }
-    return (float)rand_next() / 2147483647.0
+    return (float)os.rand_next() / 2147483647.0
 }
 
 /* ---------------------------------------------------------------- 超越函数 */

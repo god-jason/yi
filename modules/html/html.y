@@ -13,6 +13,9 @@
 // 名字不带包名前缀：escape / strip_tags / element …
 // ============================================================================
 
+import "strconv"
+import "unicode"
+
 export function escape(s: string): string {
     var out = ""
     var i = 0
@@ -81,11 +84,11 @@ export function unescape(s: string): string {
         } else if name.startsWith("#") {
             var cp = 0
             if name.length > 1 && (name.charCodeAt(1) == 'x' || name.charCodeAt(1) == 'X') {
-                cp = parse_int(name.substring(2, name.length - 2), 16)
+                cp = strconv.parse_int(name.substring(2, name.length - 2), 16)
             } else {
-                cp = parse_int(name.substring(1, name.length - 1), 10)
+                cp = strconv.parse_int(name.substring(1, name.length - 1), 10)
             }
-            out = out + uni_utf8_encode(cp)
+            out = out + unicode.uni_utf8_encode(cp)
         } else {
             out = out + "&" + name + ";"
         }

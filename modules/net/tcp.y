@@ -19,6 +19,8 @@
 // 平台实现：net_windows.y（ws2_32）/ net_linux.y / net_none.y。
 // ============================================================================
 
+import "bytes"
+
 export class TcpListener {
     var s: int = -1
     var closed: bool = false
@@ -128,7 +130,7 @@ export class TCPClient {
         if this.st == nil {
             return -1
         }
-        return this.st.write(from(text))
+        return this.st.write(bytes.from(text))
     }
 
     /* 读恰好 n 字节（对端提前关闭返回已读部分） */

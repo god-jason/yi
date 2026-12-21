@@ -1,4 +1,8 @@
 // 58 String 类：基础类型 string 就是 String 的实例
+
+
+import "strconv"
+
 function describe(s: String): string {
     return s + "(" + (string)s.length + ")"
 }
@@ -14,8 +18,8 @@ function main(): void {
           " equalsHi " + (string)s.equals("hi"))
 
     // 数值/布尔转文本（strconv）
-    print("statics " + itoa(-7) + " " + format_float_g(1.5) + " " +
-          bool_text(false))
+    print("statics " + strconv.itoa(-7) + " " + strconv.format_float_g(1.5) + " " +
+          strconv.bool_text(false))
 
     // 与内建方法同名的类方法（行为一致）
     print("toString [" + s.toString() + "] upper " + s.toUpperCase() + " sub " +
@@ -26,7 +30,7 @@ function main(): void {
     // split / 数值解析
     var parts = "a,b,c".split(",")
     print("split " + (string)parts.length + " " + parts[0] + parts[2])
-    print("toInt " + (string)atoi("42") + " toFloat " + (string)parse_float("2.5"))
+    print("toInt " + (string)strconv.atoi("42") + " toFloat " + (string)strconv.parse_float("2.5"))
 
     // 对象头字段可见（与运行时布局一致）
     print("fields len " + (string)s.len + " kind " + (string)s.kind)

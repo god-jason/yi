@@ -12,6 +12,10 @@
 //   xml_has(text, tag)            是否包含某个元素
 // ============================================================================
 
+import "strconv"
+
+import "unicode"
+
 /* 从 from 开始查找子串（String.indexOf 不支持起始偏移） */
 function xml_find(text: string, sub: string, from: int): int {
     var i = from
@@ -79,9 +83,9 @@ export function xml_unescape(s: string): string {
         } else if body == "apos" {
             out = out + "'"
         } else if body.startsWith("#x") || body.startsWith("#X") {
-            out = out + uni_utf8_encode(parse_int(body.substring(2, body.length - 2), 16))
+            out = out + unicode.uni_utf8_encode(strconv.parse_int(body.substring(2, body.length - 2), 16))
         } else if body.startsWith("#") {
-            out = out + uni_utf8_encode(parse_int(body.substring(1, body.length - 1), 10))
+            out = out + unicode.uni_utf8_encode(strconv.parse_int(body.substring(1, body.length - 1), 10))
         } else {
             out = out + "&" + body + ";"
         }

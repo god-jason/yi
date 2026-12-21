@@ -11,6 +11,7 @@
 // 整体读进内存；需要更细的控制时直接用 File。
 // ============================================================================
 
+import "reflect"
 /* 默认块大小 */
 const FILE_CHUNK: int = 8192
 
@@ -110,7 +111,7 @@ export function file_write_bytes(path: string, buf: Buffer): void {
     }
     var off = 0
     var n = buf.length()
-    var data = rt_mem_load(buf, RtOff.Data)
+    var data = rt_mem_load(buf, reflect.RtOff.Data)
     while off < n {
         var w = fs_write(f.h, data + off, n - off)
         if w <= 0 {
@@ -129,7 +130,7 @@ export function file_append_bytes(path: string, buf: Buffer): void {
     }
     var off = 0
     var n = buf.length()
-    var data = rt_mem_load(buf, RtOff.Data)
+    var data = rt_mem_load(buf, reflect.RtOff.Data)
     while off < n {
         var w = fs_write(f.h, data + off, n - off)
         if w <= 0 {

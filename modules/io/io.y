@@ -23,6 +23,8 @@
 //   modules/net/net_stream.y          NetStream（TCP 流，不可 seek）
 // ============================================================================
 
+import "bytes"
+
 /* 定位起点（与 C 的 SEEK_SET/CUR/END 一致） */
 export enum SeekWhence: int {
     BEGIN = 0
@@ -101,7 +103,7 @@ export function read_exact(s: Stream, n: int): byte[] {
 
 /* 写出整段文本，返回实际写入字节数 */
 export function write_text(s: Stream, text: string): int {
-    var b: byte[] = from(text)
+    var b: byte[] = bytes.from(text)
     return write_all(s, b)
 }
 

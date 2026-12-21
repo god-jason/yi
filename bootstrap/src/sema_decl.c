@@ -581,11 +581,33 @@ static const char *module_prefix(const char *mod) {
     return NULL;
 }
 
+/* 模块别名：import "net/http" 的末段、import * as ns 的 ns。
+ * 别名登记为 SYM_MODULE，成员访问走 member_access 的模块分支。 */
+static const char *import_alias(const Node *imp) {
+    if (imp->name) return imp->name;          /* import * as ns from "pkg" */
+    const char *p = imp->str;
+    if (!p) return NULL;
+    const char *seg = p;
+    for (const char *q = p; *q; q++) {
+        if (*q == '/' || *q == '\\') seg = q + 1;
+    }
+    return seg;
+}
+
 static void resolve_imports(Sema *S, Node *program) {
     for (Node *d = program->a; d; d = d->next) {
         Node *imp = d->kind == N_IMPORT ? d : (d->a && d->a->kind == N_IMPORT ? d->a : NULL);
         if (!imp) continue;
         const char *prefix = module_prefix(imp->str);
+        /* 所有 import 都登记模块别名（内建命名空间已存在的同名符号不动） */
+        const char *alias = import_alias(imp);
+        if (alias && alias[0] && !map_get(&S->global->names, alias)) {
+            Sym *ms = (Sym *)arena_calloc(S->a, 1, sizeof(Sym));
+            ms->name = alias;
+            ms->kind = SYM_MODULE;
+            ms->decl = imp;
+            map_set(&S->global->names, alias, ms);
+        }
         if (!prefix) continue;
         if (imp->a) {
             for (Node *it = imp->a; it; it = it->next) {

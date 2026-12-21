@@ -1,4 +1,9 @@
 // 26 标准库 json：构造与读取扁平 JSON
+
+
+import "encoding"
+import "core"
+
 class Config {
     var host: string = ""
     var port: int = 0
@@ -13,19 +18,19 @@ class Config {
     toText(): string {
         var pairs: Vector<string> = []
         pairs.add("host")
-        pairs.add(json_quote(this.host))
+        pairs.add(encoding.json_quote(this.host))
         pairs.add("port")
-        pairs.add(json_number(this.port))
+        pairs.add(encoding.json_number(this.port))
         pairs.add("debug")
-        pairs.add(json_bool(this.debug))
-        return json_object(pairs)
+        pairs.add(encoding.json_bool(this.debug))
+        return encoding.json_object(pairs)
     }
 
     static parse(text: string): Config {
         var c = new Config("", 0, false)
-        c.host = json_get(text, "host")
-        c.port = json_get_int(text, "port", 80)
-        c.debug = json_get_bool(text, "debug", false)
+        c.host = encoding.json_get(text, "host")
+        c.port = encoding.json_get_int(text, "port", 80)
+        c.debug = encoding.json_get_bool(text, "debug", false)
         return c
     }
 
@@ -46,18 +51,18 @@ function main(): void {
 
     var back = Config.parse(text)
     print("parsed " + back.show())
-    print("has port " + (string)json_has(text, "port"))
-    print("missing key " + (string)json_has(text, "timeout"))
-    print("default fallback " + (string)json_get_int(text, "timeout", 30))
+    print("has port " + (string)encoding.json_has(text, "port"))
+    print("missing key " + (string)encoding.json_has(text, "timeout"))
+    print("default fallback " + (string)encoding.json_get_int(text, "timeout", 30))
 
-    print("keys " + str_join(json_keys(text), ","))
+    print("keys " + core.str_join(encoding.json_keys(text), ","))
 
-    var arr = json_array([json_number(1), json_number(2), json_quote("三")])
+    var arr = encoding.json_array([encoding.json_number(1), encoding.json_number(2), encoding.json_quote("三")])
     print("array " + arr)
 
-    var nested = json_object(["name", json_quote("YI"), "tags", arr])
+    var nested = encoding.json_object(["name", encoding.json_quote("YI"), "tags", arr])
     print("nested " + nested)
 
-    print("escape " + json_quote("a\"b\nc"))
-    print("float " + json_number_f(1.5))
+    print("escape " + encoding.json_quote("a\"b\nc"))
+    print("float " + encoding.json_number_f(1.5))
 }

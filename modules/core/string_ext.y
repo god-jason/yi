@@ -3,6 +3,8 @@
 // 字符串工具（平台无关）。所有名字以 str_ 前缀，避免与其他模块冲突。
 // ============================================================================
 
+import "strconv"
+
 /* 重复 n 次 */
 export function str_repeat(s: string, n: int): string {
     var out = ""
@@ -259,11 +261,11 @@ export function str_lower(s: string): string {
 }
 
 export function str_to_int(s: string): int {
-    return atoi(s)
+    return strconv.atoi(s)
 }
 
 export function str_to_float(s: string): float {
-    return parse_float(s)
+    return strconv.parse_float(s)
 }
 
 export function str_char_at(s: string, i: int): string {

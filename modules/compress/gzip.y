@@ -9,6 +9,7 @@
 // deflate 部分用的是同目录的 deflate()（存储块），因此产物能被 gunzip 解开。
 // ============================================================================
 
+import "crypto"
 export function is_gzip(b: byte[]): bool {
     if b == nil || b.length < 2 {
         return false
@@ -36,7 +37,7 @@ export function gzip_encode(data: byte[]): byte[] {
     }
     var crc = 0
     if n > 0 {
-        crc = crc32_bytes(data)
+        crc = crypto.crc32_bytes(data)
     }
     out.writeUint32LE(crc)
     out.writeUint32LE(n)

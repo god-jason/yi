@@ -73,7 +73,7 @@ export class Array<T> {
         if a == b {
             return true
         }
-        if this.etag == RtTag.Ref && a != 0 && b != 0 &&
+        if this.etag == reflect.RtTag.Ref && a != 0 && b != 0 &&
            rt_mem_load(a, 24) == 1 && rt_mem_load(b, 24) == 1 {
             var sa = rt_mem_as_string(a)
             var sb = rt_mem_as_string(b)
@@ -111,7 +111,7 @@ export class Array<T> {
     set(i: int, v: T): void {
         var raw = rt_mem_load(v, 8)
         /* 引用元素：数组持有引用，写入时 retain（覆盖旧值不释放，避免借用逃逸） */
-        if this.etag == RtTag.Ref {
+        if this.etag == reflect.RtTag.Ref {
             rt_retain(raw)
         }
         this.storeRaw(i, raw)
@@ -254,13 +254,13 @@ export class Array<T> {
     }
 
     textOf(v: int): string {
-        if this.etag == RtTag.Ref {
+        if this.etag == reflect.RtTag.Ref {
             return rt_mem_as_string(v)
         }
-        if this.etag == RtTag.Float {
+        if this.etag == reflect.RtTag.Float {
             return (string)rt_mem_bits_f64(v)
         }
-        if this.etag == RtTag.Bool {
+        if this.etag == reflect.RtTag.Bool {
             return (string)(v != 0)
         }
         return (string)v

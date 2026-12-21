@@ -1,6 +1,10 @@
 // 42 排序算法集合：冒泡、选择、插入、归并、快速
+
+
+import "core"
+
 function bubbleSort(xs: Vector<int>): Vector<int> {
-    var out = arr_copy_ints(xs)
+    var out = core.arr_copy_ints(xs)
     var n = out.length
     var i = 0
     while i < n - 1 {
@@ -19,7 +23,7 @@ function bubbleSort(xs: Vector<int>): Vector<int> {
 }
 
 function selectionSort(xs: Vector<int>): Vector<int> {
-    var out = arr_copy_ints(xs)
+    var out = core.arr_copy_ints(xs)
     var n = out.length
     var i = 0
     while i < n - 1 {
@@ -42,7 +46,7 @@ function selectionSort(xs: Vector<int>): Vector<int> {
 }
 
 function insertionSort(xs: Vector<int>): Vector<int> {
-    var out = arr_copy_ints(xs)
+    var out = core.arr_copy_ints(xs)
     var i = 1
     while i < out.length {
         var key = out[i]
@@ -83,17 +87,17 @@ function mergeSorted(a: Vector<int>, b: Vector<int>): Vector<int> {
 
 function mergeSort(xs: Vector<int>): Vector<int> {
     if xs.length <= 1 {
-        return arr_copy_ints(xs)
+        return core.arr_copy_ints(xs)
     }
     var mid = xs.length / 2
-    var left = mergeSort(arr_slice(xs, 0, mid))
-    var right = mergeSort(arr_slice(xs, mid, xs.length - mid))
+    var left = mergeSort(core.arr_slice(xs, 0, mid))
+    var right = mergeSort(core.arr_slice(xs, mid, xs.length - mid))
     return mergeSorted(left, right)
 }
 
 function quickSort(xs: Vector<int>): Vector<int> {
     if xs.length <= 1 {
-        return arr_copy_ints(xs)
+        return core.arr_copy_ints(xs)
     }
     var pivot = xs[xs.length / 2]
     var less: Vector<int> = []
@@ -121,14 +125,14 @@ function quickSort(xs: Vector<int>): Vector<int> {
 
 function main(): void {
     var xs: Vector<int> = [9, 4, 7, 4, 1, 8, 2, 6, 5, 3, 0]
-    print("原始   " + arr_join_ints(xs, ","))
-    print("冒泡   " + arr_join_ints(bubbleSort(xs), ","))
-    print("选择   " + arr_join_ints(selectionSort(xs), ","))
-    print("插入   " + arr_join_ints(insertionSort(xs), ","))
-    print("归并   " + arr_join_ints(mergeSort(xs), ","))
-    print("快速   " + arr_join_ints(quickSort(xs), ","))
-    print("库函数 " + arr_join_ints(arr_sorted_ints(xs), ","))
-    print("原始未被修改 " + arr_join_ints(xs, ","))
+    print("原始   " + core.arr_join_ints(xs, ","))
+    print("冒泡   " + core.arr_join_ints(bubbleSort(xs), ","))
+    print("选择   " + core.arr_join_ints(selectionSort(xs), ","))
+    print("插入   " + core.arr_join_ints(insertionSort(xs), ","))
+    print("归并   " + core.arr_join_ints(mergeSort(xs), ","))
+    print("快速   " + core.arr_join_ints(quickSort(xs), ","))
+    print("库函数 " + core.arr_join_ints(core.arr_sorted_ints(xs), ","))
+    print("原始未被修改 " + core.arr_join_ints(xs, ","))
 
     var sorted = quickSort(xs)
     var ok = true

@@ -1,4 +1,8 @@
 // 45 迷宫寻路：二维网格 BFS，输出最短路径长度
+
+
+import "core"
+
 class Point {
     var x: int = 0
     var y: int = 0
@@ -17,7 +21,7 @@ class Maze {
     init(rows: int, cols: int) {
         this.rows = rows
         this.cols = cols
-        this.cells = arr_fill(rows * cols, 0)
+        this.cells = core.arr_fill(rows * cols, 0)
     }
 
     setWall(r: int, c: int): void {
@@ -33,7 +37,7 @@ class Maze {
 
     /* BFS：返回最短步数，不可达返回 -1 */
     shortest(sr: int, sc: int, tr: int, tc: int): int {
-        var dist = arr_fill(this.rows * this.cols, -1)
+        var dist = core.arr_fill(this.rows * this.cols, -1)
         var queue: Vector<Point> = []
         queue.add(new Point(sr, sc))
         dist[sr * this.cols + sc] = 0

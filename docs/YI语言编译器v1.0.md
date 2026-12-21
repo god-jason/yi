@@ -208,12 +208,12 @@ codegen.y（AST → 抽象操作）
 | `array.y` `error.y` `event.y` | 原生数组 / 错误 / 事件 |
 | `modules/runtime/buffer.y` | 可增长字节缓冲 `Buffer`（`writeUint*` 大端 / `writeUint*LE` 小端、`writeBytes(byte[])`、`bytes/toString`，兼作字符串拼接工具） |
 | `modules/collection/*.y`（同属基础库） | `Vector` `Set` `Map` `List` 容器类 |
-| `modules/os/plat_<os>.y`（基础库） | 平台层（堆分配、输出、停机、睡眠、入口参数、内存原语、任务线程） |
+| `modules/os/plat_<os>.y`（基础库） | 平台层（堆分配、字节读写 `read/write(fd,…)`、停机、睡眠、入口参数、内存原语、任务线程） |
 | `modules/os/sys_<os>.y`（基础库） | 系统实现：`exec/cwd/pid/now/sleep`、随机数、`localtime`、Linux 的 `rt_sys_call` 原语 |
 | `modules/thread/thread*.y`（基础库） | 任务/线程：`rt_task_new`、`task_spawn/task_join` 与 `Thread`（Windows 走 CreateThread；Linux/裸机同步退化） |
 | `modules/os/prog_<os>.y`（基础库） | 入口参数解析 `plat_args`，公共部分 `prog.y`（`argc/argv/args`） |
 | `modules/os/env_<os>.y`（基础库） | 环境：`getenv/setenv/tempdir/homedir`，公共部分 `env.y`（`env_or`） |
-| `modules/os/io.y`（基础库） | 标准输出/错误：`write_stdout(s)` / `write_stderr(s)`（底层是平台层字节写 `write(fd,…)`） |
+| `modules/os/io.y`（基础库） | 标准输入/输出/错误：`Stdio`（`read(byte[])` / `write(byte[])` / `writeString(string)`）+ `stdin/stdout/stderr` 常量，以及运行时统一入口 `write_stdout/write_stderr`；底层是平台层字节读写 `read/write(fd,…)` |
 | `modules/runtime/crt_<os>.y` | `memcpy`/`memset`/`memcmp`/`strlen`（Windows 转发 msvcrt，Linux/裸机为纯 YI 循环） |
 | `modules/fs/fs.y` + `fs_<os>.y`（基础库） | 文件系统：`file_*` 封装 + 平台原始操作 `fs_*` |
 | `modules/io/io.y`（基础库） | 字节流接口 `Stream`（`Reader/Writer/Seeker/Flusher/Closer` 聚合）与 `stream_*` 工具 |

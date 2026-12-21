@@ -6,9 +6,10 @@
 // ============================================================================
 
 
+import "fmt"
 export function ratio_text(original: int, packed: int): string {
     if original <= 0 {
         return "0.00%"
     }
-    return num_percent((float)packed / (float)original, 2)
+    return fmt.num_percent((float)packed / (float)original, 2)
 }

@@ -7,6 +7,8 @@
 //   md5_raw(bytes)      原始 16 字节
 // ============================================================================
 
+import "bytes"
+
 /* 32 位循环左移 */
 function md5_rotl(x: int, c: int): int {
     return ((x << c) & 4294967295) | (x >> (32 - c))
@@ -155,5 +157,5 @@ export function md5_bytes(data: byte[]): string {
 }
 
 export function md5(text: string): string {
-    return md5_bytes(from(text))
+    return md5_bytes(bytes.from(text))
 }

@@ -19,6 +19,12 @@
 //   -v, --verbose      详细过程
 // ============================================================================
 
+/* 编译器自身用到的标准库（整包导入，符号写「包名.名字」）：
+ * fs 的文件读写、os 的命令行/环境/退出、strconv 的数值文本互转 */
+import "fs"
+import "os"
+import "strconv"
+
 /* 编译状态（供 main 结束后收尾用）：语义分析器与 AST 根。
  * 退出前由 releaseCompileState 显式断引用环，让 --memleak 能看到"零泄漏"。 */
 var g_sema: Sema = nil
@@ -28,43 +34,43 @@ var g_prog: Node = nil
  * 内建 File 命名空间已删除：编译器内部直接调用 fs 包的文件接口
  * （modules/fs/fs.y），这里只做调用点的统一收口。 */
 function fileExists(p: string): bool {
-    return file_exists(p)
+    return fs.file_exists(p)
 }
 
 function fileReadText(p: string): string {
-    return file_read_text(p)
+    return fs.file_read_text(p)
 }
 
 function fileReadBytes(p: string): Buffer {
-    return file_read_bytes(p)
+    return fs.file_read_bytes(p)
 }
 
 function fileWriteBytes(p: string, data: Buffer): void {
-    file_write_bytes(p, data)
+    fs.file_write_bytes(p, data)
 }
 
 function fileAppendBytes(p: string, data: Buffer): void {
-    file_append_bytes(p, data)
+    fs.file_append_bytes(p, data)
 }
 
 function fileWriteText(p: string, text: string): void {
-    file_write_text(p, text)
+    fs.file_write_text(p, text)
 }
 
 function fileAppendText(p: string, text: string): void {
-    file_append_text(p, text)
+    fs.file_append_text(p, text)
 }
 
 function fileRemove(p: string): bool {
-    return file_remove(p)
+    return fs.file_remove(p)
 }
 
 function fileSize(p: string): int {
-    return file_size(p)
+    return fs.file_size(p)
 }
 
 function fileListDir(p: string): string {
-    return file_list(p)
+    return fs.file_list(p)
 }
 
 class Options {
@@ -143,18 +149,18 @@ function usage(): void {
 }
 
 function parseArgs(o: Options, bag: DiagBag): void {
-    var narg = argc()
+    var narg = os.argc()
     var i = 1
     /* 子命令：y build（按 y.mod 构建）/ y clean（清理）/ y run（编译后立即运行） */
     if narg > 1 {
-        var sub = argv(1)
+        var sub = os.argv(1)
         if sub == "build" || sub == "clean" || sub == "run" {
             o.cmd = sub
             i = 2
         }
     }
     while i < narg {
-        var a = argv(i)
+        var a = os.argv(i)
         if a == "-h" || a == "--help" {
             o.wantHelp = true
         } else if a == "--version" {
@@ -177,7 +183,7 @@ function parseArgs(o: Options, bag: DiagBag): void {
             /* -- 之后全部是目标程序自己的参数（y run） */
             i += 1
             while i < narg {
-                o.progArgs.add(argv(i))
+                o.progArgs.add(os.argv(i))
                 i += 1
             }
             break
@@ -186,14 +192,14 @@ function parseArgs(o: Options, bag: DiagBag): void {
         } else if a == "-o" {
             i += 1
             if i < narg {
-                o.output = argv(i)
+                o.output = os.argv(i)
             } else {
                 bag.error("yi", 0, 0, "C0001", "选项 -o 需要文件名")
             }
         } else if a == "--target" {
             i += 1
             if i < narg {
-                o.targetName = argv(i)
+                o.targetName = os.argv(i)
             } else {
                 bag.error("yi", 0, 0, "C0001", "选项 --target 需要目标名")
             }
@@ -202,7 +208,7 @@ function parseArgs(o: Options, bag: DiagBag): void {
         } else if a == "--arch" {
             i += 1
             if i < narg {
-                o.archName = argv(i)
+                o.archName = os.argv(i)
             } else {
                 bag.error("yi", 0, 0, "C0001", "选项 --arch 需要架构名")
             }
@@ -211,7 +217,7 @@ function parseArgs(o: Options, bag: DiagBag): void {
         } else if a == "--platform" {
             i += 1
             if i < narg {
-                o.platformName = argv(i)
+                o.platformName = os.argv(i)
             } else {
                 bag.error("yi", 0, 0, "C0001", "选项 --platform 需要平台名")
             }
@@ -225,7 +231,7 @@ function parseArgs(o: Options, bag: DiagBag): void {
             o.noOpt = true
             o.optLevel = 0
         } else if a == "-O0" || a == "-O1" || a == "-O2" || a == "-O3" {
-            o.optLevel = atoi(a.substring(2, 1))
+            o.optLevel = strconv.atoi(a.substring(2, 1))
         } else if a == "-Os" || a == "-Oz" {
             o.optLevel = 4
         } else if a == "--noabi" {
@@ -233,7 +239,7 @@ function parseArgs(o: Options, bag: DiagBag): void {
         } else if a == "--cache-dir" {
             i += 1
             if i < narg {
-                o.cacheDir = argv(i)
+                o.cacheDir = os.argv(i)
             } else {
                 bag.error("yi", 0, 0, "C0001", "选项 --cache-dir 需要目录名")
             }
@@ -303,7 +309,7 @@ function replaceExt(path: string, ext: string): string {
 }
 
 function hostPath(p: string): string {
-    if getenv("OS") == "Windows_NT" {
+    if os.getenv("OS") == "Windows_NT" {
         var out = ""
         var i = 0
         while i < p.length {
@@ -321,7 +327,7 @@ function hostPath(p: string): string {
 
 /* 宿主系统名（y run 用来校验目标与本机是否一致） */
 function hostOsName(): string {
-    if getenv("OS") == "Windows_NT" {
+    if os.getenv("OS") == "Windows_NT" {
         return "windows"
     }
     return "linux"
@@ -349,12 +355,12 @@ function runBuilt(o: Options): void {
     if o.verbose {
         print("yi: 运行 " + cmd)
     }
-    var code = exec(cmd)
+    var code = os.exec(cmd)
     if code < 0 {
         print("yi: 无法启动程序（退出码 " + (string)code + "）")
-        exit(1)
+        os.exit(1)
     }
-    exit(code)
+    os.exit(code)
 }
 
 function hasSpace(s: string): bool {
@@ -482,6 +488,26 @@ function addCompanions(files: Vector<string>, path: string, t: Target, testMode:
     }
 }
 
+/* 把 dir 下的 .y（不含子目录）加入编译单元 */
+function addSiblingSources(files: Vector<string>, dir: string, t: Target, testMode: bool): void {
+    var names = fileListDir(dir)
+    if names.length == 0 {
+        return
+    }
+    var ls = names.split("\n")
+    var i = 0
+    while i < ls.length {
+        var nm = ls[i]
+        i += 1
+        if nm.length > 0 && nm.endsWith(".y") {
+            var p = dir + nm
+            if suffixMatches(p, t, testMode) && !containsStr(files, p) {
+                files.add(p)
+            }
+        }
+    }
+}
+
 function gatherInputs(o: Options, t: Target, bag: DiagBag): Vector<string> {
     var files: Vector<string> = []
     if o.inputs.length == 0 {
@@ -523,6 +549,12 @@ function gatherInputs(o: Options, t: Target, bag: DiagBag): Vector<string> {
         }
         k += 1
     }
+    /* 工程目录（含 y.mod）：同目录下的 .y 属于同一个工程单元，
+     * 文件之间不需要互相 import 就能用对方的非 private 定义。 */
+    var edir = dirOf(entry)
+    if fileExists(edir + "y.mod") || fileExists(edir + "yi.mod") {
+        addSiblingSources(files, edir, t, o.testMode)
+    }
     return files
 }
 
@@ -530,7 +562,7 @@ function finish(bag: DiagBag): void {
     var n = bag.emitAll()
     if n > 0 {
         print("yi: " + bag.summary())
-        exit(1)
+        os.exit(1)
     }
 }
 
@@ -610,14 +642,14 @@ function runCmd(cmd: string, verbose: bool): int {
     if verbose {
         print("[cmd] " + cmd)
     }
-    return exec(cmd)
+    return os.exec(cmd)
 }
 
 /* ------------------------------------------------------------ 入口 */
 
 /* 本机平台（未显式指定 --platform / --target 时的默认值） */
 function hostOs(): string {
-    if getenv("OS") == "Windows_NT" {
+    if os.getenv("OS") == "Windows_NT" {
         return "windows"
     }
     return "linux"
@@ -701,10 +733,92 @@ function joinPathOf(base: string, rel: string): string {
     return base + rel
 }
 
-/* 扫描源文件里的 import "..." 行：解析路径、并入 files（支持传递导入） */
-function expandImports(files: Vector<string>, bag: DiagBag): void {
+/* 从 from 开始在 s 里查找子串（String.indexOf 只有单参版本） */
+function indexOfFrom(s: string, sub: string, from: int): int {
+    if from < 0 || from >= s.length {
+        return -1
+    }
+    var r = s.substring(from, s.length - from).indexOf(sub)
+    if r < 0 {
+        return -1
+    }
+    return from + r
+}
+
+/* 相对文件导入：'./'、'../' 开头（兼容 .\\ ..\\）或以 .y 结尾 */
+function isRelImportPath(p: string): bool {
+    if p.endsWith(".y") {
+        return true
+    }
+    if p.startsWith("./") || p.startsWith("../") {
+        return true
+    }
+    if p.startsWith(".\\") || p.startsWith("..\\") {
+        return true
+    }
+    return false
+}
+
+/* 包路径的包名：首段（"crypto/crc" → "crypto"） */
+function importPkgOf(p: string): string {
     var i = 0
-    while i < files.length && i < 2000 {
+    while i < p.length {
+        var c = p.charCodeAt(i)
+        if c == '/' || c == '\\' {
+            return p.substring(0, i)
+        }
+        i += 1
+    }
+    return p
+}
+
+/* 把包路径（"a/b/c"）解析成源文件。**路径指的是一级包或子包目录，不是单个文件**：
+ *   <root>/modules/a/b/c/   目录里的所有 .y（整包/整子包）一起并入
+ * 只认目录：`import "reflect/type"` 这类指向包内某个文件的写法会被拒绝
+ * （包内的文件同属一个包，引入包即可，用 `import "reflect"`）。
+ * root 先试当前工程的 modules/，再试编译器目录的 modules/（相对 cwd）。
+ * 平台后缀按目标过滤（fs_windows.y / fs_linux.y / *_test.y ...）。 */
+function resolvePackageImport(rel: string, t: Target, testMode: bool,
+                              files: Vector<string>): bool {
+    var roots: Vector<string> = ["modules", findRtRoot() + "modules"]
+    for root in roots {
+        var base = root + "/" + rel
+        var names = fileListDir(base)
+        if names.length == 0 {
+            continue
+        }
+        var got: Vector<string> = []
+        var ls = names.split("\n")
+        var li = 0
+        while li < ls.length {
+            var nm = ls[li]
+            li += 1
+            if nm.length > 0 && nm.endsWith(".y") {
+                var p = base + "/" + nm
+                if suffixMatches(p, t, testMode) {
+                    got.add(p)
+                }
+            }
+        }
+        if got.length > 0 {
+            for g in got {
+                if !containsStr(files, g) {
+                    files.add(g)
+                }
+            }
+            return true
+        }
+    }
+    return false
+}
+
+/* 扫描源文件里的 import 行并解析依赖（支持三种形式，传递导入逐轮展开）：
+ *   import "路径"                      相对文件或包路径
+ *   import * as 别名 from "包路径"
+ *   import { a, b } from "包路径" */
+function expandImports(files: Vector<string>, bag: DiagBag, t: Target, testMode: bool): void {
+    var i = 0
+    while i < files.length && i < 4000 {
         var f = files[i]
         i += 1
         if !fileExists(f) {
@@ -726,31 +840,48 @@ function expandImports(files: Vector<string>, bag: DiagBag): void {
             if ln.substring(k, 7) != "import " {
                 continue
             }
-            var j = k + 7
-            while j < ln.length && ln.charCodeAt(j) == ' ' {
-                j += 1
+            var rest = ln.substring(k + 7, ln.length - k - 7)
+            var path = ""
+            var pkgForm = false
+            var c0 = rest.charCodeAt(0)
+            if c0 == '"' {
+                var e0 = indexOfFrom(rest, "\"", 1)
+                if e0 > 0 {
+                    path = rest.substring(1, e0 - 1)
+                }
+            } else if c0 == '*' || c0 == '{' {
+                /* 带 from 的两种形式：取 from 之后的字符串 */
+                pkgForm = true
+                var fb = rest.indexOf("from")
+                if fb >= 0 {
+                    var q = indexOfFrom(rest, "\"", fb + 4)
+                    if q >= 0 {
+                        var qe = indexOfFrom(rest, "\"", q + 1)
+                        if qe > q {
+                            path = rest.substring(q + 1, qe - q - 1)
+                        }
+                    }
+                }
             }
-            if j >= ln.length || ln.charCodeAt(j) != '"' {
+            if path.length == 0 {
                 continue
             }
-            var e = j + 1
-            while e < ln.length && ln.charCodeAt(e) != '"' {
-                e += 1
-            }
-            if e >= ln.length {
-                continue
-            }
-            var rel = ln.substring(j + 1, e - j - 1)
-            var p = joinPathOf(dirOfPath(f), rel)
-            if !fileExists(p) {
-                p = rel
-            }
-            if !fileExists(p) {
-                bag.error(f, 0, 0, "F0004", "无法找到被导入的源文件 '" + rel + "'")
-                continue
-            }
-            if !containsStr(files, p) {
-                files.add(p)
+            if isRelImportPath(path) && !pkgForm {
+                var p = joinPathOf(dirOfPath(f), path)
+                if !fileExists(p) {
+                    p = path
+                }
+                if !fileExists(p) {
+                    bag.error(f, 0, 0, "F0004", "无法找到被导入的源文件 '" + path + "'")
+                    continue
+                }
+                if !containsStr(files, p) {
+                    files.add(p)
+                }
+            } else if !resolvePackageImport(path, t, testMode, files) {
+                bag.error(f, 0, 0, "F0005",
+                          "无法找到模块 '" + path + "'（包路径指向 modules/ 下的目录，" +
+                          "先查工程 modules/ 再查编译器 modules/）")
             }
         }
     }
@@ -760,7 +891,7 @@ function expandImports(files: Vector<string>, bag: DiagBag): void {
  * 只取文件大小不足以区分不同构建（大小相同 → 旧缓存误命中，接口表/布局过期
  * 会造成运行期崩溃），这里对整个可执行文件做一次内容哈希。 */
 function compilerFingerprint(): int {
-    var path = argv(0)
+    var path = os.argv(0)
     if path.length == 0 || !fileExists(path) {
         return fileSize(path) & 4294967295
     }
@@ -1020,11 +1151,11 @@ function buildUnits(sema: Sema, bag: DiagBag, o: Options, target: Target, selfHo
     var rtRoot = findRtRoot()
     var bdir = rtRoot + "compiler/build"
     if !fileExists(bdir) {
-        file_mkdir(bdir)
+        fs.file_mkdir(bdir)
     }
     var tdir = bdir + "/tmp"
     if !fileExists(tdir) {
-        file_mkdir(tdir)
+        fs.file_mkdir(tdir)
     }
     var tagBase = tdir + "/" + fileOf(replaceExt(outBase, ""))
 
@@ -1035,7 +1166,7 @@ function buildUnits(sema: Sema, bag: DiagBag, o: Options, target: Target, selfHo
     var userObj = buildOneUnit(sema, pf, bag, target, selfHosted, "", wantMain, tagBase, "user",
                                o.verbose, o.leakCheck, o.memLeak)
     if userObj.length == 0 {
-        exit(1)
+        os.exit(1)
     }
     objs.add(userObj)
     locks.add(userObj)
@@ -1070,7 +1201,7 @@ function buildUnits(sema: Sema, bag: DiagBag, o: Options, target: Target, selfHo
             objPath = buildOneUnit(sema, pf, bag, target, selfHosted, unit, false, tagBase, unit,
                                    o.verbose, false, false)
             if objPath.length == 0 {
-                exit(1)
+                os.exit(1)
             }
             if !o.noCache {
                 cache.save(unit, target.triple, buildId, hashes, fileReadBytes(objPath))
@@ -1106,7 +1237,7 @@ function buildUnits(sema: Sema, bag: DiagBag, o: Options, target: Target, selfHo
     }
     if !okLink {
         print("yi: 链接失败")
-        exit(1)
+        os.exit(1)
     }
     /* 生成调试信息：<exe>.dbg（符号表 + 行号表）与 <exe>.map（链接映射） */
     writeDbgFiles(exePath, objs, ld)
@@ -1404,7 +1535,7 @@ function main(): void {
     runMain()
     /* 编译产物已写完：先释放编译期结构，再让 --memleak 的退出报告统计。
      * YI_KEEP_STATE=1 可跳过（排查"释放后仍然崩溃/行为变化"时用）。 */
-    if getenv("YI_KEEP_STATE") == "" {
+    if os.getenv("YI_KEEP_STATE") == "" {
         releaseCompileState()
     }
 }
@@ -1511,7 +1642,7 @@ function runMain(): void {
     }
     if o.inputs.length == 0 {
         usage()
-        exit(2)
+        os.exit(2)
     }
 
     /* y run：编译后立即运行。产物写到 compiler/build/tmp，参数原样透传 */
@@ -1543,7 +1674,7 @@ function runMain(): void {
         }
         var runDir = findRtRoot() + "compiler/build/tmp"
         if !fileExists(runDir) {
-            file_mkdir(runDir)
+            fs.file_mkdir(runDir)
         }
         o.output = runDir + "/run_" + stemOf(fileOf(o.inputs[0])) + target.exeSuffix()
     }
@@ -1555,12 +1686,6 @@ function runMain(): void {
     }
     if files.length == 0 {
         bag.error("yi", 0, 0, "C0006", "没有可编译的源文件")
-        finish(bag)
-        return
-    }
-    /* import "相对路径"：把被导入的源文件并入编译单元（支持传递导入） */
-    expandImports(files, bag)
-    if bag.hasErrors() {
         finish(bag)
         return
     }
@@ -1609,65 +1734,16 @@ function runMain(): void {
                 files.add(cf)
             }
         }
-        /* 字节流（io）与文件系统（fs）也是基础库：编译器自身的文件读写、
-         * os 包的目录创建都要用，随程序自动并入 */
-        var baseRoot = findRtRoot()
-        var baseFiles: Vector<string> = [baseRoot + "modules/io/io.y",
-                                         baseRoot + "modules/bytes/bytes.y",
-                                         baseRoot + "modules/fs/fs.y",
-                                         baseRoot + "modules/fs/fs_" + target.os + ".y",
-                                         baseRoot + "modules/fs/file.y",
-                                         baseRoot + "modules/thread/thread.y",
-                                         baseRoot + "modules/thread/thread_" + target.os + ".y"]
-        for bf in baseFiles {
-            if fileExists(bf) && !containsStr(files, bf) {
-                files.add(bf)
-            }
-        }
-        /* 数学包随程序自动并入（纯 YI 实现，与平台无关） */
-        var mathRoot = findRtRoot()
-        var mathFiles: Vector<string> = [mathRoot + "modules/math/math.y",
-                                         mathRoot + "modules/math/math_ext.y"]
-        for mf in mathFiles {
-            if fileExists(mf) && !containsStr(files, mf) {
-                files.add(mf)
-            }
-        }
-        /* 数值/布尔与文本互转（strconv）是编译器自身字符串转换与运行时打印的依赖，
-         * 随程序自动并入 */
-        var scRoot = findRtRoot()
-        var scFiles: Vector<string> = [scRoot + "modules/strconv/int.y",
-                                       scRoot + "modules/strconv/float.y",
-                                       scRoot + "modules/strconv/bool.y"]
-        for sf in scFiles {
-            if fileExists(sf) && !containsStr(files, sf) {
-                files.add(sf)
-            }
-        }
-        /* 类型与标签（kind/字段偏移/装箱 tag/元数据 tag/类型判定）在 reflect 包，
-         * 运行时与编译器都要用，随程序自动并入 */
-        var typeRoot = findRtRoot()
-        var typeFiles: Vector<string> = [typeRoot + "modules/reflect/type.y"]
-        for tf in typeFiles {
-            if fileExists(tf) && !containsStr(files, tf) {
-                files.add(tf)
-            }
-        }
-        /* 平台层（分配/输出/内存原语/任务）与系统实现（文件/进程/时间/随机数）
-         * 在 os 包，按目标系统选择 plat_<os>.y 与 sys_<os>.y */
-        var osRoot = findRtRoot()
-        var osFiles: Vector<string> = [osRoot + "modules/os/plat_" + target.os + ".y",
-                                       osRoot + "modules/os/sys_" + target.os + ".y",
-                                       osRoot + "modules/os/prog_" + target.os + ".y",
-                                       osRoot + "modules/os/env_" + target.os + ".y",
-                                       osRoot + "modules/os/prog.y",
-                                       osRoot + "modules/os/env.y",
-                                       osRoot + "modules/os/io.y"]
-        for of in osFiles {
-            if fileExists(of) && !containsStr(files, of) {
-                files.add(of)
-            }
-        }
+        /* 字节流（io）、文件系统（fs）、数学（math）、strconv、reflect/type、os 等
+         * 不再自动并入：由源码里的 import 声明按需引入（runtime 自己会 import
+         * os/strconv/reflect，因此这些依赖仍然会自动跟着运行时进来）。 */
+    }
+    /* import 解析放在基础库并入之后：runtime / collection 自身的 import
+     * （os、strconv、math、reflect/type …）也要按同样规则展开 */
+    expandImports(files, bag, target, o.testMode)
+    if bag.hasErrors() {
+        finish(bag)
+        return
     }
     if o.verbose {
         print("yi: 目标 " + target.describe())
@@ -1821,7 +1897,7 @@ function runMain(): void {
     cg.generate()
     if cg.errors > 0 {
         print("yi: 代码生成失败（" + (string)cg.errors + " 处）")
-        exit(1)
+        os.exit(1)
     }
 
     var asmPath = replaceExt(outBase, ".s")
@@ -1887,7 +1963,7 @@ function runMain(): void {
         }
         if !okLink {
             print("yi: 链接失败")
-            exit(1)
+            os.exit(1)
         }
         var oneProps: Vector<string> = []
         oneProps.add(objPath)
@@ -2049,7 +2125,7 @@ function runMain(): void {
     var rc = runCmd(pf.assembleCmd(asmPath, objPath, target.triple), o.verbose)
     if rc != 0 {
         print("yi: 汇编失败")
-        exit(1)
+        os.exit(1)
     }
 
     if o.lib {
@@ -2072,12 +2148,12 @@ function runMain(): void {
     }
     if rt.length == 0 {
         print("yi: 未找到运行时库（" + pf.osName() + " 目标；请按 README 交叉构建 libyirt）")
-        exit(1)
+        os.exit(1)
     }
     var rc2 = runCmd(pf.linkCmd(objPath, rt, exePath, target.triple), o.verbose)
     if rc2 != 0 {
         print("yi: 链接失败")
-        exit(1)
+        os.exit(1)
     }
     if !o.keep {
         fileRemove(asmPath)

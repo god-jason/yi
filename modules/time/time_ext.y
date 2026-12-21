@@ -6,7 +6,8 @@
 //   sleep_ms                     休眠（走 os.sleep）
 // ============================================================================
 
-import os
+import "core"
+import "os"
 
 /* 当前时间戳（毫秒） */
 export function now(): int {
@@ -23,7 +24,7 @@ export function elapsed_ms(startMs: int): int {
 
 /* 按格式输出时间戳（毫秒）；支持 %Y %y %m %d %H %M %S %j %e，其余原样输出 */
 function fmt_time(ms: int, fmt: string): string {
-    var tm = localtime(ms / 1000)
+    var tm = os.localtime(ms / 1000)
     if tm == 0 {
         return ""
     }
@@ -89,7 +90,7 @@ export function time_format(ms: int, fmt: string): string {
 }
 
 export function sleep_ms(ms: int): void {
-    sleep(ms)
+    os.sleep(ms)
 }
 
 /* 毫秒 -> "Xh Ym Zs" 形式 */
@@ -133,8 +134,8 @@ export function clock_text(totalSeconds: int): string {
     var s = t % 60
     var m = (t / 60) % 60
     var h = t / 3600
-    return str_pad_left((string)h, 2, "0") + ":" + str_pad_left((string)m, 2, "0") + ":" +
-           str_pad_left((string)s, 2, "0")
+    return core.str_pad_left((string)h, 2, "0") + ":" + core.str_pad_left((string)m, 2, "0") + ":" +
+           core.str_pad_left((string)s, 2, "0")
 }
 
 export function is_leap_year(y: int): bool {
