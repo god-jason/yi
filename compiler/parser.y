@@ -257,23 +257,6 @@ class Parser {
         return ""
     }
 
-    /* import ... from "路径" 的 from（不是关键字，按标识符文本匹配） */
-    expectFrom(): void {
-        if this.cur().isName() && this.cur().text == "from" {
-            this.i += 1
-            return
-        }
-        this.errHere("期望 'from'（import 语句）")
-    }
-
-    expectString(what: string): string {
-        if this.cur().kind == TokenKind.STRING {
-            return this.advance().text
-        }
-        this.errHere("期望字符串（" + what + "）")
-        return ""
-    }
-
     expectOp(s: string, what: string): void {
         if this.acceptOp(s) {
             return
@@ -497,39 +480,17 @@ class Parser {
         if this.isWord("import") {
             var kw = this.advance()
             var im = new Node("import", kw.line, kw.col)
-            if this.cur().kind == TokenKind.STRING {
-                /* import "路径"：'./'、'../' 或 .y 结尾按相对文件，否则按包路径 */
-                im.text = this.advance().text
-            } else if this.isOp("*") {
-                /* import * as 别名 from "包路径" */
-                this.i += 1
-                if !this.acceptWord("as") {
-                    this.errHere("期望 'as'（import * as 别名 from \"包路径\"）")
-                }
+            /* import "路径" [as 别名]：
+             *   './'、'../' 或 .y 结尾按相对文件，否则按包路径（整包/子包目录） */
+            if this.cur().kind != TokenKind.STRING {
+                this.errHere("import 后需要字符串路径（如 import \"fs\" [as 别名]）")
+                this.skipToLineEnd()
+                return im
+            }
+            im.text = this.advance().text
+            if this.acceptWord("as") {
                 im.flag = true
                 im.name = this.expectName("模块别名")
-                this.expectFrom()
-                im.text = this.expectString("模块路径")
-            } else if this.isOp("{") {
-                /* import { a, b as c } from "包路径" */
-                this.i += 1
-                while !this.atEnd() && !this.isOp("}") {
-                    var nmn = new Node("ident", this.cur().line, this.cur().col)
-                    nmn.text = this.expectName("导入名")
-                    nmn.name = nmn.text
-                    if this.acceptWord("as") {
-                        nmn.name = this.expectName("导入别名")
-                    }
-                    im.kids.add(nmn)
-                    if !this.acceptOp(",") {
-                        break
-                    }
-                }
-                this.expectOp("}", "具名导入结束")
-                this.expectFrom()
-                im.text = this.expectString("模块路径")
-            } else {
-                this.errHere("import 后需要字符串路径、'*' 或 '{'")
             }
             this.acceptOp(";")
             return im

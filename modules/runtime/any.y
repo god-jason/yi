@@ -6,7 +6,7 @@
 // 就是 Any 的**实例方法**（this 即装箱值地址）。
 //
 // 编译器（codegen）在表达式/赋值处直接调用这些方法（Any.copy / setAuto / text），
-// 运行期的容器则用 collection/common.y 的 coll_box_copy 做裸 16 字节复制。
+// 运行期的容器则用 common.y 的 coll_box_copy 做裸 16 字节复制。
 // ============================================================================
 
 import "reflect"
@@ -16,7 +16,7 @@ import "strconv"
 export function rt_nil(): int {
     if g_nilbox == 0 {
         g_nilbox = rt_alloc(16)
-        rt_mem_store(g_nilbox, 0, reflect.RtTag.Nil)
+        rt_mem_store(g_nilbox, 0, reflect.Tag.Nil)
         rt_mem_store(g_nilbox, 8, 0)
     }
     return g_nilbox
@@ -54,16 +54,16 @@ export class Any {
     setAuto(payload: int): void {
         var p = rt_mem_ptr(this)
         if payload == 0 {
-            rt_mem_store(p, 0, reflect.RtTag.Nil)
+            rt_mem_store(p, 0, reflect.Tag.Nil)
             rt_mem_store(p, 8, 0)
             return
         }
         if payload >= g_heap_lo && payload < g_heap_hi && (payload - (payload / 8) * 8) == 0 {
-            rt_mem_store(p, 0, reflect.RtTag.Ref)
+            rt_mem_store(p, 0, reflect.Tag.Ref)
             rt_mem_store(p, 8, payload)
             return
         }
-        rt_mem_store(p, 0, reflect.RtTag.Int)
+        rt_mem_store(p, 0, reflect.Tag.Int)
         rt_mem_store(p, 8, payload)
     }
 
@@ -72,23 +72,23 @@ export class Any {
         var p = rt_mem_ptr(this)
         var tag = rt_mem_load(p, 0)
         var v = rt_mem_load(p, 8)
-        if tag == reflect.RtTag.Ref {
+        if tag == reflect.Tag.Ref {
             /* 载荷就是对象指针：按位直通，不做数值格式化 */
             return rt_mem_as_string(v)
         }
-        if tag == reflect.RtTag.Nil {
+        if tag == reflect.Tag.Nil {
             return "nil"
         }
-        if tag == reflect.RtTag.Bool {
+        if tag == reflect.Tag.Bool {
             return strconv.bool_text(v != 0)
         }
-        if tag == reflect.RtTag.Float {
+        if tag == reflect.Tag.Float {
             return strconv.format_float_g(rt_mem_bits_f64(v))
         }
         return strconv.itoa(v)
     }
 
     isNil(): bool {
-        return rt_mem_load(rt_mem_ptr(this), 0) == reflect.RtTag.Nil
+        return rt_mem_load(rt_mem_ptr(this), 0) == reflect.Tag.Nil
     }
 }

@@ -1,7 +1,7 @@
 // ============================================================================
-// YI 基础库 —— collection：容器公共逻辑（Vector / List / Map / Set 共用）
+// YI 基础库（runtime）—— 容器公共逻辑（Vector / List / Map / Set 共用）
 //
-// 与 runtime 同属基础库：编译任何程序都会自动并入，不需要 import。
+// 容器已并入 runtime：编译任何程序都会自动并入，不需要 import。
 //
 // 这四个容器的元素/键在运行期都是 16 字节装箱值（{tag, payload}），
 // "相等"与"哈希"规则必须完全一致，否则同一个键在不同容器里会落到不同槽位。
@@ -24,9 +24,9 @@ export function rt_coll_same_box(a: int, b: int): bool {
     if va == vb {
         return true
     }
-    if ta == reflect.RtTag.Ref && va != 0 && vb != 0 &&
-       rt_mem_load(va, reflect.RtOff.Kind) == reflect.RtKind.String &&
-       rt_mem_load(vb, reflect.RtOff.Kind) == reflect.RtKind.String {
+    if ta == reflect.Tag.Ref && va != 0 && vb != 0 &&
+       rt_mem_load(va, reflect.Off.Kind) == reflect.Kind.String &&
+       rt_mem_load(vb, reflect.Off.Kind) == reflect.Kind.String {
         var sa = rt_mem_as_string(va)
         var sb = rt_mem_as_string(vb)
         return sa.equals(sb)
@@ -36,8 +36,8 @@ export function rt_coll_same_box(a: int, b: int): bool {
 
 /* 字符串对象 → FNV-1a（按 UTF-8 字节） */
 export function rt_coll_hash_str(s: int): int {
-    var n = rt_mem_load(s, reflect.RtOff.Len)
-    var d = rt_mem_load(s, reflect.RtOff.Data)
+    var n = rt_mem_load(s, reflect.Off.Len)
+    var d = rt_mem_load(s, reflect.Off.Data)
     var h = 2166136261
     var i = 0
     while i < n {
@@ -51,11 +51,11 @@ export function rt_coll_hash_str(s: int): int {
 export function rt_coll_hash_box(b: int): int {
     var t = rt_mem_load(b, 0)
     var v = rt_mem_load(b, 8)
-    if t == reflect.RtTag.Nil {
+    if t == reflect.Tag.Nil {
         return 0
     }
-    if t == reflect.RtTag.Ref {
-        if v != 0 && rt_mem_load(v, reflect.RtOff.Kind) == reflect.RtKind.String {
+    if t == reflect.Tag.Ref {
+        if v != 0 && rt_mem_load(v, reflect.Off.Kind) == reflect.Kind.String {
             return rt_coll_hash_str(v)
         }
         return v
@@ -71,7 +71,7 @@ export function rt_coll_retain_box(b: int): void {
     if b == 0 {
         return
     }
-    if rt_mem_load(b, 0) == reflect.RtTag.Ref {
+    if rt_mem_load(b, 0) == reflect.Tag.Ref {
         rt_retain(rt_mem_load(b, 8))
     }
 }
@@ -80,7 +80,7 @@ export function rt_coll_release_box(b: int): void {
     if b == 0 {
         return
     }
-    if rt_mem_load(b, 0) == reflect.RtTag.Ref {
+    if rt_mem_load(b, 0) == reflect.Tag.Ref {
         rt_release(rt_mem_load(b, 8))
     }
 }

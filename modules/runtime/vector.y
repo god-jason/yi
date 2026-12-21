@@ -1,7 +1,7 @@
 // ============================================================================
-// YI 基础库 —— collection：动态数组类 Vector<T>
+// YI 基础库（runtime）—— 动态数组类 Vector<T>
 //
-// 与 runtime 同属基础库：编译任何程序都会自动并入，不需要 import。
+// 容器已并入 runtime：编译任何程序都会自动并入，不需要 import。
 //
 // 对象布局（与 core.y 的打印/反射约定一致）：
 //   kind 24（2=Vector） len 32  cap 40  data 48
@@ -134,7 +134,7 @@ export class Vector<T> {
     }
 
     /* 装箱值相等（字符串按内容比较） */
-    /* 装箱值相等：与其它容器共用同一份实现（见 collection/common.y） */
+    /* 装箱值相等：与其它容器共用同一份实现（见 common.y） */
     sameBox(a: int, b: int): bool {
         return rt_coll_same_box(a, b)
     }

@@ -6,13 +6,13 @@
 //   flags 16 / kind 24 / len 32 / cap 40 / data 48 / aux 56 / aux2 64
 //
 // 三套"标签"语义不同，命名上明确区分，避免同一个数字表示三种东西：
-//   RtTag      装箱值 tag（16 字节箱：nil/bool/int/uint/float/ref）
-//   RtMetaTag  @meta 元数据字段标签（int/uint/float/bool/string/array/map/set/object/any）
-//   RtKind     运行时对象 kind（string/vector/map/set/buffer/file/error/event/array）
+//   Tag      装箱值 tag（16 字节箱：nil/bool/int/uint/float/ref）
+//   MetaTag  @meta 元数据字段标签（int/uint/float/bool/string/array/map/set/object/any）
+//   Kind     运行时对象 kind（string/vector/map/set/buffer/file/error/event/array）
 // ============================================================================
 
 /* 运行时对象 kind（对象头 +16 的 flags；创建方写入，rt_destroy 据此回收元素） */
-export enum RtKind: int {
+export enum Kind: int {
     String = 1,
     Vector = 2,
     Map = 3,
@@ -27,7 +27,7 @@ export enum RtKind: int {
 }
 
 /* 对象字段偏移（Flags 是对象头里由创建方写入的"内置 kind"标记） */
-export enum RtOff: int {
+export enum Off: int {
     Flags = 16,
     Kind = 24,
     Len = 32,
@@ -38,7 +38,7 @@ export enum RtOff: int {
 }
 
 /* 16 字节装箱值的 tag */
-export enum RtTag: int {
+export enum Tag: int {
     Nil = 0,
     Bool = 1,
     Int = 2,
@@ -48,7 +48,7 @@ export enum RtTag: int {
 }
 
 /* @meta 字段标签（与 modules/reflect/meta.y 的 tagName 一致） */
-export enum RtMetaTag: int {
+export enum MetaTag: int {
     Int = 0,
     Uint = 1,
     Float = 2,
@@ -63,34 +63,34 @@ export enum RtMetaTag: int {
 
 /* 内置 kind → 类型名（泄漏报告 / 诊断用；用户类 flags=0 记为 Object） */
 export function rt_kind_name(k: int): string {
-    if k == RtKind.String {
+    if k == Kind.String {
         return "String"
     }
-    if k == RtKind.Vector {
+    if k == Kind.Vector {
         return "Vector"
     }
-    if k == RtKind.Map {
+    if k == Kind.Map {
         return "Map"
     }
-    if k == RtKind.Set {
+    if k == Kind.Set {
         return "Set"
     }
-    if k == RtKind.Buffer {
+    if k == Kind.Buffer {
         return "Buffer"
     }
-    if k == RtKind.File {
+    if k == Kind.File {
         return "File"
     }
-    if k == RtKind.Error {
+    if k == Kind.Error {
         return "Error"
     }
-    if k == RtKind.Event {
+    if k == Kind.Event {
         return "Event"
     }
-    if k == RtKind.Array {
+    if k == Kind.Array {
         return "Array"
     }
-    if k == RtKind.Raw {
+    if k == Kind.Raw {
         return "Raw"
     }
     return "Object"
@@ -142,7 +142,7 @@ export function rt_box_is_instance(b: int, desc: int): int {
     if b == 0 {
         return 0
     }
-    if rt_mem_load(b, 0) != RtTag.Ref {
+    if rt_mem_load(b, 0) != Tag.Ref {
         return 0
     }
     return rt_is_instance(rt_mem_load(b, 8), desc)
@@ -153,7 +153,7 @@ export function rt_box_is_iface(b: int, ifaceId: int): int {
     if b == 0 {
         return 0
     }
-    if rt_mem_load(b, 0) != RtTag.Ref {
+    if rt_mem_load(b, 0) != Tag.Ref {
         return 0
     }
     var obj = rt_mem_load(b, 8)

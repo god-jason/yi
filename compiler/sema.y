@@ -228,8 +228,6 @@ class Sema {
     var exports: Vector<Sym>
     /* import：别名/模块名 → 包名（成员访问按包名解析） */
     var imports: Map<string, string>
-    /* 具名导入：裸名 → "包名.符号名"（import { a } from "pkg"） */
-    var imported: Map<string, string>
     var scopes: Vector<Map<string, Sym>>
     var cur_class: KClass
     var cur_fn: Sym
@@ -286,7 +284,6 @@ class Sema {
         this.funcs = []
         this.exports = []
         this.imports = new Map<string, string>()
-        this.imported = new Map<string, string>()
         this.scopes = []
         this.cur_class = nil
         this.cur_fn = nil
@@ -340,9 +337,6 @@ class Sema {
         }
         var cur = this.ctxPkg()
         if pkg.length == 0 || pkg == "runtime" || pkg == cur {
-            return true
-        }
-        if this.imported.has(cur + "|" + name) {
             return true
         }
         return false
@@ -429,14 +423,6 @@ class Sema {
             var qn = this.cur_fn.pkg + "." + name
             if this.globals.has(qn) {
                 return this.globals[qn]
-            }
-        }
-        /* 具名导入优先：import { a } from "pkg" 把裸名 a 绑定到 pkg.a */
-        var ip = this.ctxPkg() + "|" + name
-        if this.imported.has(ip) {
-            var ikey = this.imported[ip]
-            if this.globals.has(ikey) {
-                return this.globals[ikey]
             }
         }
         if this.globals.has(name) {
@@ -896,21 +882,13 @@ class Sema {
                 return this.classTypeWith(kcd, tr)
             }
         }
-        /* 选择性导入的类型：import { File } from "fs" 后在类型位置直接用 File */
-        var ikey = this.ctxPkg() + "|" + n
-        if this.imported.has(ikey) && this.class_map.has(this.imported[ikey]) {
-            var kci = this.class_map[this.imported[ikey]]
-            this.checkAccessClass(nil, kci)
-            return this.classTypeWith(kci, tr)
-        }
         /* 用户/运行时定义的类优先（泛型容器 Vector/Map/Set/Buffer 亦由
          * runtime/ 以类形式提供） */
         if this.class_map.has(n) {
             var kcb = this.class_map[n]
             if !this.bareVisible(n, kcb.pkg) {
                 this.err(nil, "S0069", "类型 '" + n + "' 属于模块 '" + kcb.pkg +
-                         "'：请写 " + kcb.pkg + "." + n + "（import \"" + kcb.pkg +
-                         "\"），或 import { " + n + " } from \"" + kcb.pkg + "\"")
+                         "'：请写 " + kcb.pkg + "." + n + "（import \"" + kcb.pkg + "\"）")
                 return this.t_err
             }
             this.checkAccessClass(nil, kcb)
@@ -951,6 +929,14 @@ class Sema {
         if n == "Buffer" {
             /* 二进制字节缓冲（编译器自带汇编器/链接器写 COFF、PE 用） */
             return new T("buffer", "Buffer")
+        }
+        /* 本包内的枚举类型：包内裸写优先取同包限定名（避免被工程同名枚举遮蔽） */
+        var cpkt = this.ctxPkg()
+        if !this.hasDot(n) && cpkt.length > 0 && this.globals.has(cpkt + "." + n) {
+            var gt = this.globals[cpkt + "." + n]
+            if gt.kind == "enumtype" && gt.ty != nil {
+                return gt.ty
+            }
         }
         if this.globals.has(n) {
             var g = this.globals[n]
@@ -1291,7 +1277,7 @@ class Sema {
             }
         }
         /* 第零遍之二：import 绑定先登记（签名与类型字面量里就要能解析
-         * fs.File / http.HttpServer 与 import { File } from "fs" 的裸名），
+         * fs.File / http.HttpServer 这类模块限定名），
          * 存在性校验留到第三遍的 declareImport。 */
         for d in this.prog.kids {
             if d.kind == "import" {
@@ -1329,7 +1315,11 @@ class Sema {
                     esym.pkg = d.pkg
                     esym.enum_val = item.ival
                     esym.exported = d.exported
-                    this.globals[d.name + "." + item.name] = esym
+                    /* 裸名字只在该名字尚未被占用时登记（工程自身代码优先解析裸名字），
+                     * 模块内的裸写（Kind.IDENT）由"同包限定名优先"的查找兜住。 */
+                    if d.pkg.length == 0 || !this.globals.has(d.name + "." + item.name) {
+                        this.globals[d.name + "." + item.name] = esym
+                    }
                     if d.pkg.length > 0 {
                         /* 模块限定写法：log.LogLevel.INFO */
                         this.globals[d.pkg + "." + d.name + "." + item.name] = esym
@@ -1339,9 +1329,13 @@ class Sema {
                 etype.ty = et
                 etype.pkg = d.pkg
                 etype.exported = d.exported
-                this.globals[d.name] = etype
-                if d.pkg.length > 0 {
+                if d.pkg.length == 0 {
+                    this.globals[d.name] = etype
+                } else {
                     this.globals[d.pkg + "." + d.name] = etype
+                    if !this.globals.has(d.name) {
+                        this.globals[d.name] = etype
+                    }
                 }
             }
         }
@@ -1450,7 +1444,7 @@ class Sema {
             }
         }
         this.cur_pkg = ""
-        /* 第三遍：import 声明（模块别名 + 选择性导入存在性校验） */
+        /* 第三遍：import 声明（模块别名登记 + 模块存在性校验） */
         for d in this.prog.kids {
             if d.kind != "import" {
                 continue
@@ -1460,8 +1454,7 @@ class Sema {
     }
 
     /* import 绑定的早期登记（不做存在性校验）：
-     *   import * as ns from "pkg" / import "pkg"  → imports[包|别名] = 包
-     *   import { a as b } from "pkg"               → imported[包|b] = 包.a */
+     *   import "pkg" / import "pkg" as ns  → imports[包|别名] = 包 */
     bindImportNames(d: Node): void {
         if d.text.length == 0 || isRelImportPath(d.text) {
             return
@@ -1480,19 +1473,11 @@ class Sema {
                 this.imports[d.pkg + "|" + seg] = pkg
             }
         }
-        for nm in d.kids {
-            var orig = nm.name
-            if nm.text.length > 0 {
-                orig = nm.text
-            }
-            this.imported[d.pkg + "|" + nm.name] = pkg + "." + orig
-        }
     }
 
-    /* 模块导入（ES6 三种形式；文件已由驱动并入编译单元）：
-     *   import "路径"                       文件或包路径，驱动已处理
-     *   import * as ns from "pkg[/子包]"    ns.x 访问包符号
-     *   import { a, b } from "pkg[/子包]"   裸名 a/b 绑定到 pkg.a / pkg.b
+    /* 模块导入（两种形式；文件已由驱动并入编译单元）：
+     *   import "pkg[/子包]"         别名 = 路径末段，成员写 pkg.x
+     *   import "pkg[/子包]" as ns   模块别名 ns，成员写 ns.x
      * 包名取路径首段（"crypto/crc" → "crypto"），子包只用于定位源文件。 */
     declareImport(d: Node): void {
         if d.text.length == 0 {
@@ -1511,30 +1496,15 @@ class Sema {
             return
         }
         if d.flag {
-            /* import * as ns from "pkg" */
+            /* import "pkg" as ns */
             if d.name.length > 0 {
                 this.imports[d.pkg + "|" + d.name] = pkg
             }
         } else {
-            /* import "pkg"：与 import * as pkg 等价（别名取路径末段） */
+            /* import "pkg"：别名取路径末段 */
             var seg = this.lastSegment(d.text)
             if seg.length > 0 {
                 this.imports[d.pkg + "|" + seg] = pkg
-            }
-        }
-        for nm in d.kids {
-            var orig = nm.name
-            if nm.text.length > 0 {
-                orig = nm.text
-            }
-            var key = pkg + "." + orig
-            /* 函数/变量/枚举（globals）与类/接口（class_map）都能选择性导入 */
-            if this.globals.has(key) {
-                this.imported[d.pkg + "|" + nm.name] = key
-            } else if this.class_map.has(key) {
-                this.imported[d.pkg + "|" + nm.name] = key
-            } else {
-                this.err(d, "S0046", "模块 '" + d.text + "' 没有导出名 '" + orig + "'")
             }
         }
     }
@@ -1590,7 +1560,7 @@ class Sema {
     }
 
     /* 当前包里的模块别名 → 目标包名（该包没有导入这个别名时返回空串）。
-     * 别名按声明所在包隔离：用户文件里 import * as b from "bytes"
+     * 别名按声明所在包隔离：用户文件里 import "bytes" as b
      * 不会影响 bytes 包内部同名的局部变量。 */
     importAliasPkg(mod: string): string {
         var key = this.ctxPkg() + "|" + mod
@@ -2367,8 +2337,7 @@ class Sema {
                 var hs = this.hiddenSym(n.name)
                 if hs != nil {
                     this.err(n, "S0068", "'" + n.name + "' 属于模块 '" + hs.pkg +
-                             "'：请写 " + hs.pkg + "." + n.name + "（import \"" + hs.pkg +
-                             "\"），或 import { " + n.name + " } from \"" + hs.pkg + "\"")
+                             "'：请写 " + hs.pkg + "." + n.name + "（import \"" + hs.pkg + "\"）")
                     n.ty = this.t_err
                     return this.t_err
                 }
@@ -2718,14 +2687,25 @@ class Sema {
                 }
             }
         }
+        /* 本包内的枚举常量：Kind.IDENT（本包限定名优先，避免被工程同名枚举遮蔽） */
+        var cpken = this.ctxPkg()
+        if base.kind == "ident" && cpken.length > 0 && !this.hasDot(base.name) {
+            var eken = cpken + "." + base.name + "." + n.name
+            if this.globals.has(eken) {
+                var esen = this.globals[eken]
+                n.sym = esen
+                n.kind = "enumref"
+                n.ty = esen.ty
+                return n.ty
+            }
+        }
         /* enum 常量：Kind.IDENT（模块里的枚举在用户代码里必须写 包名.Kind.IDENT） */
         if base.kind == "ident" && this.globals.has(base.name + "." + n.name) {
             var es = this.globals[base.name + "." + n.name]
             if !this.bareVisible(base.name, es.pkg) {
                 this.err(n, "S0068", "'" + base.name + "." + n.name + "' 属于模块 '" +
                          es.pkg + "'：请写 " + es.pkg + "." + base.name + "." + n.name +
-                         "（import \"" + es.pkg + "\"），或 import { " + base.name +
-                         " } from \"" + es.pkg + "\"")
+                         "（import \"" + es.pkg + "\"）")
                 n.ty = this.t_err
                 return this.t_err
             }
@@ -3205,8 +3185,7 @@ class Sema {
                 var hf = this.hiddenSym(callee.name)
                 if hf != nil {
                     this.err(callee, "S0068", "'" + callee.name + "' 属于模块 '" + hf.pkg +
-                             "'：请写 " + hf.pkg + "." + callee.name + "（import \"" + hf.pkg +
-                             "\"），或 import { " + callee.name + " } from \"" + hf.pkg + "\"")
+                             "'：请写 " + hf.pkg + "." + callee.name + "（import \"" + hf.pkg + "\"）")
                     n.ty = this.t_err
                     return this.t_err
                 }

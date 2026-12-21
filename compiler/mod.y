@@ -10,8 +10,9 @@
 //   platform: windows           默认目标平台
 //   entry: compiler/main.y        入口源文件
 //   output: build/yi.exe        默认输出文件
-//   sources:                    源文件列表
+//   sources:                    源文件列表（支持 *.y、**/*.y 通配符）
 //     - compiler/main.y
+//     - "*.y"
 //   deps:                       依赖的模块目录
 //     - runtime
 //

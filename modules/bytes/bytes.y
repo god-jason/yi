@@ -31,7 +31,7 @@ export function from(s: string): byte[] {
     out.length = n
     out.cap = n
     out.esz = 1
-    out.etag = reflect.RtTag.Uint
+    out.etag = reflect.Tag.Uint
     var bytes = n
     if bytes < 8 {
         bytes = 8

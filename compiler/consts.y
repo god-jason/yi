@@ -31,7 +31,7 @@ enum Off: int {
 
 /* 对象头 flags（+16）里的"内置 kind"标记：创建方写入，运行时 rt_destroy
  * 据此决定是否归还 data 缓冲与元素。用户类保持 OkPlain（只回收对象块本身）。
- * 数值与 modules/reflect/type.y 的 RtKind 一一对应。
+ * 数值与 modules/reflect/type.y 的 Kind 一一对应。
  * 成员统一带 Ok 前缀：enum 成员名在全局可见，裸写 String/Vector 会遮蔽同名类。 */
 enum ObjKind: int {
     OkPlain = 0,

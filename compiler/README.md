@@ -48,7 +48,7 @@ bash compiler/build.sh        # 根目录执行
 | [pe.y](pe.y) | **PE 链接器**：符号解析、重定位、导入表（msvcrt/kernel32/ws2_32）、PE32+ 输出 |
 | [elf.y](elf.y) | **ELF 链接器**：两个 PT_LOAD 段、REL32/ADDR64 重定位、`_start` 桩 |
 | [target.y](target.y) | 目标矩阵与 ABI 描述（架构 × 系统），`--arch` / `--platform` 名字规范化 |
-| [mod.y](mod.y) | `y.mod`（YAML 子集，兼容旧名 `yi.mod`）解析：工程名/默认目标/入口/源文件/模块 |
+| [mod.y](mod.y) | `y.mod`（YAML 子集，兼容旧名 `yi.mod`）解析：工程名/默认目标/入口/源文件（支持 `*.y`、`**/*.y` 通配符）/模块 |
 | [cache.y](cache.y) | 库编译缓存 `.yar`：源文件指纹 + COFF 对象读写（runtime 与 modules 免重编译） |
 | [opt.y](opt.y) | AST 级优化器：常量折叠、代数化简、常量分支消除、字面量拼接（`--no-opt` 关闭） |
 | [consts.y](consts.y) | 编译期常量：装箱 tag、对象字段偏移、符号前缀 |
@@ -329,7 +329,7 @@ Set/Map/string）、`break/continue/return`、`switch`（整数/字符串/枚举
 | `inline` | `inline function add1(x: int): int {...}` | 优化器在调用点展开（限单 `return` 顶层函数） |
 | 函数名作值 | `var f = function(): void { hello() }` | 函数类型值按**闭包**表示；裸函数名当值报 `S0062` |
 | `rt_mem_fnaddr` | `rt_mem_fnaddr(rt_task_entry)` | 取顶层函数地址（仅运行时/线程入口桩使用） |
-| `import` | `import "fs"` / `import * as fs2 from "fs"` / `import "net/http"` / `import { file_exists, file_rename as rn } from "fs"` | **整体/别名导入的成员必须带「模块名.」前缀**（`fs.file_exists(...)`；模块名 = 路径末段，`net/http` → `http.`），裸写模块符号报 `S0068`/`S0069` 并提示改法——**modules/ 下的库代码同样遵守**（只有本包内可裸写，runtime/collection 例外）；选择性导入（函数/变量/类/枚举）后才可用裸名。前缀后能取类/变量并用于类型位置与 `new`，枚举写成 `包名.枚举名.成员`。包路径只定位**目录**：`"fs"` 取 `modules/fs/` 整个包、`"net/http"` 取 `modules/net/http/` 整个子包（不递归）；指向包内文件的写法（`reflect/type`）是错的，直接 `import "reflect"`。目录先查工程 `modules/` 再查编译器 `modules/`；`./`、`../` 或 `.y` 结尾按相对文件并入。除 runtime + collection 外，其它包都要 import |
+| `import` | `import "fs"` / `import "fs" as fs2` / `import "net/http"` / `import "lib/util.y"` | 两种模块形式 + 相对文件；**成员必须带「模块名.」前缀**（`fs.file_exists(...)`，用 `as` 时用别名；模块名 = 路径末段，`net/http` → `http.`）。**不支持选择性导入**（`import { a } from "x"` 会报语法错误）。裸写模块符号报 `S0068`/`S0069`——**modules/ 下的库代码同样遵守**（只有本包内可裸写，runtime 例外）。前缀后能取类/变量并用于类型位置与 `new`，枚举写成 `包名.枚举名.成员`。包路径只定位**目录**：`"fs"` 取 `modules/fs/` 整个包、`"net/http"` 取 `modules/net/http/` 整个子包（不递归）；指向包内文件的写法（`reflect/type`）是错的，直接 `import "reflect"`。目录先查工程 `modules/` 再查编译器 `modules/`；`./`、`../` 或 `.y` 结尾按相对文件并入。除 runtime 外，其它包都要 import |
 | `export` | `export function add(...)` / `export class C {...}` | **跨包可见性**开关；工程自身代码（包名为空）里的 export 另进 Windows PE `.edata` 导出表 |
 | `private` | `private function f()` / `private var x` | 顶层：仅本文件可见（`S0064`）；成员：仅本类可见（`S0065`） |
 | 注解 | `@meta class User { ... }` | 生成类型元数据表（每字段 40 字节：名字/标签/元素标签/元素2标签/偏移），供反射与 JSON·YAML 编解码使用 |
@@ -337,11 +337,12 @@ Set/Map/string）、`break/continue/return`、`switch`（整数/字符串/枚举
 | `async`/`await` | `async function f(n: int): int` / `var t = f(1)` / `await t` | Windows 真线程；Linux/裸机同步执行；支持 int/float/string/对象/void |
 | `deinit` | `deinit() { ... }` | 对象局部变量离开作用域时逆序自动调用 |
 | `weak` | `weak var w = obj` / `weak var w: T = nil` | 非拥有引用，离开作用域不触发 deinit |
-| 包名 | 文件位于 `modules/<包>/` | 符号带包名前缀：函数 `_YI_F_<包>_<名>`、方法 `_YI_M_<包>_<类>_<方法>`、类型 `_YI_T_/VT_/IF_/META_<包>_<名>`、全局 `_YI_G_<包>_<名>`，接口 id 按"包名.接口名"哈希；只有 runtime（含 collection）不加前缀 |
+| 包名 | 文件位于 `modules/<包>/` | 符号带包名前缀：函数 `_YI_F_<包>_<名>`、方法 `_YI_M_<包>_<类>_<方法>`、类型 `_YI_T_/VT_/IF_/META_<包>_<名>`、全局 `_YI_G_<包>_<名>`，接口 id 按"包名.接口名"哈希；只有 runtime（基础库）不加前缀 |
 
-> `Vector/Set/Map/List` 不是编译器内建类型，而是基础库 `modules/collection/*.y`
-> 里的 YI 类；`Array/Error/Event/Buffer` 在 `modules/runtime/*.y`（泛型类按擦除处理）。基础库
-> （runtime + collection）编译任何程序都会自动并入，不需要 import。它们
+> `Vector/Set/Map/List` 不是编译器内建类型，而是基础库 `modules/runtime/*.y`
+> 里的 YI 类（`common/vector/set/map/list.y`，原 `collection` 包已并入 runtime）；
+> `Array/Error/Event/Buffer` 也在 `modules/runtime/*.y`（泛型类按擦除处理）。基础库
+> （runtime）编译任何程序都会自动并入，不需要 import。它们
 > **只有类、没有 `rt_*` 自由函数**；下标、`for in`、数组/映射字面量等语法糖
 > 由代码生成直接调用 `get/set/add/length/keys/values` 等方法。
 >

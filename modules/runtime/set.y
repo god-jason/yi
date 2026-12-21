@@ -1,7 +1,7 @@
 // ============================================================================
-// YI 基础库 —— collection：哈希集合类 Set<T>
+// YI 基础库（runtime）—— 哈希集合类 Set<T>
 //
-// 与 runtime 同属基础库：编译任何程序都会自动并入，不需要 import。
+// 容器已并入 runtime：编译任何程序都会自动并入，不需要 import。
 //
 // 对象布局：kind 24（4） len 32  cap 40  data 48
 //   data 指向 cap 个 32 字节条目（只用前 16 字节存值，空槽 tag = -1）。
@@ -21,12 +21,12 @@ export class Set<T> {
         return this.len == 0
     }
 
-    /* 装箱值哈希：与其它容器共用同一份实现（见 collection/common.y） */
+    /* 装箱值哈希：与其它容器共用同一份实现（见 common.y） */
     hashBox(b: T): int {
         return rt_coll_hash_box(b)
     }
 
-    /* 装箱值相等：与其它容器共用同一份实现（见 collection/common.y） */
+    /* 装箱值相等：与其它容器共用同一份实现（见 common.y） */
     sameBox(a: int, b: int): bool {
         return rt_coll_same_box(a, b)
     }

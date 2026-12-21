@@ -79,28 +79,28 @@ export var g_arc_dbg: int = 0
  * 也可能有同名同值的第一个字段，会被误判成容器。 */
 function rt_destroy(o: int): void {
     g_arc_destroy += 1
-    var kind = rt_mem_load(o, reflect.RtOff.Flags)
+    var kind = rt_mem_load(o, reflect.Off.Flags)
     var d = 0
     if kind != 0 {
-        d = rt_mem_load(o, reflect.RtOff.Data)
+        d = rt_mem_load(o, reflect.Off.Data)
         if d != 0 && (d < g_heap_lo || d >= g_heap_hi) {
             /* 缓冲指针不在堆内（已损坏/非本分配器）：只回收对象块本身 */
             d = 0
         }
     }
-    if kind == reflect.RtKind.String {
+    if kind == reflect.Kind.String {
         /* 数字格式化把 data 指针前移过：aux 保存原始块起点 */
-        var orig = rt_mem_load(o, reflect.RtOff.Aux)
+        var orig = rt_mem_load(o, reflect.Off.Aux)
         if orig != 0 {
             d = orig
         }
-    } else if kind == reflect.RtKind.Vector {
-        var nv = rt_mem_load(o, reflect.RtOff.Len)
+    } else if kind == reflect.Kind.Vector {
+        var nv = rt_mem_load(o, reflect.Off.Len)
         if nv > 0 && nv <= 1048576 && d != 0 {
             rt_coll_release_range(d, nv)
         }
-    } else if kind == reflect.RtKind.Map {
-        var nm = rt_mem_load(o, reflect.RtOff.Cap)
+    } else if kind == reflect.Kind.Map {
+        var nm = rt_mem_load(o, reflect.Off.Cap)
         if nm < 0 || nm > 1048576 || d == 0 {
             nm = 0
         }
@@ -113,8 +113,8 @@ function rt_destroy(o: int): void {
             }
             i += 1
         }
-    } else if kind == reflect.RtKind.Set {
-        var ns = rt_mem_load(o, reflect.RtOff.Cap)
+    } else if kind == reflect.Kind.Set {
+        var ns = rt_mem_load(o, reflect.Off.Cap)
         if ns < 0 || ns > 1048576 || d == 0 {
             ns = 0
         }

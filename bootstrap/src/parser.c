@@ -1292,31 +1292,14 @@ static Node *parse_alias_decl(Parser *P) {
 static Node *parse_import_decl(Parser *P) {
     Token *kw = adv(P);
     Node *n = node_at(P, N_IMPORT, kw);
-    if (match(P, TK_LBRACE)) {
-        Node *items = NULL;
-        for (;;) {
-            Token *id = expect(P, TK_IDENT, "导入名");
-            Node *it = node_at(P, N_IMPORT_ITEM, id);
-            it->name = id->text;
-            if (check(P, TK_AS)) {
-                adv(P);
-                Token *a = expect(P, TK_IDENT, "别名");
-                it->str = a->text;
-            }
-            node_list_push(&items, it);
-            if (!match(P, TK_COMMA)) break;
-            if (check(P, TK_RBRACE)) break;
-        }
-        expect(P, TK_RBRACE, "'}'");
-        n->a = items;
-    } else if (check(P, TK_IDENT)) {
-        Token *id = adv(P);
-        n->name = id->text;
-    }
-    /* from */
-    if (check(P, TK_IDENT) && cur(P)->len == 4 && memcmp(cur(P)->text, "from", 4) == 0) adv(P);
+    /* import "路径" [as 别名] */
     Token *path = expect(P, TK_STRING, "模块路径字符串");
     n->str = path->str;
+    if (check(P, TK_AS)) {
+        adv(P);
+        Token *a = expect(P, TK_IDENT, "模块别名");
+        n->name = a->text;
+    }
     end_stmt(P);
     return n;
 }

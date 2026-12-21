@@ -111,7 +111,7 @@ export function file_write_bytes(path: string, buf: Buffer): void {
     }
     var off = 0
     var n = buf.length()
-    var data = rt_mem_load(buf, reflect.RtOff.Data)
+    var data = rt_mem_load(buf, reflect.Off.Data)
     while off < n {
         var w = fs_write(f.h, data + off, n - off)
         if w <= 0 {
@@ -130,7 +130,7 @@ export function file_append_bytes(path: string, buf: Buffer): void {
     }
     var off = 0
     var n = buf.length()
-    var data = rt_mem_load(buf, reflect.RtOff.Data)
+    var data = rt_mem_load(buf, reflect.Off.Data)
     while off < n {
         var w = fs_write(f.h, data + off, n - off)
         if w <= 0 {

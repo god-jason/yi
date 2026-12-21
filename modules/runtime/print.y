@@ -72,11 +72,11 @@ export function print_depth(box: int, depth: int): void {
     }
     var tag = rt_mem_load(box, 0)
     var v = rt_mem_load(box, 8)
-    if tag == reflect.RtTag.Nil {
+    if tag == reflect.Tag.Nil {
         os.write_stdout("nil")
         return
     }
-    if tag == reflect.RtTag.Bool {
+    if tag == reflect.Tag.Bool {
         if v != 0 {
             os.write_stdout("true")
         } else {
@@ -84,13 +84,13 @@ export function print_depth(box: int, depth: int): void {
         }
         return
     }
-    if tag == reflect.RtTag.Int || tag == reflect.RtTag.Uint {
+    if tag == reflect.Tag.Int || tag == reflect.Tag.Uint {
         var si = strconv.itoa(v)
         prints(si)
         rt_release(si)
         return
     }
-    if tag == reflect.RtTag.Float {
+    if tag == reflect.Tag.Float {
         var d = rt_mem_bits_f64(v)
         var sf = strconv.format_float_g(d)
         prints(sf)
@@ -102,11 +102,11 @@ export function print_depth(box: int, depth: int): void {
         return
     }
     var kind = rt_mem_load(v, 24)
-    if kind == reflect.RtKind.String {
+    if kind == reflect.Kind.String {
         os.write_stdout(rt_mem_as_string(v))
         return
     }
-    if kind == reflect.RtKind.Vector {
+    if kind == reflect.Kind.Vector {
         os.write_stdout("[")
         var n = rt_mem_load(v, 32)
         var d2 = rt_mem_load(v, 48)
@@ -121,7 +121,7 @@ export function print_depth(box: int, depth: int): void {
         os.write_stdout("]")
         return
     }
-    if kind == reflect.RtKind.Map {
+    if kind == reflect.Kind.Map {
         os.write_stdout("{")
         var c3 = rt_mem_load(v, 40)
         var d3 = rt_mem_load(v, 48)
@@ -142,7 +142,7 @@ export function print_depth(box: int, depth: int): void {
         os.write_stdout("}")
         return
     }
-    if kind == reflect.RtKind.Set {
+    if kind == reflect.Kind.Set {
         os.write_stdout("Set{")
         var c4 = rt_mem_load(v, 40)
         var d4 = rt_mem_load(v, 48)
@@ -161,17 +161,17 @@ export function print_depth(box: int, depth: int): void {
         os.write_stdout("}")
         return
     }
-    if kind == reflect.RtKind.Buffer {
+    if kind == reflect.Kind.Buffer {
         os.write_stdout("<Buffer len=")
         prints(strconv.itoa(rt_mem_load(v, 32)))
         os.write_stdout(">")
         return
     }
-    if kind == reflect.RtKind.File {
+    if kind == reflect.Kind.File {
         os.write_stdout("<File>")
         return
     }
-    if kind == reflect.RtKind.Error {
+    if kind == reflect.Kind.Error {
         var nm = rt_mem_load(v, 56)
         if nm != 0 {
             print_cstr(nm)
@@ -186,7 +186,7 @@ export function print_depth(box: int, depth: int): void {
         }
         return
     }
-    if kind == reflect.RtKind.Event {
+    if kind == reflect.Kind.Event {
         os.write_stdout("<Event>")
         return
     }

@@ -385,10 +385,7 @@ function quoteArg(s: string): string {
 /* 文件所属包：
  *   modules/<目录名>/... → <目录名>（标准库；runtime 也在这里，符号不加包名前缀）
  *   其它（工程自身与 compiler/）→ "" */
-/* 包名推导：modules/<包>/...
- * 注意：collection（Vector/Set/Map/List/Buffer）与 runtime 同属**基础库**，
- * 二者编进同一个单元、符号也不加包前缀，因此这里统一按 "runtime" 处理
- * （等价于"不需要 import 就能用"）。 */
+/* 包名推导：modules/<包>/...（runtime 是基础库：符号不加包前缀、自动并入） */
 function pkgOfPath(path: string): string {
     var i = 0
     var segStart = 0
@@ -412,9 +409,6 @@ function pkgOfPath(path: string): string {
                     k += 1
                 }
                 var pkg = path.substring(start, k - start)
-                if pkg == "collection" {
-                    return "runtime"
-                }
                 return pkg
             }
             segStart = i + 1
@@ -812,10 +806,9 @@ function resolvePackageImport(rel: string, t: Target, testMode: bool,
     return false
 }
 
-/* 扫描源文件里的 import 行并解析依赖（支持三种形式，传递导入逐轮展开）：
- *   import "路径"                      相对文件或包路径
- *   import * as 别名 from "包路径"
- *   import { a, b } from "包路径" */
+/* 扫描源文件里的 import 行并解析依赖（两种形式，传递导入逐轮展开）：
+ *   import "路径"                  相对文件或包路径（整包/子包目录）
+ *   import "路径" as 别名          同上，只是模块别名不同 */
 function expandImports(files: Vector<string>, bag: DiagBag, t: Target, testMode: bool): void {
     var i = 0
     while i < files.length && i < 4000 {
@@ -842,31 +835,17 @@ function expandImports(files: Vector<string>, bag: DiagBag, t: Target, testMode:
             }
             var rest = ln.substring(k + 7, ln.length - k - 7)
             var path = ""
-            var pkgForm = false
-            var c0 = rest.charCodeAt(0)
-            if c0 == '"' {
+            /* import "路径" [as 别名]：只取引号里的路径（别名不影响依赖收集） */
+            if rest.charCodeAt(0) == '"' {
                 var e0 = indexOfFrom(rest, "\"", 1)
                 if e0 > 0 {
                     path = rest.substring(1, e0 - 1)
-                }
-            } else if c0 == '*' || c0 == '{' {
-                /* 带 from 的两种形式：取 from 之后的字符串 */
-                pkgForm = true
-                var fb = rest.indexOf("from")
-                if fb >= 0 {
-                    var q = indexOfFrom(rest, "\"", fb + 4)
-                    if q >= 0 {
-                        var qe = indexOfFrom(rest, "\"", q + 1)
-                        if qe > q {
-                            path = rest.substring(q + 1, qe - q - 1)
-                        }
-                    }
                 }
             }
             if path.length == 0 {
                 continue
             }
-            if isRelImportPath(path) && !pkgForm {
+            if isRelImportPath(path) {
                 var p = joinPathOf(dirOfPath(f), path)
                 if !fileExists(p) {
                     p = path
@@ -1279,6 +1258,184 @@ function collectYFiles(dir: string, out: Vector<string>): void {
     }
 }
 
+/* ------------------------------------------------------- y.mod 通配符 */
+
+/* 通配符匹配：'*' 匹配任意串，'?' 匹配单个字符（大小写敏感） */
+function globMatch(pat: string, name: string): bool {
+    var p = 0
+    var n = 0
+    var star = -1
+    var mark = 0
+    while n < name.length {
+        if p < pat.length && pat.charCodeAt(p) == '*' {
+            star = p
+            mark = n
+            p += 1
+        } else if p < pat.length && (pat.charCodeAt(p) == '?' || pat.charCodeAt(p) == name.charCodeAt(n)) {
+            p += 1
+            n += 1
+        } else if star >= 0 {
+            p = star + 1
+            mark += 1
+            n = mark
+        } else {
+            return false
+        }
+    }
+    while p < pat.length && pat.charCodeAt(p) == '*' {
+        p += 1
+    }
+    return p == pat.length
+}
+
+/* 目录 + 名字；dir 为空时直接用名字（y.mod 内相对路径） */
+function joinDirName(dir: string, name: string): string {
+    if dir.length == 0 {
+        return name
+    }
+    var c = dir.charCodeAt(dir.length - 1)
+    if c == '/' || c == '\\' {
+        return dir + name
+    }
+    return dir + "/" + name
+}
+
+/* 非递归：收集 dir 下与 pat 匹配的普通文件 */
+function globFilesFlat(dir: string, pat: string, out: Vector<string>): void {
+    /* dir 为空表示 y.mod 所在目录（相对路径），列目录要用 "." */
+    var names = fileListDir(dir.length == 0 ? "." : dir)
+    if names.length == 0 {
+        return
+    }
+    var ls = names.split("\n")
+    var i = 0
+    while i < ls.length {
+        var nm = ls[i]
+        if nm.length > 0 {
+            var p = joinDirName(dir, nm)
+            if fileExists(p) && globMatch(pat, nm) && !containsStr(out, p) {
+                out.add(p)
+            }
+        }
+        i += 1
+    }
+}
+
+/* 递归（**）：收集 dir 及其子目录下与 pat 匹配的普通文件 */
+function globFilesDeep(dir: string, pat: string, out: Vector<string>): void {
+    var names = fileListDir(dir.length == 0 ? "." : dir)
+    if names.length == 0 {
+        return
+    }
+    var ls = names.split("\n")
+    var i = 0
+    while i < ls.length {
+        var nm = ls[i]
+        if nm.length > 0 {
+            var p = joinDirName(dir, nm)
+            if fileExists(p) {
+                if globMatch(pat, nm) && !containsStr(out, p) {
+                    out.add(p)
+                }
+            } else {
+                globFilesDeep(p, pat, out)
+            }
+        }
+        i += 1
+    }
+}
+
+/* 字典序比较（按字节码），a < b 返回 true */
+function pathLess(a: string, b: string): bool {
+    var n = a.length
+    if b.length < n {
+        n = b.length
+    }
+    var i = 0
+    while i < n {
+        var ca = a.charCodeAt(i)
+        var cb = b.charCodeAt(i)
+        if ca != cb {
+            return ca < cb
+        }
+        i += 1
+    }
+    return a.length < b.length
+}
+
+/* 排序（插入排序），让通配符展开结果不依赖文件系统的目录顺序 */
+function sortPaths(xs: Vector<string>): void {
+    var i = 1
+    while i < xs.length {
+        var v = xs[i]
+        var j = i - 1
+        while j >= 0 && pathLess(v, xs[j]) {
+            xs.set(j + 1, xs[j])
+            j -= 1
+        }
+        xs.set(j + 1, v)
+        i += 1
+    }
+}
+
+/* 把 y.mod 的 sources 项并入 out：普通路径原样加入，
+ * 含 '*' 的项按通配符展开（'**' 表示连子目录一起收集）。
+ * 返回匹配到的文件数（普通路径为 1，通配符没匹配到为 0）。 */
+function addSourceItem(mod: ModFile, item: string, out: Vector<string>): int {
+    if item.indexOf("*") < 0 {
+        var p = mod_join(mod.dir, item)
+        if !containsStr(out, p) {
+            out.add(p)
+        }
+        return 1
+    }
+    /* 拆出目录部分（最后一个分隔符及之前）与文件名模式 */
+    var cut = -1
+    var i = 0
+    while i < item.length {
+        var c = item.charCodeAt(i)
+        if c == '/' || c == '\\' {
+            cut = i
+        }
+        i += 1
+    }
+    var dirPart = ""
+    var namePat = item
+    if cut >= 0 {
+        dirPart = item.substring(0, cut + 1)
+        namePat = item.substring(cut + 1, item.length - cut - 1)
+    }
+    /* '**' 表示递归；去掉 '*' 后剩下的就是基础目录（顺带合并重复的分隔符） */
+    var deep = dirPart.indexOf("**") >= 0
+    var base = ""
+    var k = 0
+    while k < dirPart.length {
+        var c2 = dirPart.charCodeAt(k)
+        if c2 != '*' {
+            var last = base.length - 1
+            var dup = (c2 == '/' || c2 == '\\') &&
+                      (last < 0 || base.charCodeAt(last) == '/' || base.charCodeAt(last) == '\\')
+            if !dup {
+                base = base + dirPart.substring(k, 1)
+            }
+        }
+        k += 1
+    }
+    var got: Vector<string> = []
+    if deep {
+        globFilesDeep(mod_join(mod.dir, base), namePat, got)
+    } else {
+        globFilesFlat(mod_join(mod.dir, base), namePat, got)
+    }
+    sortPaths(got)
+    for g in got {
+        if !containsStr(out, g) {
+            out.add(g)
+        }
+    }
+    return got.length
+}
+
 /* 删除 dir 下文件名以 suffix 结尾的条目（suffix 为空表示全部），返回删除个数 */
 function cleanDirFiles(dir: string, suffix: string): int {
     var names = fileListDir(dir)
@@ -1592,9 +1749,8 @@ function runMain(): void {
     if o.inputs.length == 0 && mod.present && mod.entry.length > 0 {
         o.inputs.add(mod_join(mod.dir, mod.entry))
         for s in mod.sources {
-            var sp = mod_join(mod.dir, s)
-            if !containsStr(o.inputs, sp) {
-                o.inputs.add(sp)
+            if addSourceItem(mod, s, o.inputs) == 0 {
+                bag.error("yi", 0, 0, "C0012", "y.mod 的 sources 项 '" + s + "' 没有匹配到源文件")
             }
         }
         if o.output.length == 0 {
@@ -1715,30 +1871,24 @@ function runMain(): void {
                                           rtRoot + "modules/runtime/print.y",
                                           rtRoot + "modules/runtime/array.y",
                                           rtRoot + "modules/runtime/error.y",
-                                          rtRoot + "modules/runtime/event.y"]
+                                          rtRoot + "modules/runtime/event.y",
+                                          /* 容器（原 collection 包，已并入 runtime） */
+                                          rtRoot + "modules/runtime/common.y",
+                                          rtRoot + "modules/runtime/vector.y",
+                                          rtRoot + "modules/runtime/set.y",
+                                          rtRoot + "modules/runtime/map.y",
+                                          rtRoot + "modules/runtime/list.y"]
             for rf in rtFiles {
                 if fileExists(rf) && !containsStr(files, rf) {
                     files.add(rf)
                 }
             }
         }
-        /* 集合包（Vector/Set/Map/List/Buffer）也是基础库，随程序自动并入 */
-        var collRoot = findRtRoot()
-        var collFiles: Vector<string> = [collRoot + "modules/collection/common.y",
-                                         collRoot + "modules/collection/vector.y",
-                                         collRoot + "modules/collection/set.y",
-                                         collRoot + "modules/collection/map.y",
-                                         collRoot + "modules/collection/list.y"]
-        for cf in collFiles {
-            if fileExists(cf) && !containsStr(files, cf) {
-                files.add(cf)
-            }
-        }
         /* 字节流（io）、文件系统（fs）、数学（math）、strconv、reflect/type、os 等
          * 不再自动并入：由源码里的 import 声明按需引入（runtime 自己会 import
          * os/strconv/reflect，因此这些依赖仍然会自动跟着运行时进来）。 */
     }
-    /* import 解析放在基础库并入之后：runtime / collection 自身的 import
+    /* import 解析放在基础库并入之后：runtime 自身的 import
      * （os、strconv、math、reflect/type …）也要按同样规则展开 */
     expandImports(files, bag, target, o.testMode)
     if bag.hasErrors() {

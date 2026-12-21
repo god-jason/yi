@@ -9,8 +9,7 @@ YI 是一门静态类型的编译型语言。本仓库是它的**完整自举工
 | [bootstrap/](bootstrap/README.md) | 初代编译器（C11） | `bootstrap/by.exe`，stage-0；运行时 `bootstrap/runtime/*.c` |
 | [compiler/](compiler/README.md) | **正式编译器（YI 实现）** | `bin/y.exe`，自带五架构汇编器与 PE/ELF 链接器，可自举 |
 | [debugger/](debugger/README.md) | 调试器 | `bin/ydb.exe`（前端）+ `bin/ydbd.exe`（远程代理） |
-| [modules/runtime/](modules/runtime/) | 运行时（YI，基础库） | `Array/Error/Event`、`String/Object`、`Buffer`、裸内存、打印、panic、启动 |
-| [modules/collection/](modules/collection/) | 集合（YI，基础库） | `Vector/Set/Map/List` |
+| [modules/runtime/](modules/runtime/) | 运行时 + 容器（YI，基础库） | `Array/Error/Event`、`String/Object`、`Buffer`、`Vector/Set/Map/List`、裸内存、打印、panic、启动 |
 | [modules/](modules/) | 标准库（YI） | 流/文件/编码/日志/网络/线程/同步… 按一级目录分包 |
 | [examples/](examples/) | 示例与回归用例 | 80 个示例，`expect/*.expect` 逐行比对输出 |
 | [benchmarks/](benchmarks/) | 跨语言基准 | 同一算法 C / Go / YI 三实现 |
@@ -72,22 +71,23 @@ bash debugger/build.sh linux           # 另出 bin/ydb-linux + bin/ydbd-linux
 
 ## 三、运行时与标准库
 
-`modules/runtime/` 与 `modules/collection/` 是**基础库**，编译任何程序时都自动并入
+`modules/runtime/` 是**基础库**（含容器 `Vector/Set/Map/List`），编译任何程序时都自动并入
 （**不需要 import**）；其余包（`os`/`fs`/`io`/`strconv`/`math`/`reflect`/`log`…）都要用
-`import` 引入，语法模仿 ES6：
+`import` 引入：
 
 ```yi
-import "fs"                                      // 整体导入：fs.file_exists(...)
-import * as fs2 from "fs"                        // 别名导入：fs2.file_exists(...)
-import "net/http"                                // 子包导入（整个子目录）：http.http_reason(...)
-import { file_exists, file_rename as rn } from "fs"   // 选择性导入：file_exists(...) / rn(...)
+import "fs"                   // 整包导入：fs.file_exists(...)
+import "fs" as fs2            // 模块别名：fs2.file_exists(...)
+import "net/http"             // 子包导入（整个子目录）：http.http_reason(...)
+import "lib/util.y"           // 相对文件：并入该源文件
 ```
 
-**整体导入/别名导入时，成员一律用「模块名.」做前缀**（模块名 = 包路径末段：`"fs"` → `fs.`，
-`"net/http"` → `http.`）；裸写模块里的符号会报 `S0068`/`S0069` 并提示改法。选择性导入后的
-裸名才可直接使用，函数、变量、类和枚举都能选择性导入。**这条规则对 `modules/` 下的库代码
-同样适用**：只有本包内可以裸写，跨包（除 runtime/collection 基础库）一律写前缀。前缀后面
-可以取包里的函数、变量和类，类还能出现在类型位置与 `new` 里，枚举写成 `包名.枚举名.成员`：
+**成员的访问一律用「模块名.」做前缀**（模块名 = 包路径末段：`"fs"` → `fs.`，`"net/http"` →
+`http.`；用 `as` 时用别名）；裸写模块里的符号会报 `S0068`/`S0069` 并提示改法。**仓库里的
+编译器与全部示例都这样写**，不支持选择性导入（`import { a } from "x"`）。这条规则对
+`modules/` 下的库代码同样适用：只有本包内可以裸写，跨包（除 runtime 基础库）
+一律写前缀。前缀后面可以取包里的函数、变量和类，类还能出现在类型位置与 `new` 里，枚举
+写成 `包名.枚举名.成员`：
 
 ```yi
 import "fs"
@@ -96,9 +96,6 @@ import "log"
 var f: fs.File = fs.File.open("a.txt")   // fs.File：模块里的类
 print(fs.file_exists("a.txt"))           // fs.file_exists：模块里的函数
 print((int)log.LogLevel.WARN)            // log.LogLevel.WARN：模块里的枚举
-
-// 也可以选择性导入，之后写裸名
-import { file_write_text, File } from "fs"
 ```
 
 包路径只用于**定位目录**：`import "fs"` 取 `modules/fs/` 整个包，`import "net/http"` 取
@@ -116,24 +113,24 @@ import { file_write_text, File } from "fs"
 `runtime` 提供 `Object`（所有类的隐式基类）、`String`（基础类型
 `string` 的运行时类，构造用 `String.fromCString/alloc`，数值/布尔与文本互转在
 `strconv` 包）、
-`Array<T>`（原生数组 `type[]` / `type[n]`）、`Error`、`Event`、`Any`（`any` 的装箱值类，实例方法 `tag/value/set/copy/setAuto/text`）、裸内存原语（`mem.y` 的 `rt_mem_*`，由编译器直接内联成机器
+`Array<T>`（原生数组 `type[]` / `type[n]`）、`Error`、`Event`、`Any`（`any` 的装箱值类，实例方法 `tag/value/set/copy/setAuto/text`）、容器类
+`Vector<T>`（装箱动态数组）、`Set<T>`、`Map<K,V>`、`List<T>`（`common/vector/set/map/list.y`，
+原 `collection` 包已并入）、裸内存原语（`mem.y` 的 `rt_mem_*`，由编译器直接内联成机器
 指令）、`panic/assert`、打印、`--memleak` 泄漏检测（`memleak.y`）、引用计数回收
-（`gc.y` 的 `rt_retain/rt_release/rt_destroy`）、启动与参数解析；`collection` 提供容器类
-`Vector<T>`（装箱动态数组）、`Set<T>`、`Map<K,V>`、`List<T>`。这些基础包编进各自单元、
-符号按包前缀区分，因此每个程序都是"自带基础库"的独立产物。
+（`gc.y` 的 `rt_retain/rt_release/rt_destroy`）、启动与参数解析。基础库编进同一单元、
+符号不加包前缀，因此每个程序都是"自带基础库"的独立产物。
 
 `modules/` 下每个一级目录是一个**包**，编译生成的符号一律带包名：
 函数 `_YI_F_<包>_<名>`、方法 `_YI_M_<包>_<类>_<方法>`、类型描述符 `_YI_T_<包>_<类>`、
 虚表 `_YI_VT_<包>_<类>`、接口表 `_YI_IF_<包>_<接口>`、全局 `_YI_G_<包>_<名>`，
-接口 id 也用"`包名.接口名`"的哈希。只有 `runtime`（含并入其中的 `collection`）
-不加包前缀。跨包同名互不冲突，因此访问时也必须写 `包名.` 前缀。
+接口 id 也用"`包名.接口名`"的哈希。只有 `runtime`（基础库）不加包前缀。
+跨包同名互不冲突，因此访问时也必须写 `包名.` 前缀。
 **除 `runtime` 外，顶层声明默认只在包内可见，跨包使用必须显式
 `export`**（`export function` / `export class` / `export interface` / `export enum` /
 `export var`），未导出符号被外部引用会报 `S0060`：
 
 | 包 | 内容 |
 | --- | --- |
-| `collection` | **基础库（无需 import）**：`Vector<T>` / `Set<T>` / `Map<K,V>` / `List<T>`（含容器公共逻辑 `common.y`），随程序自动并入 |
 | `core` | `string_ext` / `array_ext` / `sort_ext`：字符串、数组与排序（`arr_sort/arr_binary_search/arr_is_sorted`）工具 |
 | `math` | 纯 YI 数学库（不依赖 libm）：`floor/ceil/round/sqrt/pow/exp/log/log10/sin/cos/tan/atan/atan2/cbrt/log2`、整数工具（`gcd/lcm/ipow/fib/factorial/is_prime`）、插值与常量（`lerp/clamp/pi/euler`） |
 | `log` | `LogLevel` + **`Logger` 接口** + `DefaultLogger`；变参入口 `debug/info/warn/error("格式串", ...)`（any 实参），`set_default`/`set_level` 管理全局日志 |
@@ -149,7 +146,7 @@ import { file_write_text, File } from "fs"
 | `compress` | 子包：`deflate`（zlib 存储块，PNG 复用）、`gzip`、`zip`、`tar`（产物可被标准 gzip/unzip/tar 解开）、`rle`（游程编码）、`util` |
 | `html` | HTML 转义/还原/去标签/空白折叠/元素与属性构造（`escape/unescape/strip_tags/element/attr`） |
 | `image` | `Image` 位图 + PPM/BMP/PNG 编解码、反色/灰度/翻转/裁剪 |
-| `reflect` | **`@meta` 注解 + 反射**：反射版 JSON/YAML 编解码（`json_encode_any`/`json_decode_into`）、元数据/字段读写（`meta_*`）；基础库 `type.y`（`RtKind/RtOff/RtTag/RtMetaTag` + 类型判定） |
+| `reflect` | **`@meta` 注解 + 反射**：反射版 JSON/YAML 编解码（`json_encode_any`/`json_decode_into`）、元数据/字段读写（`meta_*`）；基础库 `type.y`（`Kind/Off/Tag/MetaTag` + 类型判定） |
 | `testing` | `TestRun`：`expectTrue/Int/Str/...` + `section/report` |
 | `thread` / `sync` | 线程（`Thread.start/join/sleep`）、`Mutex`/`Semaphore`/`SyncEvent` |
 | `net` | `NetStream` 字节流、TCP（`TcpListener` / **`TCPClient`** / `tcp_connect`）、UDP（`UdpSocket`）、Unix 域（`UnixListener`）、HTTP（客户端 + 服务器）、MQTT 3.1.1 客户端 |

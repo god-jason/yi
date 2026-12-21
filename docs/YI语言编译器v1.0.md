@@ -200,14 +200,14 @@ codegen.y（AST → 抽象操作）
 | `string.y` | 字符串类 `String`（构造/比较/拼接/查找/解析/格式化，原 `rt_string_*` 已并入） |
 | `mem.y` | 裸内存原语 `rt_mem_load/load8/store/store8/f64_bits/bits_f64/as_string/ptr/frame`（编译器直接内联成指令）+ 堆分配器 `rt_alloc/rt_free` + `memcpy/memset/memcmp/strlen`（纯 YI）+ 小工具 `mem_put_num`（十进制补零写入缓冲）/`mem_ld32`（读 C 结构体 32 位有符号字段） |
 | `any.y` | `any` 的装箱值类 `Any`（实例方法：`tag/value/set/copy/setAuto/text/isNil`）+ 全局 `rt_nil_box` |
-| `modules/reflect/type.y`（基础库） | 类型与标签：`RtKind`/`RtOff`/`RtTag`/`RtMetaTag` 枚举、`rt_kind_name`、类型/接口判定（`rt_itab`/`rt_is_instance`/`rt_box_*`/`rt_any_*`/`rt_type_name`） |
+| `modules/reflect/type.y`（基础库） | 类型与标签：`Kind`/`Off`/`Tag`/`MetaTag` 枚举、`rt_kind_name`、类型/接口判定（`rt_itab`/`rt_is_instance`/`rt_box_*`/`rt_any_*`/`rt_type_name`） |
 | `gc.y` | 引用计数回收（ARC）：`rt_retain`/`rt_release`/`rt_destroy`、自检统计 `g_arc_*`（`g_arc_free` 打开逐点回收） |
 | `print.y` | 值格式化/打印：`print(...v)` / `println(...v)`（变参 any，空格分隔，后者带换行）、`prints`（字符串）、`print_cstr`（C 字符串）、`print_depth` 递归展开容器 |
 | `memleak.y` | `--memleak` 泄漏跟踪与报告（原 core.y 内） |
-| `modules/collection/common.y` | 容器公共逻辑（装箱值相等/哈希/引用计数） |
+| `modules/runtime/common.y` | 容器公共逻辑（装箱值相等/哈希/引用计数） |
 | `array.y` `error.y` `event.y` | 原生数组 / 错误 / 事件 |
 | `modules/runtime/buffer.y` | 可增长字节缓冲 `Buffer`（`writeUint*` 大端 / `writeUint*LE` 小端、`writeBytes(byte[])`、`bytes/toString`，兼作字符串拼接工具） |
-| `modules/collection/*.y`（同属基础库） | `Vector` `Set` `Map` `List` 容器类 |
+| `modules/runtime/*.y`（同属基础库） | `Vector` `Set` `Map` `List` 容器类 |
 | `modules/os/plat_<os>.y`（基础库） | 平台层（堆分配、字节读写 `read/write(fd,…)`、停机、睡眠、入口参数、内存原语、任务线程） |
 | `modules/os/sys_<os>.y`（基础库） | 系统实现：`exec/cwd/pid/now/sleep`、随机数、`localtime`、Linux 的 `rt_sys_call` 原语 |
 | `modules/thread/thread*.y`（基础库） | 任务/线程：`rt_task_new`、`task_spawn/task_join` 与 `Thread`（Windows 走 CreateThread；Linux/裸机同步退化） |
@@ -287,6 +287,10 @@ sources:
 ```
 
 平台相关源文件按后缀自动选择：`foo_windows.y` / `foo_linux.y` / `foo_darwin.y` / `foo_none.y`。
+
+`sources` 支持通配符（相对 y.mod 所在目录）：`*.y` 只收当前目录，`**/*.y` 连子目录一起收，
+`src/*.y` 收指定目录；展开结果按路径排序，保证不同文件系统的目录顺序下产出一致。
+通配符没匹配到文件时报 `C0012`。普通路径写法照旧，可与通配符混用。
 
 ---
 

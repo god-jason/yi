@@ -1,7 +1,7 @@
 // ============================================================================
-// YI 基础库 —— collection：链表类 List<T>
+// YI 基础库（runtime）—— 链表类 List<T>
 //
-// 与 runtime 同属基础库：编译任何程序都会自动并入，不需要 import。
+// 容器已并入 runtime：编译任何程序都会自动并入，不需要 import。
 //
 // 保持与 Vector<T> 相同的对象布局与接口，便于互换使用：
 //   kind 24（2） len 32  cap 40  data 48（指向连续的 16 字节装箱值）
@@ -101,7 +101,7 @@ export class List<T> {
         this.len = 0
     }
 
-    /* 装箱值相等：与其它容器共用同一份实现（见 collection/common.y） */
+    /* 装箱值相等：与其它容器共用同一份实现（见 common.y） */
     sameBox(a: int, b: int): bool {
         return rt_coll_same_box(a, b)
     }
