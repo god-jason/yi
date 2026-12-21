@@ -31,7 +31,7 @@ export function crc32_bytes(b: byte[]): int {
 }
 
 export function crc32(s: string): int {
-    return crc32_bytes(of_string(s))
+    return crc32_bytes(from(s))
 }
 
 /* Adler-32 */
@@ -51,7 +51,7 @@ export function adler32_bytes(b: byte[]): int {
 }
 
 export function adler32(s: string): int {
-    return adler32_bytes(of_string(s))
+    return adler32_bytes(from(s))
 }
 
 /* FNV-1a 32 位 */
@@ -69,5 +69,5 @@ export function fnv1a_bytes(b: byte[]): int {
 }
 
 export function fnv1a(s: string): int {
-    return fnv1a_bytes(of_string(s))
+    return fnv1a_bytes(from(s))
 }

@@ -30,7 +30,7 @@ export class List<T> {
         }
         var nd = rt_alloc(nc * 16)
         if this.len > 0 && this.data != 0 {
-            rt_memcpy(nd, this.data, this.len * 16)
+            memcpy(nd, this.data, this.len * 16)
         }
         if this.data != 0 {
             rt_free(this.data)
@@ -48,7 +48,7 @@ export class List<T> {
 
     get(i: int): T {
         if i < 0 || i >= this.len {
-            return rt_nil_box()
+            return rt_nil()
         }
         var e = this.data + i * 16
         /* 返回借用箱：补 retain，让调用方按"调用返回值自带计数"接管 */

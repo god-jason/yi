@@ -25,14 +25,14 @@ export function net_sockaddr(ip: string, port: int): int {
     var j = 0
     while j < ip.length {
         var ch = ip.charCodeAt(j)
-        if ch == 46 {
+        if ch == '.' {
             if idx < 8 {
                 rt_mem_store8(p, idx, cur & 255)
                 idx += 1
             }
             cur = 0
         } else {
-            if ch >= 48 && ch <= 57 {
+            if ch >= '0' && ch <= '9' {
                 cur = cur * 10 + (ch - 48)
             }
         }
@@ -93,7 +93,7 @@ export function net_send(s: int, text: string): int {
     if n <= 0 {
         return 0
     }
-    return rt_sys_call(44, s, rt_cstr(text), n, 0, 0, 0)
+    return rt_sys_call(44, s, text.cstr(), n, 0, 0, 0)
 }
 
 export function net_recv(s: int, maxBytes: int): string {

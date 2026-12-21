@@ -2,7 +2,7 @@
 // YI 标准库 —— bytes
 //
 // 原生字节数组 byte[] 的工具集（平台无关）：
-//   构造 / 转换：empty / from_string / to_string / copy
+//   构造 / 转换：empty / from / from_string / to_string / copy
 //   切片拼接：slice / concat / repeat
 //   查找比较：index_of / last_index_of / contains /
 //             equals / compare / starts_with / ends_with
@@ -20,8 +20,32 @@ export function empty(n: int): byte[] {
     return new byte[](cnt)
 }
 
+/* 字符串 → 字节数组（长度为字符串字节数）：字符串与 byte[] 的互转入口 */
+export function from(s: string): byte[] {
+    var n = 0
+    if s != nil {
+        n = rt_mem_load(s, 32)
+    }
+    var out = new Array<int>()
+    out.length = n
+    out.cap = n
+    out.esz = 1
+    out.etag = RtTag.Uint
+    var bytes = n
+    if bytes < 8 {
+        bytes = 8
+    }
+    var d = rt_alloc(bytes)
+    memset(d, 0, bytes)
+    if n > 0 {
+        memcpy(d, rt_mem_load(s, 48), n)
+    }
+    out.data = d
+    return out
+}
+
 export function from_string(s: string): byte[] {
-    return of_string(s)
+    return from(s)
 }
 
 /* 字节数组 -> 字符串（按原始字节，不做编码转换） */
@@ -347,11 +371,11 @@ export function from_hex(s: string): byte[] {
     while i < s.length {
         var c = s.charCodeAt(i)
         var v = -1
-        if c >= 48 && c <= 57 {
+        if c >= '0' && c <= '9' {
             v = c - 48
-        } else if c >= 97 && c <= 102 {
+        } else if c >= 'a' && c <= 'f' {
             v = c - 87
-        } else if c >= 65 && c <= 70 {
+        } else if c >= 'A' && c <= 'F' {
             v = c - 55
         }
         i += 1

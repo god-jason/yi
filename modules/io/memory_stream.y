@@ -58,10 +58,11 @@ export class MemoryStream {
         return this.buf.textAt(0, this.buf.length())
     }
 
-    read(buf: byte[], size: int): int {
+    read(buf: byte[]): int {
         if this.closed || buf == nil {
             return -1
         }
+        var size = buf.length
         if size <= 0 {
             return 0
         }
@@ -73,7 +74,7 @@ export class MemoryStream {
         if n <= 0 {
             return 0
         }
-        rt_memcpy(buf.data, this.buf.data + this.pos, n)
+        memcpy(buf.data, this.buf.data + this.pos, n)
         this.pos += n
         return n
     }

@@ -125,7 +125,7 @@ AST 的 a/b/c/d/kids/params/tref/ty/sym、符号表的 decl/defNode/owner/ty、�
 > `X64Asm.assemble()` 的 `Buffer.writeUint8` 处崩 —— `this.code` 那个 `Buffer`
 > 的 `data` 已被回收（`data == 0` 而 `cap > 0`，说明对象块被回收后又被复用），
 > 即 `asm.code` 的某个持有方少 retain / 多减了一次。
-> 用户程序可以在退出前调用 `Arc.beginTeardown()` 显式打开回收（只对之后发生的 release
+> 用户程序可以在退出前把 `g_arc_free` 置 1 显式打开回收（只对之后发生的 release
 > 生效；要全程回收需要把 `rt_init` 里的 `g_arc_free` 改成 1 —— 10 万次字符串循环的
 > 实测从 200002 个块降到 2 个块，但编译器自身走这条路会在汇编阶段崩）。
 >
@@ -309,7 +309,7 @@ Set/Map/string）、`break/continue/return`、`switch`（整数/字符串/枚举
 原内建命名空间（`Math` / `Number` / `Date` / `Timer` / `os` / `File` / `Memory` / `Sys`）
 已全部删除，改由模块包提供（名字不带包名前缀）：`sqrt/pow/log…`（modules/math）、
 `parse_int/format_float`（modules/strconv）、`now/format_ms`（modules/time）、
-`getenv/exec/sleep`（modules/os）、`file_*` / `FileStream`（modules/fs，流式接口）。
+`getenv/exec/sleep`（modules/os）、`file_*` / `File`（modules/fs，流式接口）。
 
 语言扩展（按实现阶段）：
 

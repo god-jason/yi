@@ -10,7 +10,7 @@
 // ============================================================================
 
 /* 全局共享的 nil 箱（首次使用时分配） */
-export function rt_nil_box(): int {
+export function rt_nil(): int {
     if g_nilbox == 0 {
         g_nilbox = rt_alloc(16)
         rt_mem_store(g_nilbox, 0, RtTag.Nil)

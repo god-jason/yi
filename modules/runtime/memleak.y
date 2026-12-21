@@ -60,12 +60,12 @@ function rt_leak_grow(): void {
     if g_leak_cap > 0 {
         ncap = g_leak_cap * 2
     }
-    var t = rt_plat_alloc(ncap * 8)
+    var t = alloc(ncap * 8)
     if t == 0 {
         rt_write_out("yi: out of memory (leak table)\n")
-        rt_plat_exit(2)
+        exit(2)
     }
-    rt_memset(t, 0, ncap * 8)
+    memset(t, 0, ncap * 8)
     var old = g_leak_tab
     var ocap = g_leak_cap
     g_leak_tab = t
@@ -194,9 +194,9 @@ export function rt_leak_snapshot(): void {
     if g_memleak == 0 || g_leak_cap == 0 || g_leak_base_st != 0 {
         return
     }
-    var st = rt_plat_alloc(8 * 5)
-    var clsCnt = rt_plat_alloc(8 * 13)
-    var kindCnt = rt_plat_alloc(8 * 12)
+    var st = alloc(8 * 5)
+    var clsCnt = alloc(8 * 13)
+    var kindCnt = alloc(8 * 12)
     rt_leak_scan(st, clsCnt, kindCnt)
     g_leak_base = rt_mem_load(st, 0)
     g_leak_base_st = st
@@ -225,9 +225,9 @@ export function rt_leak_report(): void {
     }
     /* 先停止记账：报告自身的临时字符串不应计入泄漏 */
     g_memleak = 0
-    var st = rt_plat_alloc(8 * 5)
-    var clsCnt = rt_plat_alloc(8 * 13)
-    var kindCnt = rt_plat_alloc(8 * 12)
+    var st = alloc(8 * 5)
+    var clsCnt = alloc(8 * 13)
+    var kindCnt = alloc(8 * 12)
     rt_leak_scan(st, clsCnt, kindCnt)
     var blocks = rt_mem_load(st, 0)
     var objs = rt_mem_load(st, 8)
@@ -306,8 +306,8 @@ export function rt_leak_report(): void {
     }
     /* 类分布：按类名（描述符 +32 的 C 字符串）统计前 12 种。
      * 只解引用 rt_new_object 登记过的描述符，绝不猜野指针。 */
-    var names = rt_plat_alloc(8 * 12)
-    var nums = rt_plat_alloc(8 * 12)
+    var names = alloc(8 * 12)
+    var nums = alloc(8 * 12)
     var j = 0
     while j < 12 {
         rt_mem_store(names, j * 8, 0)
@@ -387,5 +387,87 @@ export function rt_leak_report(): void {
 /* ------------------------------------------------------- 任务（async/await） */
 
 /* 任务上下文：[0]=线程句柄 [8]=结果 [16+8*i]=第 i 个实参。
- * 线程入口与等待由平台层提供（rt_task_spawn / rt_task_join）：
+ * 线程入口与等待由平台层提供（task_spawn / task_join）：
  * Windows 上是真正的线程，无线程平台退化为同步执行。 */
+
+/* -------------------------------------------------- 描述符登记表（--memleak 用）
+ * 泄漏报告要打印"类名"，必须解引用对象 +0 的描述符。为了不去猜指针是否有效，
+ * 这里把 rt_new_object 见过的描述符登记下来（只在 --memleak 时启用），
+ * 报告里只解引用登记过的地址，避免野指针。
+ * 表本身用平台内存分配，不经过 rt_alloc，避免递归记账。 */
+var g_desc_tab: int = 0
+var g_desc_cap: int = 0
+var g_desc_num: int = 0
+
+function rt_desc_grow(): void {
+    var ncap = 256
+    if g_desc_cap > 0 {
+        ncap = g_desc_cap * 2
+    }
+    var t = alloc(ncap * 8)
+    if t == 0 {
+        return
+    }
+    memset(t, 0, ncap * 8)
+    var old = g_desc_tab
+    var ocap = g_desc_cap
+    g_desc_tab = t
+    g_desc_cap = ncap
+    g_desc_num = 0
+    var i = 0
+    while i < ocap {
+        var d = rt_mem_load(old, i * 8)
+        if d != 0 {
+            rt_desc_add(d)
+        }
+        i += 1
+    }
+}
+
+export function rt_desc_add(d: int): void {
+    if d == 0 {
+        return
+    }
+    if g_desc_cap == 0 || (g_desc_num + 1) * 2 > g_desc_cap {
+        rt_desc_grow()
+    }
+    if g_desc_cap == 0 {
+        return
+    }
+    var mask = g_desc_cap - 1
+    var h = ((d >> 4) * 2654435761) & mask
+    var i = 0
+    while i < g_desc_cap {
+        var slot = (h + i) & mask
+        var v = rt_mem_load(g_desc_tab, slot * 8)
+        if v == 0 {
+            rt_mem_store(g_desc_tab, slot * 8, d)
+            g_desc_num += 1
+            return
+        }
+        if v == d {
+            return
+        }
+        i += 1
+    }
+}
+
+export function rt_desc_has(d: int): bool {
+    if d == 0 || g_desc_cap == 0 {
+        return false
+    }
+    var mask = g_desc_cap - 1
+    var h = ((d >> 4) * 2654435761) & mask
+    var i = 0
+    while i < g_desc_cap {
+        var v = rt_mem_load(g_desc_tab, ((h + i) & mask) * 8)
+        if v == 0 {
+            return false
+        }
+        if v == d {
+            return true
+        }
+        i += 1
+    }
+    return false
+}

@@ -1289,11 +1289,16 @@ class Sema {
             } else if d.kind == "extern" {
                 /* 外部（C ABI）函数：直接按名字调用，不生成函数体。
                  * 包内按 "包名.名字" 登记，避免与用户程序同名函数冲突
-                 * （链接期仍按 C 原名导入）。 */
+                 * （链接期仍按 C 原名导入）。
+                 * 声明名带 c_ 前缀时，去掉前缀作为 C 符号名：用于避开同包的
+                 * 同名 YI 函数（如 os 包的 c_getenv → msvcrt 的 getenv）。 */
                 var es = new Sym(d.name, "extern")
                 es.pkg = d.pkg
                 es.decl = d
                 es.cname = d.name
+                if d.name.startsWith("c_") {
+                    es.cname = d.name.substring(2, d.name.length - 2)
+                }
                 es.ptypes = this.paramTypes(d)
                 es.ret = this.resolveType(d.tref)
                 /* 包内导出只登记 "包名.名字"：模块的 extern（如 winsock 的 connect）
@@ -2901,9 +2906,9 @@ class Sema {
                 n.ty = this.t_void
                 return n.ty
             }
-            /* rt_invoke0(env)：按闭包值间接调用（无参）。仅供 runtime 包内部
-             * 使用（线程入口等），语言层不再暴露"裸函数地址"规则。 */
-            if callee.name == "rt_invoke0" && this.cur_pkg == "runtime" {
+            /* rt_invoke0(env)：按闭包值间接调用（无参）。仅供 runtime / os 包
+             * 内部使用（线程入口等），语言层不再暴露"裸函数地址"规则。 */
+            if callee.name == "rt_invoke0" && (this.cur_pkg == "runtime" || this.cur_pkg == "os" || this.cur_pkg == "thread") {
                 var ci = new Sym("rt_invoke0", "builtin")
                 ci.cname = "yi_closure_call"
                 ci.ret = this.t_int
@@ -2921,8 +2926,8 @@ class Sema {
                 return n.ty
             }
             /* rt_invoke1(addr, arg)：按函数地址带一个整型实参调用。
-             * 仅供 runtime 包内部使用（无线程平台的 async 任务同步执行）。 */
-            if callee.name == "rt_invoke1" && this.cur_pkg == "runtime" {
+             * 仅供 runtime / os 包内部使用（无线程平台的 async 任务同步执行）。 */
+            if callee.name == "rt_invoke1" && (this.cur_pkg == "runtime" || this.cur_pkg == "os" || this.cur_pkg == "thread") {
                 var cj = new Sym("rt_invoke1", "builtin")
                 cj.cname = "yi_call_ptr1"
                 cj.ret = this.t_int
@@ -3231,8 +3236,9 @@ class Sema {
         if t.a == nil || t.a.ty == nil || t.a.ty.kind != "narr" {
             return
         }
-        /* 运行时自身（Array 类方法与 runtime 包内的构造辅助）允许写这些字段 */
-        if this.cur_pkg == "runtime" {
+        /* 运行时自身（Array 类方法与 runtime 包内的构造辅助）与 bytes 包
+         * （字符串 ↔ byte[] 转换）允许写这些字段 */
+        if this.cur_pkg == "runtime" || this.cur_pkg == "bytes" {
             return
         }
         var nm = t.name

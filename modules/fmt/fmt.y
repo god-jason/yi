@@ -242,7 +242,7 @@ function pad_text(text: string, width: int, left: bool, zero: bool): string {
         var c0 = text.charCodeAt(0)
         var sign = ""
         var rest = text
-        if c0 == 45 || c0 == 43 {
+        if c0 == '-' || c0 == '+' {
             sign = text.substring(0, 1)
             rest = text.substring(1, text.length - 1)
         }
@@ -265,15 +265,15 @@ function quote_text(s: string): string {
     var i = 0
     while i < s.length {
         var c = s.charCodeAt(i)
-        if c == 34 {
+        if c == '"' {
             out = out + "\\\""
-        } else if c == 92 {
+        } else if c == '\\' {
             out = out + "\\\\"
-        } else if c == 10 {
+        } else if c == '\n' {
             out = out + "\\n"
-        } else if c == 13 {
+        } else if c == '\r' {
             out = out + "\\r"
-        } else if c == 9 {
+        } else if c == '\t' {
             out = out + "\\t"
         } else {
             out = out + s.substring(i, 1)
@@ -292,7 +292,7 @@ export function sprintf_va(format: string, args: Vector<any>): string {
     var i = 0
     while i < format.length {
         var c = format.charCodeAt(i)
-        if c != 37 {
+        if c != '%' {
             out = out + format.substring(i, 1)
             i += 1
             continue
@@ -308,12 +308,12 @@ export function sprintf_va(format: string, args: Vector<any>): string {
         var width = 0
         var prec = -1
         var ch = format.charCodeAt(i)
-        while ch == 45 || ch == 48 || ch == 43 || ch == 32 {
-            if ch == 45 {
+        while ch == '-' || ch == '0' || ch == '+' || ch == ' ' {
+            if ch == '-' {
                 left = true
-            } else if ch == 48 {
+            } else if ch == '0' {
                 zero = true
-            } else if ch == 43 {
+            } else if ch == '+' {
                 plus = true
             }
             i += 1
@@ -322,7 +322,7 @@ export function sprintf_va(format: string, args: Vector<any>): string {
             }
             ch = format.charCodeAt(i)
         }
-        while ch >= 48 && ch <= 57 {
+        while ch >= '0' && ch <= '9' {
             width = width * 10 + (ch - 48)
             i += 1
             if i >= format.length {
@@ -330,13 +330,13 @@ export function sprintf_va(format: string, args: Vector<any>): string {
             }
             ch = format.charCodeAt(i)
         }
-        if ch == 46 {
+        if ch == '.' {
             i += 1
             prec = 0
             if i < format.length {
                 ch = format.charCodeAt(i)
             }
-            while ch >= 48 && ch <= 57 {
+            while ch >= '0' && ch <= '9' {
                 prec = prec * 10 + (ch - 48)
                 i += 1
                 if i >= format.length {
@@ -349,7 +349,7 @@ export function sprintf_va(format: string, args: Vector<any>): string {
             break
         }
         ch = format.charCodeAt(i)
-        if ch == 37 {
+        if ch == '%' {
             out = out + pad_text("%", width, left, zero)
             i += 1
             continue
@@ -360,44 +360,44 @@ export function sprintf_va(format: string, args: Vector<any>): string {
         }
         ai += 1
         var text = ""
-        if ch == 100 || ch == 105 {
+        if ch == 'd' || ch == 'i' {
             var iv = arg as int
             if plus && iv >= 0 {
                 text = "+" + (string)iv
             } else {
                 text = (string)iv
             }
-        } else if ch == 120 {
+        } else if ch == 'x' {
             text = num_hex(arg as int, 0)
-        } else if ch == 88 {
+        } else if ch == 'X' {
             text = num_hex(arg as int, 0).toUpperCase()
-        } else if ch == 111 {
+        } else if ch == 'o' {
             text = num_oct(arg as int, 0)
-        } else if ch == 98 {
+        } else if ch == 'b' {
             text = num_bin(arg as int, 0)
-        } else if ch == 102 || ch == 70 {
+        } else if ch == 'f' || ch == 'F' {
             var pf = prec
             if pf < 0 {
                 pf = 6
             }
             text = num_float(arg as float, pf)
-        } else if ch == 101 || ch == 69 {
+        } else if ch == 'e' || ch == 'E' {
             var pe = prec
             if pe < 0 {
                 pe = 6
             }
             text = num_sci(arg as float, pe)
-        } else if ch == 103 || ch == 71 {
+        } else if ch == 'g' || ch == 'G' {
             var pg = prec
             if pg < 0 {
                 pg = 6
             }
             text = num_float(arg as float, pg)
-        } else if ch == 113 {
+        } else if ch == 'q' {
             text = quote_text(arg as string)
-        } else if ch == 99 {
+        } else if ch == 'c' {
             text = arg as string
-        } else if ch == 115 {
+        } else if ch == 's' {
             text = arg as string
         } else {
             text = "%" + format.substring(i, 1)

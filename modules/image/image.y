@@ -167,7 +167,7 @@ export function img_encode_ppm(img: Image): byte[] {
     buf.writeUint8(54)
     buf.writeUint8(10)
     var header = (string)img.w + " " + (string)img.h + "\n255\n"
-    var hb = of_string(header)
+    var hb = from(header)
     img_appendBytes(buf, hb, 0, hb.length)
     var i = 0
     while i < img.pix.length {
@@ -346,7 +346,7 @@ export function img_decode_bmp(b: byte[]): Image {
 
 function img_pngChunk(buf: Buffer, type: string, data: byte[]): void {
     img_writeU32BE(buf, data.length)
-    var t = of_string(type)
+    var t = from(type)
     var crcBuf = new Buffer()
     img_appendBytes(crcBuf, t, 0, t.length)
     img_appendBytes(crcBuf, data, 0, data.length)

@@ -28,9 +28,41 @@ export class Error {
         return this.msg
     }
 
-    /* 抛出时由 throw 自动调用：采集调用栈（帧链上的返回地址） */
+    /* 抛出时由 throw 自动调用：采集调用栈（沿 rbp 链读返回地址）。
+     * 只做有界遍历（最多 32 帧、单帧跨度不超过 4MiB），避免读到栈顶后越界。 */
     capture(): void {
-        this.trace = rt_exc_trace()
+        var out = ""
+        var fp = rt_mem_frame()
+        var n = 0
+        /* 跳过采集器自身两帧（capture / throw 调用点） */
+        var skip = 0
+        while fp != 0 && skip < 2 {
+            var nx = rt_mem_load(fp, 0)
+            if nx <= fp {
+                this.trace = out
+                return
+            }
+            fp = nx
+            skip += 1
+        }
+        while fp != 0 && n < 32 {
+            var next = rt_mem_load(fp, 0)
+            var ra = rt_mem_load(fp, 8)
+            if ra != 0 {
+                out = out + "#" + rt_int_to_dec(n) + " " + rt_addr_hex(ra) + "\n"
+                n += 1
+            }
+            if next <= fp {
+                this.trace = out
+                return
+            }
+            if next - fp > 4194304 {
+                this.trace = out
+                return
+            }
+            fp = next
+        }
+        this.trace = out
     }
 
     /* 调用栈文本：每行 "#序号 0x返回地址"，配合 .map 可还原函数名 */
@@ -42,40 +74,6 @@ export class Error {
     static of(text: string): Error {
         return new Error(0, text)
     }
-}
-
-/* 采集当前调用栈：沿 rbp 链读返回地址。
- * 只做有界遍历（最多 32 帧、单帧跨度不超过 4MiB），避免读到栈顶后越界。 */
-export function rt_exc_trace(): string {
-    var out = ""
-    var fp = rt_mem_frame()
-    var n = 0
-    /* 跳过采集器自身两帧（rt_exc_trace / capture） */
-    var skip = 0
-    while fp != 0 && skip < 2 {
-        var nx = rt_mem_load(fp, 0)
-        if nx <= fp {
-            return out
-        }
-        fp = nx
-        skip += 1
-    }
-    while fp != 0 && n < 32 {
-        var next = rt_mem_load(fp, 0)
-        var ra = rt_mem_load(fp, 8)
-        if ra != 0 {
-            out = out + "#" + rt_int_to_dec(n) + " " + rt_addr_hex(ra) + "\n"
-            n += 1
-        }
-        if next <= fp {
-            return out
-        }
-        if next - fp > 4194304 {
-            return out
-        }
-        fp = next
-    }
-    return out
 }
 
 /* 地址 → "0x…" 文本（小写十六进制） */

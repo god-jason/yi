@@ -139,7 +139,7 @@ export function test_begin(total: int): void {
     rt_write_out("运行测试 ")
     rt_write_out(String.fromInt(total))
     rt_write_out(" 个")
-    rt_print_nl()
+    println()
 }
 
 export function test_step(): void {
@@ -148,9 +148,9 @@ export function test_step(): void {
 }
 
 export function test_end(): void {
-    rt_print_nl()
+    println()
     rt_write_out("通过 ")
     rt_write_out(String.fromInt(g_test_done))
     rt_write_out(" 个测试")
-    rt_print_nl()
+    println()
 }

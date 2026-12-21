@@ -32,15 +32,15 @@ export function xml_escape(s: string): string {
     var i = 0
     while i < s.length {
         var c = s.charCodeAt(i)
-        if c == 38 {
+        if c == '&' {
             out = out + "&amp;"
-        } else if c == 60 {
+        } else if c == '<' {
             out = out + "&lt;"
-        } else if c == 62 {
+        } else if c == '>' {
             out = out + "&gt;"
-        } else if c == 34 {
+        } else if c == '"' {
             out = out + "&quot;"
-        } else if c == 39 {
+        } else if c == ''' {
             out = out + "&apos;"
         } else {
             out = out + s.substring(i, 1)
@@ -56,7 +56,7 @@ export function xml_unescape(s: string): string {
     var i = 0
     while i < s.length {
         var c = s.charCodeAt(i)
-        if c != 38 {
+        if c != '&' {
             out = out + s.substring(i, 1)
             i += 1
             continue
@@ -131,7 +131,7 @@ export function xml_get(text: string, tag: string): string {
         return ""
     }
     /* 自闭合 <tag/> */
-    if gt > 0 && text.charCodeAt(gt - 1) == 47 {
+    if gt > 0 && text.charCodeAt(gt - 1) == '/' {
         return ""
     }
     var close = xml_find(text, "</" + tag + ">", gt)
@@ -150,7 +150,7 @@ export function xml_text(text: string): string {
     var out = ""
     var i = 0
     while i < text.length {
-        if text.charCodeAt(i) == 60 {
+        if text.charCodeAt(i) == '<' {
             var gt = xml_find(text, ">", i)
             if gt < 0 {
                 break

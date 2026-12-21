@@ -27,13 +27,13 @@ export function write_utf8(buf: Buffer, cp: int): void {
 }
 
 export function hex_val(c: int): int {
-    if c >= 48 && c <= 57 {
+    if c >= '0' && c <= '9' {
         return c - 48
     }
-    if c >= 97 && c <= 102 {
+    if c >= 'a' && c <= 'f' {
         return c - 87
     }
-    if c >= 65 && c <= 70 {
+    if c >= 'A' && c <= 'F' {
         return c - 55
     }
     return -1
@@ -45,7 +45,7 @@ export function trim_text(s: string): string {
     var b = s.length
     while a < b {
         var c = s.charCodeAt(a)
-        if c == 32 || c == 9 || c == 13 || c == 10 {
+        if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
             a += 1
         } else {
             break
@@ -53,7 +53,7 @@ export function trim_text(s: string): string {
     }
     while b > a {
         var c2 = s.charCodeAt(b - 1)
-        if c2 == 32 || c2 == 9 || c2 == 13 || c2 == 10 {
+        if c2 == ' ' || c2 == '\t' || c2 == '\n' || c2 == '\r' {
             b -= 1
         } else {
             break

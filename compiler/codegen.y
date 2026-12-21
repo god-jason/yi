@@ -86,6 +86,9 @@ class Cg {
     var cur_rt: bool = false
     /* 生成单元：见 inUnit（"*" 单单元；"" 用户；其它为包名） */
     var unitPkg: string = "*"
+    /* 目标平台 / 架构：入口桩写入 runtime/const.y 的 PLATFORM / ARCH */
+    var targetOs: string = "windows"
+    var targetArch: string = "x64"
     /* --leak-check：main 返回前打印内存统计 */
     var leakCheck: bool = false
     /* --memleak：启动时打开运行时存活块跟踪（退出时打印泄漏报告） */
@@ -143,6 +146,50 @@ class Cg {
             /* 数学接口由 modules/math 包提供（math_* 函数）。
              * 包符号带包前缀，函数名本身已有 math_ 前缀：math.sqrt → math_math_sqrt */
             return this.sym("_YI_F_math_" + name.substring(3, name.length - 3))
+        }
+        /* 断言在 runtime/core.y，函数名不带前缀 */
+        if this.selfHosted && name == "yi_panic" {
+            return this.sym("_YI_F_panic")
+        }
+        if this.selfHosted && name == "yi_assert" {
+            return this.sym("_YI_F_assert")
+        }
+        /* 打印入口在 modules/runtime/print.y，函数名不带前缀：
+         * print（装箱值）/ prints（字符串）/ println（换行） */
+        if this.selfHosted && name == "yi_print_value" {
+            return this.sym("_YI_F_print")
+        }
+        if this.selfHosted && name == "yi_print_str" {
+            return this.sym("_YI_F_prints")
+        }
+        if this.selfHosted && name == "yi_print_nl" {
+            return this.sym("_YI_F_println")
+        }
+        /* 类型判定在 modules/reflect/type.y：包符号带 reflect 前缀 */
+        if this.selfHosted && name == "yi_is_instance" {
+            return this.sym("_YI_F_reflect_rt_is_instance")
+        }
+        if this.selfHosted && name == "yi_itab" {
+            return this.sym("_YI_F_reflect_rt_itab")
+        }
+        if this.selfHosted && name == "yi_any_is_instance" {
+            return this.sym("_YI_F_reflect_rt_any_is_instance")
+        }
+        if this.selfHosted && name == "yi_any_is_iface" {
+            return this.sym("_YI_F_reflect_rt_any_is_iface")
+        }
+        /* 任务线程入口在 modules/os/plat_*.y：包符号带 os 前缀 */
+        if this.selfHosted && name == "yi_rt_set_args" {
+            return this.sym("_YI_F_os_rt_set_args")
+        }
+        if this.selfHosted && name == "yi_rt_task_new" {
+            return this.sym("_YI_F_thread_rt_task_new")
+        }
+        if this.selfHosted && name == "yi_rt_task_spawn" {
+            return this.sym("_YI_F_thread_task_spawn")
+        }
+        if this.selfHosted && name == "yi_rt_task_join" {
+            return this.sym("_YI_F_thread_task_join")
         }
         if this.selfHosted && name.startsWith("yi_") {
             var rest = name.substring(3, name.length - 3)
@@ -1098,8 +1145,30 @@ class Cg {
             if gd.kind != "global" || gd.a == nil {
                 continue
             }
-            /* runtime 的全局由入口桩/rt_init 维护（如 g_argc/g_argv），不能在这里重置 */
+            /* runtime 的全局由入口桩/rt_init 维护，不能在这里重置；
+             * 例外：const.y 的目标常量由编译器按当前目标注入。 */
             if gd.pkg == "runtime" {
+                if gd.name == "PLATFORM" || gd.name == "ARCH" {
+                    var gs0 = this.sema.globals[gd.name]
+                    if gs0 != nil && gs0.kind == "global" {
+                        var asg0 = new Node("assign", gd.line, gd.col)
+                        asg0.op = "="
+                        var idn0 = new Node("ident", gd.line, gd.col)
+                        idn0.name = gd.name
+                        idn0.sym = gs0
+                        idn0.ty = gs0.ty
+                        asg0.a = idn0
+                        var lit0 = new Node("string", gd.line, gd.col)
+                        if gd.name == "PLATFORM" {
+                            lit0.text = this.targetOs
+                        } else {
+                            lit0.text = this.targetArch
+                        }
+                        lit0.ty = this.sema.t_string
+                        asg0.b = lit0
+                        this.genAssign(asg0)
+                    }
+                }
                 continue
             }
             var gs = this.sema.globals[gd.name]
@@ -2316,7 +2385,7 @@ class Cg {
         this.be.elemAddr(coll, idx, 16, out, bad)
         this.be.jmp(fin)
         this.be.lbl(bad)
-        this.be.call(this.rt("yi_nil_box"))
+        this.be.call(this.rt("yi_rt_nil"))
         this.be.takeRet(out, false)
         this.be.lbl(fin)
         return out
@@ -2467,7 +2536,7 @@ class Cg {
         var zero = this.allocTemp()
         this.be.immW(zero, 0)
         this.be.placeArgs([data, zero, bytes], [false, false, false])
-        this.be.call(this.sym(this.funcSym("runtime", "rt_memset")))
+        this.be.call(this.sym(this.funcSym("runtime", "memset")))
         this.be.endArgs()
         this.be.storeFld(obj, Off.Data, data)
         return obj
@@ -2693,16 +2762,11 @@ class Cg {
             this.releaseFresh(fs3)
             return dst
         }
-        /* 原生数组拼接：a + b → 新数组（运行时按 esz 复制两段） */
+        /* 原生数组拼接：a + b → Array.concat（返回新数组，原数组不变） */
         if op == "+" && lt != nil && rt != nil && lt.kind == "narr" && rt.kind == "narr" {
             var an = this.genExpr(n.a)
             var bn = this.genExpr(n.b)
-            var cn = this.allocTemp()
-            this.be.placeArgs([an, bn], [false, false])
-            this.be.call(this.sym(this.funcSym("runtime", "rt_narr_concat")))
-            this.be.endArgs()
-            this.be.takeRet(cn, false)
-            return cn
+            return this.callMethodDirect(an, "Array", "concat", [bn])
         }
         var a = this.genExpr(n.a)
         if n.a.ty != nil && n.a.ty.kind == "gen" && lt != nil {
@@ -2840,7 +2904,7 @@ class Cg {
         var zero = this.allocTemp()
         this.be.immW(zero, 0)
         this.be.placeArgs([data, zero, bytes], [false, false, false])
-        this.be.call(this.sym(this.funcSym("runtime", "rt_memset")))
+        this.be.call(this.sym(this.funcSym("runtime", "memset")))
         this.be.endArgs()
         this.be.storeFld(arr, Off.Data, data)
         var elemT = n.ty.elem

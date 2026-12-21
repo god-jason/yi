@@ -11,15 +11,15 @@ export function quote(s: string): string {
     var i = 0
     while i < s.length {
         var c = s.charCodeAt(i)
-        if c == 34 {
+        if c == '"' {
             out = out + "\\\""
-        } else if c == 92 {
+        } else if c == '\\' {
             out = out + "\\\\"
-        } else if c == 10 {
+        } else if c == '\n' {
             out = out + "\\n"
-        } else if c == 13 {
+        } else if c == '\r' {
             out = out + "\\r"
-        } else if c == 9 {
+        } else if c == '\t' {
             out = out + "\\t"
         } else {
             out = out + s.substring(i, 1)
@@ -34,7 +34,7 @@ export function unquote(s: string): string {
     var t = s.trim()
     var start = 0
     var end = t.length
-    if end > 1 && t.charCodeAt(0) == 34 && t.charCodeAt(end - 1) == 34 {
+    if end > 1 && t.charCodeAt(0) == '"' && t.charCodeAt(end - 1) == '"' {
         start = 1
         end = end - 1
     }
@@ -42,17 +42,17 @@ export function unquote(s: string): string {
     var i = start
     while i < end {
         var c = t.charCodeAt(i)
-        if c == 92 && i + 1 < end {
+        if c == '\\' && i + 1 < end {
             var e = t.charCodeAt(i + 1)
-            if e == 110 {
+            if e == 'n' {
                 out = out + "\n"
-            } else if e == 114 {
+            } else if e == 'r' {
                 out = out + "\r"
-            } else if e == 116 {
+            } else if e == 't' {
                 out = out + "\t"
-            } else if e == 34 {
+            } else if e == '"' {
                 out = out + "\""
-            } else if e == 92 {
+            } else if e == '\\' {
                 out = out + "\\"
             } else {
                 out = out + t.substring(i + 1, 1)

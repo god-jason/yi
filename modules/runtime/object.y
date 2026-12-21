@@ -18,7 +18,7 @@ export class Object {
         if tn == 0 {
             return ""
         }
-        return rt_cstr_str(tn)
+        return String.fromCString(tn)
     }
 
     /* 默认字符串表示：类型名 */

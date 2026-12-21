@@ -46,19 +46,19 @@ export function base64_encode(s: string): string {
 
 /* 字符 -> 6 位值，非法返回 -1 */
 export function base64_value(c: int): int {
-    if c >= 65 && c <= 90 {
+    if c >= 'A' && c <= 'Z' {
         return c - 65
     }
-    if c >= 97 && c <= 122 {
+    if c >= 'a' && c <= 'z' {
         return c - 97 + 26
     }
-    if c >= 48 && c <= 57 {
+    if c >= '0' && c <= '9' {
         return c - 48 + 52
     }
-    if c == 43 {
+    if c == '+' {
         return 62
     }
-    if c == 47 {
+    if c == '/' {
         return 63
     }
     return -1
@@ -72,7 +72,7 @@ export function base64_decode(s: string): string {
     while i < s.length {
         var v = base64_value(s.charCodeAt(i))
         i += 1
-        if v < 0 {
+        if v < '\0' {
             continue
         }
         acc = (acc << 6) | v
@@ -99,13 +99,13 @@ export function hex_encode(s: string): string {
 }
 
 export function base64_hex_value(c: int): int {
-    if c >= 48 && c <= 57 {
+    if c >= '0' && c <= '9' {
         return c - 48
     }
-    if c >= 97 && c <= 102 {
+    if c >= 'a' && c <= 'f' {
         return c - 87
     }
-    if c >= 65 && c <= 70 {
+    if c >= 'A' && c <= 'F' {
         return c - 55
     }
     return -1
@@ -118,7 +118,7 @@ export function hex_decode(s: string): string {
     while i < s.length {
         var v = base64_hex_value(s.charCodeAt(i))
         i += 1
-        if v < 0 {
+        if v < '\0' {
             continue
         }
         if hi < 0 {

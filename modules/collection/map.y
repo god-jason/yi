@@ -201,10 +201,10 @@ export class Map<K, V> {
     get(k: K): V {
         var pr = this.probe(k)
         if pr < 0 {
-            return rt_nil_box()
+            return rt_nil()
         }
         if pr & 1 == 0 {
-            return rt_nil_box()
+            return rt_nil()
         }
         var e = this.data + (pr >> 1) * 32 + 16
         /* 返回的是借用箱：补 retain，让调用方按"调用返回值自带计数"接管 */

@@ -138,13 +138,13 @@ export function http_reason(status: int): string {
 }
 
 export function http_hex_digit(c: int): int {
-    if c >= 48 && c <= 57 {
+    if c >= '0' && c <= '9' {
         return c - 48
     }
-    if c >= 97 && c <= 102 {
+    if c >= 'a' && c <= 'f' {
         return c - 87
     }
-    if c >= 65 && c <= 70 {
+    if c >= 'A' && c <= 'F' {
         return c - 55
     }
     return -1
@@ -156,16 +156,16 @@ export function http_url_decode(s: string): string {
     var i = 0
     while i < s.length {
         var c = s.charCodeAt(i)
-        if c == 37 && i + 2 < s.length {
+        if c == '%' && i + 2 < s.length {
             var hi = http_hex_digit(s.charCodeAt(i + 1))
             var lo = http_hex_digit(s.charCodeAt(i + 2))
-            if hi >= 0 && lo >= 0 {
+            if hi >= '\0' && lo >= '\0' {
                 out.writeUint8(hi * 16 + lo)
                 i += 3
                 continue
             }
         }
-        if c == 43 {
+        if c == '+' {
             out.writeUint8(32)
         } else {
             out.writeUint8(c & 255)
@@ -183,10 +183,10 @@ export function http_url_encode(s: string): string {
     while i < s.length {
         var c = s.charCodeAt(i)
         var keep = false
-        if (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) {
+        if (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') {
             keep = true
         }
-        if c == 45 || c == 46 || c == 95 || c == 126 {
+        if c == '-' || c == '.' || c == '_' || c == '~' {
             keep = true
         }
         if keep {

@@ -486,6 +486,49 @@ class Lexer {
         this.toks.add(new Token(TokenKind.STRING, out, sl, sc))
     }
 
+    /* 单引号字符字面量：'a' / '\n' / '\\' / '\''，产出 ASCII 码（INT） */
+    scanChar(): void {
+        var sl = this.line
+        var sc = this.col
+        this.advance()
+        var code = 0
+        if this.atEnd() || this.peek(0) == 10 {
+            this.bag.error(this.path, sl, sc, "L0003", "未结束的字符字面量")
+            this.toks.add(new Token(TokenKind.INT, "0", sl, sc))
+            return
+        }
+        var c = this.peek(0)
+        if c == 92 {
+            this.advance()
+            var e = this.advance()
+            if e == 110 {
+                code = 10
+            } else if e == 114 {
+                code = 13
+            } else if e == 116 {
+                code = 9
+            } else if e == 48 {
+                code = 0
+            } else if e >= 0 {
+                code = e
+            }
+        } else {
+            code = this.advance()
+        }
+        if this.peek(0) == 39 {
+            this.advance()
+        } else {
+            this.bag.error(this.path, sl, sc, "L0004", "字符字面量只能包含一个字符")
+            while !this.atEnd() && this.peek(0) != 39 && this.peek(0) != 10 {
+                this.advance()
+            }
+            if this.peek(0) == 39 {
+                this.advance()
+            }
+        }
+        this.toks.add(new Token(TokenKind.INT, (string)code, sl, sc))
+    }
+
     scanOp(): void {
         var sl = this.line
         var sc = this.col
@@ -538,8 +581,12 @@ class Lexer {
                 this.scanIdent()
                 continue
             }
-            if c == 34 || c == 39 {
+            if c == 34 {
                 this.scanString()
+                continue
+            }
+            if c == 39 {
+                this.scanChar()
                 continue
             }
             this.scanOp()

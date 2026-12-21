@@ -27,9 +27,11 @@ fi
 LIB="modules/core/array_ext.y \
 modules/core/string_ext.y \
 modules/core/sort_ext.y \
-modules/io/stream.y \
+modules/io/io.y \
 modules/io/memory_stream.y \
 modules/io/buffered_stream.y \
+modules/fs/fs.y \
+modules/fs/fs_windows.y \
 modules/fs/file.y \
 modules/fs/ops.y \
 modules/fs/path.y \
@@ -38,10 +40,12 @@ modules/log/log.y \
 modules/math/math.y \
 modules/math/math_ext.y \
 modules/os/env.y \
-modules/os/info.y \
-modules/os/info_windows.y \
+modules/os/env_windows.y \
+modules/os/prog.y \
+modules/os/prog_windows.y \
 modules/testing/testing.y \
 modules/time/time_ext.y \
+modules/time/datetime.y \
 modules/encoding/codec.y \
 modules/encoding/util.y \
 modules/encoding/json.y \

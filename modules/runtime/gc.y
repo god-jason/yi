@@ -6,10 +6,9 @@
 //
 //   rt_retain / rt_release   计数增减；归零后交给 rt_destroy
 //   rt_destroy               按对象头 flags 回收 data 缓冲与容器元素
-//   class Arc                beginTeardown() 打开归零即回收；destroyed() 统计
 //
 // 逐点回收默认关闭（见 core.y 的 rt_init 说明）：只计数不归还，进程退出时由
-// 操作系统回收；需要真正归还内存时调用 Arc.beginTeardown()。
+// 操作系统回收；需要真正归还内存时把 g_arc_free 置 1。
 // ============================================================================
 
 /* 归零后是否真正回收（1 = 回收）：由 rt_init 赋值，见 core.y 的说明 */
@@ -84,21 +83,6 @@ export var g_arc_over: int = 0
 export var g_arc_bare: int = 0
 /* ARC 自检输出开关（0 关，非 0 打印 over-release / non-object / rc0 诊断） */
 export var g_arc_dbg: int = 0
-
-/* ARC 控制入口（类静态方法：编译器源码可以直接调用，普通运行时函数
- * 不在编译器文件的可见范围内）。 */
-export class Arc {
-    /* 进入"整体拆解"阶段：此后 release 归零就真正回收对象块、data 缓冲与
-     * 容器元素。此时不会再有借用，可以安全回收。 */
-    static function beginTeardown(): void {
-        g_arc_free = 1
-    }
-
-    /* 归零销毁次数（--memleak 报告里展示） */
-    static function destroyed(): int {
-        return g_arc_destroy
-    }
-}
 
 /* 归零销毁：按对象头 flags（+16）里的内置 kind 归还 data 缓冲与元素。
  * 这个标记由创建方写入（codegen 建容器/原生数组时写，运行时分配字符串时写）；

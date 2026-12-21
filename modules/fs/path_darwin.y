@@ -3,8 +3,11 @@
 // 目标为 darwin 时自动参与编译（Go 风格后缀）。
 // ============================================================================
 
+/* 路径分隔符（POSIX） */
+export const PATH_SEP: string = "/"
+
 export function path_sep(): string {
-    return "/"
+    return PATH_SEP
 }
 
 export function path_is_abs(p: string): bool {
@@ -15,7 +18,7 @@ export function path_is_abs(p: string): bool {
 }
 
 export function path_home(): string {
-    return rt_os_getenv("HOME")
+    return getenv("HOME")
 }
 
 export function path_normalize(p: string): string {

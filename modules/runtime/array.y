@@ -94,7 +94,7 @@ export class Array<T> {
             bytes = 8
         }
         var d = rt_alloc(bytes)
-        rt_memset(d, 0, bytes)
+        memset(d, 0, bytes)
         out.data = d
         return out
     }
@@ -103,7 +103,7 @@ export class Array<T> {
 
     get(i: int): T {
         if i < 0 || i >= this.length {
-            return rt_nil_box()
+            return rt_nil()
         }
         return this.boxAt(i)
     }
@@ -119,14 +119,14 @@ export class Array<T> {
 
     last(): T {
         if this.length == 0 {
-            return rt_nil_box()
+            return rt_nil()
         }
         return this.boxAt(this.length - 1)
     }
 
     first(): T {
         if this.length == 0 {
-            return rt_nil_box()
+            return rt_nil()
         }
         return this.boxAt(0)
     }
@@ -290,7 +290,7 @@ export class Array<T> {
             ln = this.length - st
         }
         var o = String.alloc(ln)
-        rt_memcpy(rt_mem_load(o, 48), this.data + st * this.esz, ln)
+        memcpy(rt_mem_load(o, 48), this.data + st * this.esz, ln)
         return o
     }
 
@@ -299,54 +299,3 @@ export class Array<T> {
     }
 }
 
-/* ---------------------------------------------------------------- 运行时入口 */
-
-/* 数组拼接：a + b 的运行时实现（返回新的 Array 对象指针） */
-export function rt_narr_concat(a: int, b: int): int {
-    var al = rt_mem_load(a, 32)
-    var bl = rt_mem_load(b, 32)
-    var esz = rt_mem_load(a, 56)
-    var n = al + bl
-    var out = new Array<int>()
-    out.length = n
-    out.cap = n
-    out.esz = esz
-    out.etag = rt_mem_load(a, 64)
-    var bytes = n * esz
-    if bytes < 8 {
-        bytes = 8
-    }
-    var d = rt_alloc(bytes)
-    if al > 0 {
-        rt_memcpy(d, rt_mem_load(a, 48), al * esz)
-    }
-    if bl > 0 {
-        rt_memcpy(d + al * esz, rt_mem_load(b, 48), bl * esz)
-    }
-    out.data = d
-    return out
-}
-
-/* 文本 → 字节数组（长度为字符串字节数）：字符串与 byte[] 的互转入口 */
-export function of_string(s: string): byte[] {
-    var n = 0
-    if s != nil {
-        n = rt_mem_load(s, 32)
-    }
-    var out = new Array<int>()
-    out.length = n
-    out.cap = n
-    out.esz = 1
-    out.etag = RtTag.Uint
-    var bytes = n
-    if bytes < 8 {
-        bytes = 8
-    }
-    var d = rt_alloc(bytes)
-    rt_memset(d, 0, bytes)
-    if n > 0 {
-        rt_memcpy(d, rt_mem_load(s, 48), n)
-    }
-    out.data = d
-    return out
-}

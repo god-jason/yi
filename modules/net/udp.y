@@ -74,7 +74,7 @@ export class UdpSocket {
         if n <= 0 {
             return 0
         }
-        return net_udp_send(this.s, host, port, rt_cstr(text), n)
+        return net_udp_send(this.s, host, port, text.cstr(), n)
     }
 
     /* 发送缓冲区前 n 字节 */

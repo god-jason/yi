@@ -33,7 +33,7 @@ export class Buffer {
         }
         var nd = rt_alloc(nc)
         if this.len > 0 && this.data != 0 {
-            rt_memcpy(nd, this.data, this.len)
+            memcpy(nd, this.data, this.len)
         }
         if this.data != 0 {
             rt_free(this.data)
@@ -147,7 +147,7 @@ export class Buffer {
             return
         }
         this.reserve(this.len + sl)
-        rt_memcpy(this.data + this.len, src.data + so, sl)
+        memcpy(this.data + this.len, src.data + so, sl)
         this.len += sl
     }
 
@@ -157,7 +157,7 @@ export class Buffer {
             return
         }
         this.reserve(this.len + cnt)
-        rt_memcpy(this.data + this.len, p, cnt)
+        memcpy(this.data + this.len, p, cnt)
         this.len += cnt
     }
 
@@ -184,7 +184,7 @@ export class Buffer {
             ln = this.len - st
         }
         var o = String.alloc(ln)
-        rt_memcpy(rt_mem_load(o, 48), this.data + st, ln)
+        memcpy(rt_mem_load(o, 48), this.data + st, ln)
         return o
     }
 
@@ -197,7 +197,7 @@ export class Buffer {
     toArray(): byte[] {
         var out = new byte[](this.len)
         if this.len > 0 {
-            rt_memcpy(rt_mem_load(out, 48), this.data, this.len)
+            memcpy(rt_mem_load(out, 48), this.data, this.len)
         }
         return out
     }

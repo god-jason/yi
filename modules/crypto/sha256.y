@@ -146,7 +146,7 @@ export function sha256_bytes(b: byte[]): string {
 }
 
 export function sha256(s: string): string {
-    return sha256_bytes(of_string(s))
+    return sha256_bytes(from(s))
 }
 
 /* HMAC-SHA256 原始摘要（32 字节） */
@@ -175,7 +175,7 @@ export function hmac_sha256_raw(key: byte[], msg: byte[]): byte[] {
 }
 
 export function hmac_sha256(key: string, msg: string): string {
-    return to_hex(hmac_sha256_raw(of_string(key), of_string(msg)))
+    return to_hex(hmac_sha256_raw(from(key), from(msg)))
 }
 
 /* 字节异或（长度取较短者） */

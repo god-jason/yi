@@ -2,7 +2,7 @@
 // YI 运行时（YI 语言实现）—— 对象分配
 //
 // 对象分配、错误类型描述符登记。类型判定（接口表 / is / as）与 kind 常量
-// 在 type.y。
+// 在 reflect 包的 type.y。
 // 类型描述符：type/kind/parent/ifaceId/size/itab/meta...
 // ============================================================================
 
@@ -23,7 +23,7 @@ export function rt_new_object(desc: int): int {
     /* 字段清零：块可能来自空闲链表（里面有上一个对象的残值），
      * 字段赋值会"释放旧值"，残值被当成对象指针释放就会误杀别的对象。 */
     if sz > 24 {
-        rt_memset(p + 24, 0, sz - 24)
+        memset(p + 24, 0, sz - 24)
     }
     /* 标记为"对象块"：rt_retain/rt_release 只认这个标记 */
     rt_mem_store(p - 16, 8, RT_OBJ_MAGIC)
@@ -32,14 +32,6 @@ export function rt_new_object(desc: int): int {
         rt_desc_add(desc)
     }
     return p
-}
-
-/* C 字符串 → YI 字符串 */
-export function rt_cstr_str(p: int): string {
-    if p == 0 {
-        return ""
-    }
-    return String.fromCStringN(p, rt_strlen(p))
 }
 
 export function rt_set_error_descs(a: int, b: int, c: int, d: int, e: int, f: int): void {

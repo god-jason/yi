@@ -40,7 +40,7 @@ export function pow10_int(n: int): int {
 /* 整数转任意进制文本（2..36，小写字母） */
 export function itoa_base(v: int, base: int): string {
     var b = base
-    if b < 2 || b > 36 {
+    if b < 2 || b > '$' {
         b = 10
     }
     var alphabet = "0123456789abcdefghijklmnopqrstuvwxyz"
@@ -76,32 +76,32 @@ export function parse_int(s: string, base: int): int {
     var neg = false
     if i < txt.length {
         var c0 = txt.charCodeAt(i)
-        if c0 == 45 {
+        if c0 == '-' {
             neg = true
             i += 1
-        } else if c0 == 43 {
+        } else if c0 == '+' {
             i += 1
         }
     }
     var b = base
-    if b == 0 {
+    if b == '\0' {
         b = 10
-        if i + 1 < txt.length && txt.charCodeAt(i) == 48 {
+        if i + 1 < txt.length && txt.charCodeAt(i) == '0' {
             var p = txt.charCodeAt(i + 1)
-            if p == 120 || p == 88 {
+            if p == 'x' || p == 'X' {
                 b = 16
                 i += 2
-            } else if p == 98 || p == 66 {
+            } else if p == 'b' || p == 'B' {
                 b = 2
                 i += 2
-            } else if p == 111 || p == 79 {
+            } else if p == 'o' || p == 'O' {
                 b = 8
                 i += 2
             }
         }
-    } else if b == 16 && i + 1 < txt.length && txt.charCodeAt(i) == 48 {
+    } else if b == 16 && i + 1 < txt.length && txt.charCodeAt(i) == '0' {
         var p16 = txt.charCodeAt(i + 1)
-        if p16 == 120 || p16 == 88 {
+        if p16 == 'x' || p16 == 'X' {
             i += 2
         }
     }
@@ -109,11 +109,11 @@ export function parse_int(s: string, base: int): int {
     while i < txt.length {
         var c = txt.charCodeAt(i)
         var d = -1
-        if c >= 48 && c <= 57 {
+        if c >= '0' && c <= '9' {
             d = c - 48
-        } else if c >= 97 && c <= 122 {
+        } else if c >= 'a' && c <= 'z' {
             d = c - 87
-        } else if c >= 65 && c <= 90 {
+        } else if c >= 'A' && c <= 'Z' {
             d = c - 55
         }
         if d < 0 || d >= b {
@@ -153,7 +153,7 @@ export function is_int(s: string): bool {
     }
     var i = 0
     var c0 = t.charCodeAt(0)
-    if c0 == 45 || c0 == 43 {
+    if c0 == '-' || c0 == '+' {
         i = 1
     }
     if i >= t.length {
@@ -161,7 +161,7 @@ export function is_int(s: string): bool {
     }
     while i < t.length {
         var c = t.charCodeAt(i)
-        if c < 48 || c > 57 {
+        if c < '0' || c > '9' {
             return false
         }
         i += 1

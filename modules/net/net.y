@@ -58,7 +58,7 @@ export class Net {
             cap = 1
         }
         var b: byte[] = new byte[](cap)
-        var n = st.read(b, maxBytes)
+        var n = st.read(b)
         if n <= 0 {
             return ""
         }

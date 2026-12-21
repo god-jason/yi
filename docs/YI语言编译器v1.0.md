@@ -58,7 +58,7 @@ bash compiler/build.sh        # 一键构建到 bin/y.exe
 
 | 文件 | 职责 |
 | --- | --- |
-| `lexer.y` | 词法分析，关键字/运算符/字面量 |
+| `lexer.y` | 词法分析，关键字/运算符/字面量（双引号字符串、单引号字符 `'a'` → ASCII 码） |
 | `parser.y` | 语法分析，AST 构建 |
 | `sema.y` | 语义分析：类型解析、类布局、虚表、接口表、单态化 |
 | `opt.y` | AST 优化器：折叠、传播、死代码、强度削弱、内联 |
@@ -160,7 +160,7 @@ codegen.y（AST → 抽象操作）
 
 ## 7. 对象布局与装箱
 
-运行时对象统一 24 字节对象头（`modules/runtime/type.y` + `compiler/consts.y`）：
+运行时对象统一 24 字节对象头（`modules/reflect/type.y` + `compiler/consts.y`）：
 
 ```
 偏移  字段
@@ -194,21 +194,29 @@ codegen.y（AST → 抽象操作）
 
 | 文件 | 职责 |
 | --- | --- |
-| `core.y` | 堆分配、输出、任务上下文、启动 |
+| `core.y` | 启动、输出、断言、启动参数 |
+| `const.y` | 目标常量 `PLATFORM`/`ARCH`（入口桩由编译器填入） |
 | `object.y` | 对象基类 `Object`（所有类隐式继承：`toString/typeName/equals`） |
 | `string.y` | 字符串类 `String`（构造/比较/拼接/查找/解析/格式化，原 `rt_string_*` 已并入） |
-| `mem.y` | 裸内存原语 `rt_mem_load/load8/store/store8/f64_bits/bits_f64/as_string/ptr/frame`（编译器直接内联成指令；原 `Memory` 内建已删除） |
+| `mem.y` | 裸内存原语 `rt_mem_load/load8/store/store8/f64_bits/bits_f64/as_string/ptr/frame`（编译器直接内联成指令）+ 堆分配器 `rt_alloc/rt_free` + `memcpy/memset/memcmp/strlen`（纯 YI） |
 | `any.y` | `any` 的装箱值类 `Any`（实例方法：`tag/value/set/copy/setAuto/text/isNil`）+ 全局 `rt_nil_box` |
-| `type.y` | 类型与标签：`RtKind`/`RtOff`/`RtTag`/`RtMetaTag` 枚举、`rt_kind_name`、类型/接口判定（`rt_itab`/`rt_is_instance`/`rt_box_*`/`rt_any_*`/`rt_type_name`） |
+| `modules/reflect/type.y`（基础库） | 类型与标签：`RtKind`/`RtOff`/`RtTag`/`RtMetaTag` 枚举、`rt_kind_name`、类型/接口判定（`rt_itab`/`rt_is_instance`/`rt_box_*`/`rt_any_*`/`rt_type_name`） |
 | `rt_obj.y` | 对象创建（`rt_new_object`）、C 字符串转 YI 字符串、错误类型描述符 |
-| `gc.y` | 引用计数回收（ARC）：`rt_retain`/`rt_release`/`rt_destroy`、自检统计 `g_arc_*`、控制入口 `Arc.beginTeardown()/destroyed()` |
-| `rt_print.y` | 值格式化/打印 |
+| `gc.y` | 引用计数回收（ARC）：`rt_retain`/`rt_release`/`rt_destroy`、自检统计 `g_arc_*`（`g_arc_free` 打开逐点回收） |
+| `print.y` | 值格式化/打印：`print`（装箱值）/ `prints`（字符串）/ `println`（换行），`print_depth` 递归展开容器 |
 | `memleak.y` | `--memleak` 泄漏跟踪与报告（原 core.y 内） |
 | `modules/collection/common.y` | 容器公共逻辑（装箱值相等/哈希/引用计数） |
 | `array.y` `error.y` `event.y` | 原生数组 / 错误 / 事件 |
 | `modules/collection/*.y`（同属基础库） | `Vector` `Set` `Map` `List` `Buffer` 容器类 |
-| `sys.y` `sys_*.y` | 平台系统封装（文件 `rt_file_*`、进程 `rt_os_*`、时间 `rt_time_*`、随机数、`rt_sys_call` 系统调用原语；原 `os`/`File`/`Sys` 内建已删除） |
-| `plat_*.y` | 平台层（分配/任务/内存原语） |
+| `sys.y` | 与系统无关的系统工具（时间格式化、数字包装、`rt_cstr`/`rt_ld32`） |
+| `modules/os/plat_<os>.y`（基础库） | 平台层（堆分配、输出、停机、睡眠、入口参数、内存原语、任务线程） |
+| `modules/os/sys_<os>.y`（基础库） | 系统实现：`exec/cwd/pid/now/sleep`、随机数、`localtime`、Linux 的 `rt_sys_call` 原语 |
+| `modules/thread/thread*.y`（基础库） | 任务/线程：`rt_task_new`、`task_spawn/task_join` 与 `Thread`（Windows 走 CreateThread；Linux/裸机同步退化） |
+| `modules/os/prog_<os>.y`（基础库） | 入口参数解析 `plat_args`，公共部分 `prog.y`（`argc/argv/args`） |
+| `modules/os/env_<os>.y`（基础库） | 环境：`getenv/setenv/tempdir/homedir`，公共部分 `env.y`（`env_or`） |
+| `modules/runtime/crt_<os>.y` | `memcpy`/`memset`/`memcmp`/`strlen`（Windows 转发 msvcrt，Linux/裸机为纯 YI 循环） |
+| `modules/fs/fs.y` + `fs_<os>.y`（基础库） | 文件系统：`file_*` 封装 + 平台原始操作 `fs_*` |
+| `modules/io/io.y`（基础库） | 字节流接口 `Stream`（`Reader/Writer/Seeker/Flusher/Closer` 聚合）与 `stream_*` 工具 |
 
 内存：size class 空闲链表分配器（1MiB 整块申请、释放复用）+ 引用计数（`gc.y`）；
 

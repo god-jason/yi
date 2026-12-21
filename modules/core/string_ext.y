@@ -45,7 +45,7 @@ export function str_is_digit(s: string): bool {
     var i = 0
     while i < s.length {
         var c = s.charCodeAt(i)
-        if c < 48 || c > 57 {
+        if c < '0' || c > '9' {
             return false
         }
         i += 1
@@ -60,8 +60,8 @@ export function str_is_alpha(s: string): bool {
     var i = 0
     while i < s.length {
         var c = s.charCodeAt(i)
-        var lower = c >= 97 && c <= 122
-        var upper = c >= 65 && c <= 90
+        var lower = c >= 'a' && c <= 'z'
+        var upper = c >= 'A' && c <= 'Z'
         if !lower && !upper {
             return false
         }
@@ -71,7 +71,7 @@ export function str_is_alpha(s: string): bool {
 }
 
 export function str_is_space_char(c: int): bool {
-    return c == 32 || c == 9 || c == 13 || c == 10
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r'
 }
 
 /* 去掉左侧空白 */
@@ -198,11 +198,11 @@ export function str_hex_to_int(s: string): int {
     while i < text.length {
         var c = text.charCodeAt(i)
         var d = -1
-        if c >= 48 && c <= 57 {
+        if c >= '0' && c <= '9' {
             d = c - 48
-        } else if c >= 97 && c <= 102 {
+        } else if c >= 'a' && c <= 'f' {
             d = c - 87
-        } else if c >= 65 && c <= 70 {
+        } else if c >= 'A' && c <= 'F' {
             d = c - 55
         }
         if d < 0 {
@@ -297,7 +297,7 @@ export function str_capitalize(s: string): string {
         return s
     }
     var c = s.charCodeAt(0)
-    if c < 97 || c > 122 {
+    if c < 'a' || c > 'z' {
         return s
     }
     var head = s.substring(0, 1).toUpperCase()
@@ -311,7 +311,7 @@ export function str_is_upper(s: string): bool {
     var i = 0
     while i < s.length {
         var c = s.charCodeAt(i)
-        if c >= 97 && c <= 122 {
+        if c >= 'a' && c <= 'z' {
             return false
         }
         i += 1
@@ -326,7 +326,7 @@ export function str_is_lower(s: string): bool {
     var i = 0
     while i < s.length {
         var c = s.charCodeAt(i)
-        if c >= 65 && c <= 90 {
+        if c >= 'A' && c <= 'Z' {
             return false
         }
         i += 1
@@ -360,7 +360,7 @@ export function str_equals_ignore_case(a: string, b: string): bool {
 /* 左侧去零（"0007" -> "7"） */
 export function str_strip_leading_zeros(s: string): string {
     var i = 0
-    while i < s.length - 1 && s.charCodeAt(i) == 48 {
+    while i < s.length - 1 && s.charCodeAt(i) == '0' {
         i += 1
     }
     return s.substring(i, s.length - i)

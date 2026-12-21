@@ -18,7 +18,7 @@
 // ============================================================================
 
 export function uni_is_upper(c: int): bool {
-    if c >= 65 && c <= 90 {
+    if c >= 'A' && c <= 'Z' {
         return true
     }
     if c >= 192 && c <= 222 && c != 215 {
@@ -28,7 +28,7 @@ export function uni_is_upper(c: int): bool {
 }
 
 export function uni_is_lower(c: int): bool {
-    if c >= 97 && c <= 122 {
+    if c >= 'a' && c <= 'z' {
         return true
     }
     if c >= 223 && c <= 255 && c != 247 {
@@ -38,7 +38,7 @@ export function uni_is_lower(c: int): bool {
 }
 
 export function uni_is_digit(c: int): bool {
-    return c >= 48 && c <= 57
+    return c >= '0' && c <= '9'
 }
 
 export function uni_is_letter(c: int): bool {
@@ -50,7 +50,7 @@ export function uni_is_alnum(c: int): bool {
 }
 
 export function uni_is_space(c: int): bool {
-    if c == 32 || c == 9 || c == 10 || c == 11 || c == 12 || c == 13 {
+    if c == ' ' || c == '\t' || c == '\n' || c == 11 || c == 12 || c == '\r' {
         return true
     }
     if c == 160 {
@@ -60,7 +60,7 @@ export function uni_is_space(c: int): bool {
 }
 
 export function uni_is_control(c: int): bool {
-    if c < 32 {
+    if c < ' ' {
         return true
     }
     if c >= 127 && c < 160 {
@@ -70,7 +70,7 @@ export function uni_is_control(c: int): bool {
 }
 
 export function uni_is_printable(c: int): bool {
-    if c < 32 || c == 127 {
+    if c < ' ' || c == 127 {
         return false
     }
     return true
@@ -87,7 +87,7 @@ export function uni_is_punct(c: int): bool {
 }
 
 export function uni_to_upper(c: int): int {
-    if c >= 97 && c <= 122 {
+    if c >= 'a' && c <= 'z' {
         return c - 32
     }
     if c >= 224 && c <= 254 && c != 247 {
@@ -97,7 +97,7 @@ export function uni_to_upper(c: int): int {
 }
 
 export function uni_to_lower(c: int): int {
-    if c >= 65 && c <= 90 {
+    if c >= 'A' && c <= 'Z' {
         return c + 32
     }
     if c >= 192 && c <= 222 && c != 215 {
@@ -112,7 +112,7 @@ export function uni_upper_str(s: string): string {
     var i = 0
     while i < s.length {
         var c = s.charCodeAt(i)
-        if c >= 97 && c <= 122 {
+        if c >= 'a' && c <= 'z' {
             out = out + s.substring(i, 1).toUpperCase()
         } else {
             out = out + s.substring(i, 1)
@@ -127,7 +127,7 @@ export function uni_lower_str(s: string): string {
     var i = 0
     while i < s.length {
         var c = s.charCodeAt(i)
-        if c >= 65 && c <= 90 {
+        if c >= 'A' && c <= 'Z' {
             out = out + s.substring(i, 1).toLowerCase()
         } else {
             out = out + s.substring(i, 1)
@@ -161,7 +161,7 @@ export function uni_rune_len(cp: int): int {
 export function uni_utf8_encode(cp: int): string {
     var buf = new Buffer()
     var c = cp
-    if c < 0 {
+    if c < '\0' {
         c = 65533
     }
     if c < 128 {
@@ -275,12 +275,12 @@ export function uni_utf8_decode(b: byte[]): Vector<int> {
 
 /* UTF-8 文本解码为码点数组 */
 export function uni_utf8_decode_str(s: string): Vector<int> {
-    return uni_utf8_decode(of_string(s))
+    return uni_utf8_decode(from(s))
 }
 
 /* UTF-8 文本的码点个数 */
 export function uni_utf8_count(s: string): int {
-    var b = of_string(s)
+    var b = from(s)
     var n = 0
     var i = 0
     while i < b.length {

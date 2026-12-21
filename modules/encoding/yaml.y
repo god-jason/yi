@@ -17,7 +17,7 @@ export function yaml_trim_left(s: string): string {
     var i = 0
     while i < s.length {
         var c = s.charCodeAt(i)
-        if c != 32 && c != 9 {
+        if c != ' ' && c != '\t' {
             break
         }
         i += 1
@@ -33,7 +33,7 @@ export function yaml_trim_right(s: string): string {
     var b = s.length
     while b > 0 {
         var c = s.charCodeAt(b - 1)
-        if c != 32 && c != 9 && c != 13 {
+        if c != ' ' && c != '\t' && c != '\n' {
             break
         }
         b -= 1
@@ -54,7 +54,7 @@ export function yaml_is_blank(line: string): bool {
     if t.length == 0 {
         return true
     }
-    if t.charCodeAt(0) == 35 {
+    if t.charCodeAt(0) == '#' {
         return true
     }
     return false
@@ -66,12 +66,12 @@ export function yaml_colon(line: string): int {
     var i = 0
     while i < t.length {
         var c = t.charCodeAt(i)
-        if c == 58 {
+        if c == ':' {
             if i + 1 >= t.length {
                 return i
             }
             var n = t.charCodeAt(i + 1)
-            if n == 32 || n == 9 {
+            if n == ' ' || n == '\t' {
                 return i
             }
         }
@@ -123,13 +123,13 @@ export function yaml_get(text: string, key: string): string {
                         j += 1
                         continue
                     }
-                    if raw.charCodeAt(0) != 32 && raw.charCodeAt(0) != 9 {
+                    if raw.charCodeAt(0) != ' ' && raw.charCodeAt(0) != '\t' {
                         break
                     }
                     var body = raw
                     if body.startsWith("  ") {
                         body = body.substring(2, body.length - 2)
-                    } else if body.charCodeAt(0) == 9 {
+                    } else if body.charCodeAt(0) == '\t' {
                         body = body.substring(1, body.length - 1)
                     }
                     if !first {
@@ -244,18 +244,18 @@ export function yaml_is_bare_scalar(v: string): bool {
     var i = 0
     while i < v.length {
         var c = v.charCodeAt(i)
-        if c >= 48 && c <= 57 {
+        if c >= '0' && c <= '9' {
             digits += 1
-        } else if c == 46 {
+        } else if c == '.' {
             dots += 1
             if dots > 1 {
                 return false
             }
-        } else if c == 45 || c == 43 {
+        } else if c == '-' || c == '+' {
             if i != 0 {
                 return false
             }
-        } else if c == 101 || c == 69 {
+        } else if c == 'e' || c == 'E' {
             if digits == 0 {
                 return false
             }
@@ -306,7 +306,7 @@ export function json_from_yaml(yamlText: string): string {
         var multi = false
         var j = 0
         while j < v.length {
-            if v.charCodeAt(j) == 10 {
+            if v.charCodeAt(j) == '\n' {
                 multi = true
             }
             j += 1

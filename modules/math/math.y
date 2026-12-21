@@ -49,7 +49,7 @@ export function clamp(v: float, lo: float, hi: float): float {
 export var g_seeded: int = 0
 
 export function seed(s: int): void {
-    rt_rand_seed(s)
+    rand_seed(s)
     g_seeded = 1
 }
 
@@ -57,9 +57,9 @@ export function seed(s: int): void {
 export function random(): float {
     if g_seeded == 0 {
         g_seeded = 1
-        rt_rand_seed(rt_time_seconds())
+        rand_seed(now())
     }
-    return (float)rt_rand_next() / 2147483647.0
+    return (float)rand_next() / 2147483647.0
 }
 
 /* ---------------------------------------------------------------- 超越函数 */

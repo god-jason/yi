@@ -827,15 +827,18 @@ class PeLinker {
             this.write32(this.text, at + 1, dst - (this.text.rva + at + 5))
             at += 5
         }
-        /* 取命令行参数（自研入口桩不经过 C 运行时启动代码） */
+        /* 取命令行参数（自研入口桩不经过 C 运行时启动代码）。
+         * rt_args 在 modules/os/plat_<os>.y，符号带 os 包前缀。 */
         var argsAddr = -1
-        if this.globals.has("_YI_F_rt_args") {
+        if this.globals.has("_YI_F_os_plat_args") {
+            argsAddr = this.globals["_YI_F_os_plat_args"]
+        } else if this.globals.has("_YI_F_rt_args") {
             argsAddr = this.globals["_YI_F_rt_args"]
         } else if this.globals.has("yi_rt_args") {
             argsAddr = this.globals["yi_rt_args"]
         }
         if argsAddr < 0 {
-            this.err("运行时缺少入口符号 'rt_args'")
+            this.err("运行时缺少入口符号 'plat_args'")
             return
         }
         b.setUint8(at, 0xE8)

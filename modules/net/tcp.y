@@ -3,17 +3,15 @@
 //
 // TCP 监听器与连接（IPv4），数据收发统一用 NetStream（字节流）。
 //
-// 异步优先：
-//   var st = await tcp_connect("127.0.0.1", 8080)   // 连接（工作线程执行）
-//   var c = await l.accept()                        // 等待连接
-// 每个阻塞接口都有对应的同步版本（tcp_connect_sync / l.acceptSync），
-// 供入口初始化或同步适配层使用。
+// 阻塞接口（async 接口暂时移除，以后另行设计）：
+//   var st = tcp_connect_sync("127.0.0.1", 8080)   // 连接
+//   var c = l.acceptSync()                         // 等待连接
 //
 //   var l = new TcpListener(0, 8)          // 0 端口 = 让系统分配
 //   if l.isOpen() {
 //       var port = l.port()               // 实际端口
 //       var st = l.acceptSync()           // 阻塞等待一个连接 → NetStream
-//       st.write(buf) / st.read(buf, n)
+//       st.write(buf) / st.read(buf)
 //       st.close()
 //       l.close()
 //   }
@@ -47,11 +45,6 @@ export class TcpListener {
         return p
     }
 
-    /* 等待一个连接（异步）；失败返回 nil */
-    async accept(): NetStream {
-        return this.acceptSync()
-    }
-
     /* 阻塞等待一个连接（同步）；失败返回 nil */
     acceptSync(): NetStream {
         if !this.isOpen() {
@@ -79,11 +72,6 @@ export class TcpListener {
 /* 监听端口，失败时返回 isOpen() 为 false 的监听器 */
 export function tcp_listen(port: int, backlog: int): TcpListener {
     return new TcpListener(port, backlog)
-}
-
-/* 连接远端（异步），失败返回 nil */
-export async function tcp_connect(host: string, port: int): NetStream {
-    return NetStream.connect(host, port)
 }
 
 /* 连接远端（同步），失败返回 nil */
@@ -121,11 +109,11 @@ export class TCPClient {
     }
 
     /* 读至多 size 字节；0 表示对端关闭，-1 表示错误 */
-    read(buf: byte[], size: int): int {
+    read(buf: byte[]): int {
         if this.st == nil {
             return -1
         }
-        return this.st.read(buf, size)
+        return this.st.read(buf)
     }
 
     /* 写出整个缓冲区，返回写出的字节数（失败 -1） */
@@ -140,7 +128,7 @@ export class TCPClient {
         if this.st == nil {
             return -1
         }
-        return this.st.write(of_string(text))
+        return this.st.write(from(text))
     }
 
     /* 读恰好 n 字节（对端提前关闭返回已读部分） */

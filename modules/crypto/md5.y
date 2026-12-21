@@ -155,5 +155,5 @@ export function md5_bytes(data: byte[]): string {
 }
 
 export function md5(text: string): string {
-    return md5_bytes(of_string(text))
+    return md5_bytes(from(text))
 }

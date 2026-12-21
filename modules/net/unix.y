@@ -8,7 +8,7 @@
 //   if l.isOpen() {
 //       ... 另一个线程 unix_connect("demo.sock") ...
 //       var st = l.accept()
-//       st.write(buf) / st.read(buf, n)
+//       st.write(buf) / st.read(buf)
 //       st.close()
 //   }
 //   l.close()                    // 关闭并删除套接字文件
@@ -26,8 +26,8 @@ export class UnixListener {
     init(path: string, backlog: int) {
         this.path = path
         /* 上次异常退出可能留下孤立的套接字文件，先尝试删掉 */
-        if rt_file_exists(path) != 0 {
-            rt_file_remove(path)
+        if file_exists(path) != 0 {
+            file_remove(path)
         }
         this.s = net_unix_listen(path, backlog)
     }
@@ -62,8 +62,8 @@ export class UnixListener {
             net_close(this.s)
         }
         this.s = -1
-        if this.path.length > 0 && rt_file_exists(this.path) != 0 {
-            rt_file_remove(this.path)
+        if this.path.length > 0 && file_exists(this.path) != 0 {
+            file_remove(this.path)
         }
     }
 }

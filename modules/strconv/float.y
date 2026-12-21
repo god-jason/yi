@@ -15,17 +15,17 @@ export function parse_float(s: string): float {
     var neg = false
     if i < txt.length {
         var c0 = txt.charCodeAt(i)
-        if c0 == 45 {
+        if c0 == '-' {
             neg = true
             i += 1
-        } else if c0 == 43 {
+        } else if c0 == '+' {
             i += 1
         }
     }
     var intPart = 0.0
     while i < txt.length {
         var c = txt.charCodeAt(i)
-        if c < 48 || c > 57 {
+        if c < '0' || c > '9' {
             break
         }
         intPart = intPart * 10.0 + (float)(c - 48)
@@ -33,11 +33,11 @@ export function parse_float(s: string): float {
     }
     var frac = 0.0
     var scale = 1.0
-    if i < txt.length && txt.charCodeAt(i) == 46 {
+    if i < txt.length && txt.charCodeAt(i) == '.' {
         i += 1
         while i < txt.length {
             var c2 = txt.charCodeAt(i)
-            if c2 < 48 || c2 > 57 {
+            if c2 < '0' || c2 > '9' {
                 break
             }
             frac = frac * 10.0 + (float)(c2 - 48)
@@ -48,21 +48,21 @@ export function parse_float(s: string): float {
     var exp = 0
     if i < txt.length {
         var ce = txt.charCodeAt(i)
-        if ce == 101 || ce == 69 {
+        if ce == 'e' || ce == 'E' {
             i += 1
             var eneg = false
             if i < txt.length {
                 var cs = txt.charCodeAt(i)
-                if cs == 45 {
+                if cs == '-' {
                     eneg = true
                     i += 1
-                } else if cs == 43 {
+                } else if cs == '+' {
                     i += 1
                 }
             }
             while i < txt.length {
                 var cd = txt.charCodeAt(i)
-                if cd < 48 || cd > 57 {
+                if cd < '0' || cd > '9' {
                     break
                 }
                 exp = exp * 10 + (cd - 48)
@@ -169,24 +169,24 @@ export function is_float(s: string): bool {
     }
     var i = 0
     var c0 = t.charCodeAt(0)
-    if c0 == 45 || c0 == 43 {
+    if c0 == '-' || c0 == '+' {
         i = 1
     }
     var digits = 0
     while i < t.length {
         var c = t.charCodeAt(i)
-        if c >= 48 && c <= 57 {
+        if c >= '0' && c <= '9' {
             digits += 1
             i += 1
         } else {
             break
         }
     }
-    if i < t.length && t.charCodeAt(i) == 46 {
+    if i < t.length && t.charCodeAt(i) == '.' {
         i += 1
         while i < t.length {
             var c2 = t.charCodeAt(i)
-            if c2 >= 48 && c2 <= 57 {
+            if c2 >= '0' && c2 <= '9' {
                 digits += 1
                 i += 1
             } else {
@@ -199,13 +199,13 @@ export function is_float(s: string): bool {
     }
     if i < t.length {
         var ce = t.charCodeAt(i)
-        if ce != 101 && ce != 69 {
+        if ce != 'e' && ce != 'E' {
             return false
         }
         i += 1
         if i < t.length {
             var cs = t.charCodeAt(i)
-            if cs == 45 || cs == 43 {
+            if cs == '-' || cs == '+' {
                 i += 1
             }
         }
@@ -214,7 +214,7 @@ export function is_float(s: string): bool {
         }
         while i < t.length {
             var cd = t.charCodeAt(i)
-            if cd < 48 || cd > 57 {
+            if cd < '0' || cd > '9' {
                 return false
             }
             i += 1

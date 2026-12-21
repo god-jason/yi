@@ -167,7 +167,7 @@ export class MqttClient {
             this.st = nil
             return false
         }
-        if p.data.length < 2 || p.data.charCodeAt(1) != 0 {
+        if p.data.length < 2 || p.data.charCodeAt(1) != '\0' {
             this.st.close()
             this.st = nil
             return false

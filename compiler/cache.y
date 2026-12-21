@@ -81,10 +81,10 @@ class YarCache {
         if slash > 0 {
             var parent = this.dir.substring(0, slash)
             if parent.length > 0 && !fileExists(parent) {
-                rt_os_mkdir(parent)
+                file_mkdir(parent)
             }
         }
-        rt_os_mkdir(this.dir)
+        file_mkdir(this.dir)
     }
 
     pathOf(unit: string, target: string): string {

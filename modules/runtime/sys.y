@@ -1,26 +1,19 @@
 // ============================================================================
 // YI 运行时 —— 系统公共部分：数字格式化 / 时间格式化 / 数字包装
 //
-// 与操作系统无关的工具函数集中在这里；真正碰系统的部分由平台文件提供：
-//   rt_sys_windows.y ：msvcrt / kernel32 导入（fopen / time / rand / math ...）
-//   rt_sys_linux.y   ：原始系统调用（open / clock_gettime / mmap ...）
+// 与操作系统无关的工具函数集中在这里；真正碰系统的部分由 os 包提供：
+//   modules/os/sys_windows.y ：msvcrt / kernel32 导入（fopen / time / rand ...）
+//   modules/os/sys_linux.y   ：原始系统调用（open / clock_gettime / mmap ...）
+//   modules/os/sys_none.y    ：裸机（一律"不支持"）
 //
 // 平台文件需要提供：
-//   rt_file_exists / read_all_path / write_text / append_text / remove / size
-//   rt_file_read_bytes / write_bytes / append_bytes
-//   rt_os_getenv / getcwd / getpid / exit / run / mkdir / setenv
-//   rt_time_seconds / rt_localtime
-//   rt_rand_seed / rt_rand_next
+//   file_exists / read_all_path / write_text / append_text / remove / size
+//   file_read_bytes / write_bytes / append_bytes
+//   getenv / setenv / exec / cwd / pid / sleep（os 包）
+//   now / localtime
+//   rand_seed / rand_next
 //   （数学函数见 modules/math/math*.y，不再由运行时提供）
 // ============================================================================
-
-/* 字符串 → C 字符串指针（内部数据以 0 结尾） */
-export function rt_cstr(s: int): int {
-    if s == 0 {
-        return rt_alloc(1)
-    }
-    return rt_mem_load(s, 48)
-}
 
 /* 两位/四位补零输出到缓冲 */
 export function rt_put_num(buf: int, at: int, v: int, width: int): int {
@@ -52,13 +45,13 @@ export function rt_ld32(p: int, off: int): int {
 
 /* 当前时间（毫秒），基于平台给的秒级时间 */
 export function rt_time_now(): int {
-    return rt_time_seconds() * 1000
+    return now() * 1000
 }
 
 /* 支持 %Y %y %m %d %H %M %S %j %e，其余原样输出 */
 export function rt_time_format(ts: int, fmt: int): string {
     var t = ts / 1000
-    var tm = rt_localtime(t)
+    var tm = localtime(t)
     if tm == 0 {
         return ""
     }
@@ -110,7 +103,7 @@ export function rt_time_format(ts: int, fmt: int): string {
 }
 
 export function rt_timer_sleep(ms: int): int {
-    rt_plat_sleep(ms)
+    sleep(ms)
     return 0
 }
 

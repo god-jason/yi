@@ -18,15 +18,15 @@ export function escape(s: string): string {
     var i = 0
     while i < s.length {
         var c = s.charCodeAt(i)
-        if c == 38 {
+        if c == '&' {
             out = out + "&amp;"
-        } else if c == 60 {
+        } else if c == '<' {
             out = out + "&lt;"
-        } else if c == 62 {
+        } else if c == '>' {
             out = out + "&gt;"
-        } else if c == 34 {
+        } else if c == '"' {
             out = out + "&quot;"
-        } else if c == 39 {
+        } else if c == ''' {
             out = out + "&#39;"
         } else {
             out = out + s.substring(i, 1)
@@ -40,7 +40,7 @@ export function escape(s: string): string {
 function html_entityEnd(s: string, start: int): int {
     var i = start
     while i < s.length && i - start <= 12 {
-        if s.charCodeAt(i) == 59 {
+        if s.charCodeAt(i) == ';' {
             return i
         }
         i += 1
@@ -53,7 +53,7 @@ export function unescape(s: string): string {
     var i = 0
     while i < s.length {
         var c = s.charCodeAt(i)
-        if c != 38 {
+        if c != '&' {
             out = out + s.substring(i, 1)
             i += 1
             continue
@@ -80,7 +80,7 @@ export function unescape(s: string): string {
             out = out + " "
         } else if name.startsWith("#") {
             var cp = 0
-            if name.length > 1 && (name.charCodeAt(1) == 120 || name.charCodeAt(1) == 88) {
+            if name.length > 1 && (name.charCodeAt(1) == 'x' || name.charCodeAt(1) == 'X') {
                 cp = parse_int(name.substring(2, name.length - 2), 16)
             } else {
                 cp = parse_int(name.substring(1, name.length - 1), 10)
@@ -99,9 +99,9 @@ export function strip_tags(s: string): string {
     var i = 0
     while i < s.length {
         var c = s.charCodeAt(i)
-        if c == 60 {
+        if c == '<' {
             i += 1
-            while i < s.length && s.charCodeAt(i) != 62 {
+            while i < s.length && s.charCodeAt(i) != '>' {
                 i += 1
             }
             if i < s.length {
@@ -122,7 +122,7 @@ export function collapse_whitespace(s: string): string {
     var i = 0
     while i < s.length {
         var c = s.charCodeAt(i)
-        if c == 32 || c == 9 || c == 10 || c == 13 {
+        if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
             pendingSpace = true
         } else {
             if pendingSpace && out.length > 0 {

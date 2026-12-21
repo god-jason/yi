@@ -11,7 +11,7 @@ export function path_last_sep(p: string): int {
     var i = 0
     while i < p.length {
         var c = p.charCodeAt(i)
-        if c == 47 || c == 92 {
+        if c == '/' || c == '\\' {
             last = i
         }
         i += 1
@@ -29,8 +29,8 @@ export function path_join(a: string, b: string): string {
     var sep = path_sep()
     var lastc = a.charCodeAt(a.length - 1)
     var firstc = b.charCodeAt(0)
-    var a_has = lastc == 47 || lastc == 92
-    var b_has = firstc == 47 || firstc == 92
+    var a_has = lastc == '/' || lastc == '\\'
+    var b_has = firstc == '/' || firstc == '\\'
     if a_has && b_has {
         return a.substring(0, a.length - 1) + b
     }
@@ -78,7 +78,7 @@ export function path_is_rooted(p: string): bool {
 /* 扩展名（不含点）：path_ext_name("a/b.c") == "c" */
 export function path_ext_name(p: string): string {
     var e = path_ext(p)
-    if e.length > 0 && e.charCodeAt(0) == 46 {
+    if e.length > 0 && e.charCodeAt(0) == '.' {
         return e.substring(1, e.length - 1)
     }
     return e

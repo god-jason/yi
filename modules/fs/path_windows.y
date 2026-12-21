@@ -3,8 +3,11 @@
 // 目标为 windows 时自动参与编译（Go 风格后缀）。
 // ============================================================================
 
+/* 路径分隔符（Windows） */
+export const PATH_SEP: string = "\\"
+
 export function path_sep(): string {
-    return "\\"
+    return PATH_SEP
 }
 
 /* Windows 绝对路径：C:\... 或 \\server\share，或 / 开头 */
@@ -13,12 +16,12 @@ export function path_is_abs(p: string): bool {
         return false
     }
     var c0 = p.charCodeAt(0)
-    if c0 == 92 || c0 == 47 {
+    if c0 == '\\' || c0 == '/' {
         return true
     }
     if p.length >= 2 {
         var c1 = p.charCodeAt(1)
-        if c1 == 58 {
+        if c1 == ':' {
             return true
         }
     }
@@ -27,9 +30,9 @@ export function path_is_abs(p: string): bool {
 
 /* Windows 用户主目录 */
 export function path_home(): string {
-    var h = rt_os_getenv("USERPROFILE")
+    var h = getenv("USERPROFILE")
     if h.length == 0 {
-        h = rt_os_getenv("HOMEDRIVE") + rt_os_getenv("HOMEPATH")
+        h = getenv("HOMEDRIVE") + getenv("HOMEPATH")
     }
     return h
 }
@@ -39,7 +42,7 @@ export function path_normalize(p: string): string {
     var out = ""
     var i = 0
     while i < p.length {
-        if p.charCodeAt(i) == 47 {
+        if p.charCodeAt(i) == '/' {
             out = out + "\\"
         } else {
             out = out + p.substring(i, 1)

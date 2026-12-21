@@ -41,14 +41,19 @@ export class String {
     static function fromCStringN(p: int, n: int): String {
         var o = String.alloc(n)
         if n > 0 {
-            rt_memcpy(o.data, p, n)
+            memcpy(o.data, p, n)
         }
         return o
     }
 
     /* 由 0 结尾的 C 字符串构造 */
     static function fromCString(p: int): String {
-        return String.fromCStringN(p, rt_strlen(p))
+        return String.fromCStringN(p, strlen(p))
+    }
+
+    /* C 字符串指针（内部数据以 0 结尾；转发 C 接口时用） */
+    cstr(): int {
+        return rt_mem_load(this, 48)
     }
 
     static function fromBool(b: bool): String {
@@ -291,7 +296,7 @@ export class String {
         }
         var o = String.alloc(ln)
         if ln > 0 {
-            rt_memcpy(o.data, this.data + st, ln)
+            memcpy(o.data, this.data + st, ln)
         }
         return o
     }
@@ -435,10 +440,10 @@ export class String {
         var o = String.alloc(this.len + lb)
         var d = o.data
         if this.len > 0 {
-            rt_memcpy(d, this.data, this.len)
+            memcpy(d, this.data, this.len)
         }
         if lb > 0 {
-            rt_memcpy(d + this.len, other.data, lb)
+            memcpy(d + this.len, other.data, lb)
         }
         return o
     }
@@ -449,7 +454,7 @@ export class String {
         var a = 0
         while a < this.len {
             var c = this.charCodeAt(a)
-            if c != 32 && c != 9 && c != 13 && c != 10 {
+            if c != ' ' && c != '\t' && c != '\n' && c != '\r' {
                 break
             }
             a += 1
@@ -457,7 +462,7 @@ export class String {
         var b = this.len
         while b > a {
             var c2 = this.charCodeAt(b - 1)
-            if c2 != 32 && c2 != 9 && c2 != 13 && c2 != 10 {
+            if c2 != ' ' && c2 != '\t' && c2 != '\n' && c2 != '\r' {
                 break
             }
             b -= 1
@@ -470,7 +475,7 @@ export class String {
         var i = 0
         while i < this.len {
             var c = this.charCodeAt(i)
-            if c >= 97 && c <= 122 {
+            if c >= 'a' && c <= 'z' {
                 c = c - 32
             }
             rt_mem_store8(o.data, i, c)
@@ -484,7 +489,7 @@ export class String {
         var i = 0
         while i < this.len {
             var c = this.charCodeAt(i)
-            if c >= 65 && c <= 90 {
+            if c >= 'A' && c <= 'Z' {
                 c = c + 32
             }
             rt_mem_store8(o.data, i, c)
@@ -567,7 +572,7 @@ export class String {
         var i = 0
         while i < this.len {
             var c = this.charCodeAt(i)
-            if c == 32 || c == 9 || c == 10 || c == 13 {
+            if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
                 i += 1
             } else {
                 break
@@ -575,16 +580,16 @@ export class String {
         }
         var neg = false
         var c0 = this.charCodeAt(i)
-        if c0 == 45 {
+        if c0 == '-' {
             neg = true
             i += 1
-        } else if c0 == 43 {
+        } else if c0 == '+' {
             i += 1
         }
         var r = 0
         while i < this.len {
             var c2 = this.charCodeAt(i)
-            if c2 < 48 || c2 > 57 {
+            if c2 < '0' || c2 > '9' {
                 break
             }
             r = r * 10 + (c2 - 48)
@@ -600,36 +605,36 @@ export class String {
         var i = 0
         while i < this.len {
             var c = this.charCodeAt(i)
-            if c == 32 || c == 9 || c == 10 || c == 13 {
+            if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
                 i += 1
             } else {
                 break
             }
         }
         var neg = false
-        if this.charCodeAt(i) == 45 {
+        if this.charCodeAt(i) == '-' {
             neg = true
             i += 1
-        } else if this.charCodeAt(i) == 43 {
+        } else if this.charCodeAt(i) == '+' {
             i += 1
         }
         var v = 0.0
         var digits = 0
         while i < this.len {
             var c2 = this.charCodeAt(i)
-            if c2 < 48 || c2 > 57 {
+            if c2 < '0' || c2 > '9' {
                 break
             }
             v = v * 10.0 + (float)(c2 - 48)
             digits += 1
             i += 1
         }
-        if this.charCodeAt(i) == 46 {
+        if this.charCodeAt(i) == '.' {
             i += 1
             var scale = 0.1
             while i < this.len {
                 var c3 = this.charCodeAt(i)
-                if c3 < 48 || c3 > 57 {
+                if c3 < '0' || c3 > '9' {
                     break
                 }
                 v = v + (float)(c3 - 48) * scale
@@ -639,19 +644,19 @@ export class String {
             }
         }
         var e = this.charCodeAt(i)
-        if digits > 0 && (e == 101 || e == 69) {
+        if digits > 0 && (e == 'e' || e == 'E') {
             i += 1
             var eneg = false
-            if this.charCodeAt(i) == 45 {
+            if this.charCodeAt(i) == '-' {
                 eneg = true
                 i += 1
-            } else if this.charCodeAt(i) == 43 {
+            } else if this.charCodeAt(i) == '+' {
                 i += 1
             }
             var ev = 0
             while i < this.len {
                 var c4 = this.charCodeAt(i)
-                if c4 < 48 || c4 > 57 {
+                if c4 < '0' || c4 > '9' {
                     break
                 }
                 if ev < 1000 {
@@ -695,7 +700,7 @@ export class String {
         var i = 0
         while i < n {
             if this.len > 0 {
-                rt_memcpy(dst + i * this.len, this.data, this.len)
+                memcpy(dst + i * this.len, this.data, this.len)
             }
             i += 1
         }

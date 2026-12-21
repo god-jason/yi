@@ -160,7 +160,7 @@ function dbgReplaceExt(path: string, ext: string): string {
 
 function dbgLoadSym(exePath: string): bool {
     var p = dbgReplaceExt(exePath, ".dbg")
-    if rt_file_exists(p) == 0 {
+    if !file_exists(p) {
         return false
     }
     g_symAddr = []
@@ -169,7 +169,7 @@ function dbgLoadSym(exePath: string): bool {
     g_locFile = []
     g_locLine = []
     g_fileTab = []
-    var txt = rt_file_read_all_path(p)
+    var txt = file_read_text(p)
     for ln in txt.split("\n") {
         if ln.startsWith("IMAGEBASE ") {
             g_imageBase = dbgParseHex(ln.substring(10, ln.length - 10))

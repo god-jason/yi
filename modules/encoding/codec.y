@@ -82,30 +82,30 @@ export class JsonStringCodec {
         var out = new Buffer()
         var i = 0
         var n = s.length
-        if n > 0 && s.charCodeAt(0) == 34 {
+        if n > 0 && s.charCodeAt(0) == '"' {
             i = 1
             while i < n {
                 var c = s.charCodeAt(i)
-                if c == 34 {
+                if c == '"' {
                     break
                 }
-                if c == 92 && i + 1 < n {
+                if c == '\\' && i + 1 < n {
                     var e = s.charCodeAt(i + 1)
-                    if e == 110 {
+                    if e == 'n' {
                         out.writeUint8(10)
                         i += 2
-                    } else if e == 114 {
+                    } else if e == 'r' {
                         out.writeUint8(13)
                         i += 2
-                    } else if e == 116 {
+                    } else if e == 't' {
                         out.writeUint8(9)
                         i += 2
-                    } else if e == 117 && i + 5 < n {
+                    } else if e == 'u' && i + 5 < n {
                         var cp = 0
                         var k = i + 2
                         while k < i + 6 {
                             var h = hex_val(s.charCodeAt(k))
-                            if h < 0 {
+                            if h < '\0' {
                                 h = 0
                             }
                             cp = cp * 16 + h
@@ -140,7 +140,7 @@ export class YamlScalarCodec {
         var i = 0
         var multi = false
         while i < text.length {
-            if text.charCodeAt(i) == 10 {
+            if text.charCodeAt(i) == '\n' {
                 multi = true
             }
             i += 1
@@ -168,8 +168,8 @@ export class YamlScalarCodec {
             needQuote = true
         }
         var c0 = text.charCodeAt(0)
-        if c0 == 32 || c0 == 9 || c0 == 35 || c0 == 58 || c0 == 34 || c0 == 39 ||
-           c0 == 124 || c0 == 62 || c0 == 45 || c0 == 91 || c0 == 123 {
+        if c0 == ' ' || c0 == '\t' || c0 == '#' || c0 == ':' || c0 == '"' || c0 == ''' ||
+           c0 == '|' || c0 == '>' || c0 == '-' || c0 == '[' || c0 == '{' {
             needQuote = true
         }
         if text.charAt(text.length - 1) == " " {
@@ -178,7 +178,7 @@ export class YamlScalarCodec {
         var k = 0
         while k < text.length {
             var c = text.charCodeAt(k)
-            if c == 58 || c == 35 || c == 34 || c == 92 || c == 10 {
+            if c == ':' || c == '#' || c == '"' || c == '\\' || c == '\n' {
                 needQuote = true
             }
             k += 1
@@ -192,7 +192,7 @@ export class YamlScalarCodec {
         k = 0
         while k < text.length {
             var ch = text.charCodeAt(k)
-            if ch == 34 || ch == 92 {
+            if ch == '"' || ch == '\\' {
                 buf.writeUint8(92)
             }
             buf.writeUint8(ch)
@@ -206,10 +206,10 @@ export class YamlScalarCodec {
     decode(text: string): string {
         var s = text
         /* 去掉行尾换行，便于判断块标量 */
-        while s.length > 0 && s.charCodeAt(s.length - 1) == 10 {
+        while s.length > 0 && s.charCodeAt(s.length - 1) == '\n' {
             s = s.substring(0, s.length - 1)
         }
-        if s.length >= 1 && s.charCodeAt(0) == 124 {
+        if s.length >= 1 && s.charCodeAt(0) == '|' {
             var lines = s.split("\n")
             var out = ""
             var i = 1
@@ -227,12 +227,12 @@ export class YamlScalarCodec {
             return out
         }
         var t = trim_text(s)
-        if t.length >= 2 && t.charCodeAt(0) == 34 && t.charCodeAt(t.length - 1) == 34 {
+        if t.length >= 2 && t.charCodeAt(0) == '"' && t.charCodeAt(t.length - 1) == '"' {
             var buf = new Buffer()
             var k = 1
             while k < t.length - 1 {
                 var c = t.charCodeAt(k)
-                if c == 92 && k + 1 < t.length - 1 {
+                if c == '\\' && k + 1 < t.length - 1 {
                     buf.writeUint8(t.charCodeAt(k + 1))
                     k += 2
                 } else {
@@ -242,7 +242,7 @@ export class YamlScalarCodec {
             }
             return buf.text()
         }
-        if t.length >= 2 && t.charCodeAt(0) == 39 && t.charCodeAt(t.length - 1) == 39 {
+        if t.length >= 2 && t.charCodeAt(0) == ''' && t.charCodeAt(t.length - 1) == ''' {
             return t.substring(1, t.length - 2)
         }
         return t

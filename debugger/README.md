@@ -29,7 +29,7 @@ bash build.sh                     # 根目录一键构建（编译器 + 调试�
 bin/y.exe debugger/yidbg.y \
     debugger/dbg_sym.y debugger/dbg_backend.y debugger/dbg_remote.y \
     debugger/dbg_local_windows.y \
-    modules/io/stream.y modules/io/buffered_stream.y \
+    modules/io/io.y modules/io/buffered_stream.y \
     modules/net/net.y modules/net/net_stream.y modules/net/net_windows.y \
     -o bin/ydb.exe
 ```

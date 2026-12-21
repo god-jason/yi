@@ -5,7 +5,7 @@
 //   var st = NetStream.connect("127.0.0.1", 8080)
 //   var st = NetStream.fromSocket(sock)     // 复用 Net.listen/accept 得到的套接字
 //   st.write(buf)                           // 写出缓冲区的全部字节（处理部分写）
-//   st.read(buf, n)                         // 读至多 n 字节；0 = 对端关闭
+//   st.read(buf)                            // 读至多 buf.length 字节；0 = 对端关闭
 //   st.close()                              // 关闭（幂等）
 //
 // TCP 不可定位：seek 恒返回 -1。close 之后套接字不可再用。
@@ -36,10 +36,11 @@ export class NetStream {
         return !this.closed && this.s >= 0
     }
 
-    read(buf: byte[], size: int): int {
+    read(buf: byte[]): int {
         if !this.isOpen() || buf == nil {
             return -1
         }
+        var size = buf.length
         if size <= 0 {
             return 0
         }
@@ -93,7 +94,7 @@ export class NetStream {
 
 /* 一次写出文本，返回写出的字节数（失败 -1） */
 export function net_stream_write_text(st: NetStream, text: string): int {
-    var b: byte[] = of_string(text)
+    var b: byte[] = from(text)
     return st.write(b)
 }
 
@@ -107,7 +108,7 @@ export function net_stream_read_exact(st: NetStream, n: int): string {
             want = 8192
         }
         var tmp: byte[] = new byte[](want)
-        var got = st.read(tmp, want)
+        var got = st.read(tmp)
         if got <= 0 {
             break
         }
@@ -120,7 +121,7 @@ export function net_stream_read_exact(st: NetStream, n: int): string {
 /* 读一个字节；对端关闭返回 -1 */
 export function net_stream_read_byte(st: NetStream): int {
     var one: byte[] = new byte[](1)
-    var n = st.read(one, 1)
+    var n = st.read(one)
     if n <= 0 {
         return -1
     }
@@ -132,7 +133,7 @@ export function net_stream_read_byte(st: NetStream): int {
 export function net_stream_read_line(st: NetStream): string {
     var one: byte[] = new byte[](1)
     var out = new Buffer()
-    var n = st.read(one, 1)
+    var n = st.read(one)
     while n > 0 {
         var c = one.getUint8(0)
         if c == 10 {
@@ -142,7 +143,7 @@ export function net_stream_read_line(st: NetStream): string {
         if out.length() >= 1048576 {
             break
         }
-        n = st.read(one, 1)
+        n = st.read(one)
     }
     var line = out.text()
     if line.endsWith("\r") {
@@ -159,10 +160,10 @@ export function net_stream_read_text(st: NetStream, chunk: int): string {
     }
     var out = new Buffer()
     var tmp: byte[] = new byte[](size)
-    var n = st.read(tmp, size)
+    var n = st.read(tmp)
     while n > 0 {
         out.writeBytes(tmp.data, n)
-        n = st.read(tmp, size)
+        n = st.read(tmp)
     }
     return out.text()
 }

@@ -1,7 +1,11 @@
 // ============================================================================
-// YI 运行时（YI 语言实现）—— 打印
+// YI 运行时 —— 打印
 //
 // 值格式化输出：字符串/整数/浮点/容器/对象（带深度限制，避免环导致死循环）。
+// 对外入口（不带前缀，语言层 print(...) 内建由编译器映射到这里）：
+//   print(box)    打印一个 16 字节装箱值（不加换行）
+//   prints(s)     打印一个字符串对象（不加换行）
+//   println()     只输出换行
 // ============================================================================
 
 /* ---------------------------------------------------------------- 打印 */
@@ -9,28 +13,32 @@
 /* 换行字节缓冲区（首次使用时建，走平台内存：不参与 ARC 记账） */
 var g_nl_buf: int = 0
 
-export function rt_print_str(s: int): void {
+/* 打印字符串对象（不加换行） */
+export function prints(s: int): void {
     rt_write_out(s)
 }
 
 /* 打印 C 字符串（运行时内部用） */
-export function rt_print_cstr(p: int): void {
-    rt_write(-11, p, rt_strlen(p))
+export function print_cstr(p: int): void {
+    rt_write(-11, p, strlen(p))
 }
 
-export function rt_print_nl(): void {
+/* 只输出换行 */
+export function println(): void {
     if g_nl_buf == 0 {
-        g_nl_buf = rt_plat_alloc(1)
+        g_nl_buf = alloc(1)
         rt_mem_store8(g_nl_buf, 0, 10)
     }
     rt_write(-11, g_nl_buf, 1)
 }
 
-export function rt_print_value(box: int): void {
-    rt_print_value_d(box, 0)
+/* 打印一个装箱值（不加换行） */
+export function print(box: int): void {
+    print_depth(box, 0)
 }
 
-export function rt_print_value_d(box: int, depth: int): void {
+/* 带嵌套深度的递归打印：容器元素逐层展开，深度到 0 的叶子只打印类型名 */
+export function print_depth(box: int, depth: int): void {
     if box == 0 {
         rt_write_out("nil")
         return
@@ -51,14 +59,14 @@ export function rt_print_value_d(box: int, depth: int): void {
     }
     if tag == RtTag.Int || tag == RtTag.Uint {
         var si = String.fromInt(v)
-        rt_print_str(si)
+        prints(si)
         rt_release(si)
         return
     }
     if tag == RtTag.Float {
         var d = rt_mem_bits_f64(v)
         var sf = String.fromFloat(d)
-        rt_print_str(sf)
+        prints(sf)
         rt_release(sf)
         return
     }
@@ -68,7 +76,7 @@ export function rt_print_value_d(box: int, depth: int): void {
     }
     var kind = rt_mem_load(v, 24)
     if kind == RtKind.String {
-        rt_print_str(v)
+        prints(v)
         return
     }
     if kind == RtKind.Vector {
@@ -80,7 +88,7 @@ export function rt_print_value_d(box: int, depth: int): void {
             if i > 0 {
                 rt_write_out(", ")
             }
-            rt_print_value_d(d2 + i * 16, depth + 1)
+            print_depth(d2 + i * 16, depth + 1)
             i += 1
         }
         rt_write_out("]")
@@ -98,9 +106,9 @@ export function rt_print_value_d(box: int, depth: int): void {
                     rt_write_out(", ")
                 }
                 first = 0
-                rt_print_value_d(d3 + i3 * 32, depth + 1)
+                print_depth(d3 + i3 * 32, depth + 1)
                 rt_write_out(": ")
-                rt_print_value_d(d3 + i3 * 32 + 16, depth + 1)
+                print_depth(d3 + i3 * 32 + 16, depth + 1)
             }
             i3 += 1
         }
@@ -119,7 +127,7 @@ export function rt_print_value_d(box: int, depth: int): void {
                     rt_write_out(", ")
                 }
                 first4 = 0
-                rt_print_value_d(d4 + i4 * 32, depth + 1)
+                print_depth(d4 + i4 * 32, depth + 1)
             }
             i4 += 1
         }
@@ -128,7 +136,7 @@ export function rt_print_value_d(box: int, depth: int): void {
     }
     if kind == RtKind.Buffer {
         rt_write_out("<Buffer len=")
-        rt_print_str(String.fromInt(rt_mem_load(v, 32)))
+        prints(String.fromInt(rt_mem_load(v, 32)))
         rt_write_out(">")
         return
     }
@@ -139,14 +147,14 @@ export function rt_print_value_d(box: int, depth: int): void {
     if kind == RtKind.Error {
         var nm = rt_mem_load(v, 56)
         if nm != 0 {
-            rt_print_cstr(nm)
+            print_cstr(nm)
         } else {
             rt_write_out("Error")
         }
         var msg = rt_mem_load(v, 32)
         if msg != 0 {
             rt_write_out("(")
-            rt_print_str(msg)
+            prints(msg)
             rt_write_out(")")
         }
         return
@@ -158,10 +166,9 @@ export function rt_print_value_d(box: int, depth: int): void {
     var tn = rt_type_name(v)
     rt_write_out("<")
     if tn != 0 {
-        rt_print_cstr(tn)
+        print_cstr(tn)
     } else {
         rt_write_out("object")
     }
     rt_write_out(">")
 }
-

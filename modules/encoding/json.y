@@ -29,15 +29,15 @@ export function json_escape(s: string): string {
     var i = 0
     while i < s.length {
         var c = s.charCodeAt(i)
-        if c == 34 {
+        if c == '"' {
             out = out + "\\\""
-        } else if c == 92 {
+        } else if c == '\\' {
             out = out + "\\\\"
-        } else if c == 10 {
+        } else if c == '\n' {
             out = out + "\\n"
-        } else if c == 13 {
+        } else if c == '\r' {
             out = out + "\\r"
-        } else if c == 9 {
+        } else if c == '\t' {
             out = out + "\\t"
         } else {
             out = out + s.substring(i, 1)
@@ -100,7 +100,7 @@ export function json_skip_space(text: string, i: int): int {
     var k = i
     while k < text.length {
         var c = text.charCodeAt(k)
-        if c == 32 || c == 9 || c == 10 || c == 13 {
+        if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
             k += 1
         } else {
             break
@@ -112,21 +112,21 @@ export function json_skip_space(text: string, i: int): int {
 /* 从 i（指向引号）读取一个 JSON 字符串，返回结束后的下标；内容写入 buf */
 export function json_read_string(text: string, i: int, buf: Buffer): int {
     var k = i
-    if k < text.length && text.charCodeAt(k) == 34 {
+    if k < text.length && text.charCodeAt(k) == '"' {
         k += 1
     }
     while k < text.length {
         var c = text.charCodeAt(k)
-        if c == 34 {
+        if c == '"' {
             return k + 1
         }
-        if c == 92 && k + 1 < text.length {
+        if c == '\\' && k + 1 < text.length {
             var e = text.charCodeAt(k + 1)
-            if e == 110 {
+            if e == 'n' {
                 buf.writeUint8(10)
-            } else if e == 114 {
+            } else if e == 'r' {
                 buf.writeUint8(13)
-            } else if e == 116 {
+            } else if e == 't' {
                 buf.writeUint8(9)
             } else {
                 buf.writeUint8(e)
@@ -145,14 +145,14 @@ export function json_read_raw(text: string, i: int, buf: Buffer): int {
     var k = i
     if k < text.length {
         var c0 = text.charCodeAt(k)
-        if c0 == 123 || c0 == 91 {
+        if c0 == '{' || c0 == '[' {
             /* 嵌套对象/数组：读到配对的右括号为止（字符串内的括号不计） */
             var depth = 0
             var inStr = false
             while k < text.length {
                 var c = text.charCodeAt(k)
                 if inStr {
-                    if c == 92 {
+                    if c == '\\' {
                         buf.writeUint8(c)
                         k += 1
                         if k < text.length {
@@ -161,15 +161,15 @@ export function json_read_raw(text: string, i: int, buf: Buffer): int {
                         }
                         continue
                     }
-                    if c == 34 {
+                    if c == '"' {
                         inStr = false
                     }
                 } else {
-                    if c == 34 {
+                    if c == '"' {
                         inStr = true
-                    } else if c == 123 || c == 91 {
+                    } else if c == '{' || c == '[' {
                         depth += 1
-                    } else if c == 125 || c == 93 {
+                    } else if c == '}' || c == ']' {
                         depth -= 1
                     }
                 }
@@ -184,7 +184,7 @@ export function json_read_raw(text: string, i: int, buf: Buffer): int {
     }
     while k < text.length {
         var c = text.charCodeAt(k)
-        if c == 44 || c == 125 || c == 93 || c == 32 || c == 10 || c == 13 || c == 9 {
+        if c == ',' || c == '}' || c == ']' || c == ' ' || c == '\n' || c == '\r' || c == '\t' {
             break
         }
         buf.writeUint8(c)
@@ -202,14 +202,14 @@ export function json_get_raw(text: string, key: string): string {
         if i >= text.length {
             return nil
         }
-        if text.charCodeAt(i) == 125 {
+        if text.charCodeAt(i) == '}' {
             return nil
         }
-        if text.charCodeAt(i) == 44 {
+        if text.charCodeAt(i) == ',' {
             i += 1
             continue
         }
-        if text.charCodeAt(i) != 34 {
+        if text.charCodeAt(i) != '"' {
             i += 1
             continue
         }
@@ -217,10 +217,10 @@ export function json_get_raw(text: string, key: string): string {
         i = json_read_string(text, i, kb)
         var name = kb.text()
         i = json_skip_space(text, i)
-        if i < text.length && text.charCodeAt(i) == 58 {
+        if i < text.length && text.charCodeAt(i) == ':' {
             i = json_skip_space(text, i + 1)
         }
-        if i < text.length && (text.charCodeAt(i) == 34) {
+        if i < text.length && (text.charCodeAt(i) == '"') {
             var vb = new Buffer()
             i = json_read_string(text, i, vb)
             if name == key {
@@ -287,14 +287,14 @@ export function json_keys(text: string): Vector<string> {
     var i = 1
     while i < text.length {
         i = json_skip_space(text, i)
-        if i >= text.length || text.charCodeAt(i) == 125 {
+        if i >= text.length || text.charCodeAt(i) == '}' {
             break
         }
-        if text.charCodeAt(i) == 44 {
+        if text.charCodeAt(i) == ',' {
             i += 1
             continue
         }
-        if text.charCodeAt(i) != 34 {
+        if text.charCodeAt(i) != '"' {
             i += 1
             continue
         }
@@ -302,10 +302,10 @@ export function json_keys(text: string): Vector<string> {
         i = json_read_string(text, i, kb)
         out.add(kb.text())
         i = json_skip_space(text, i)
-        if i < text.length && text.charCodeAt(i) == 58 {
+        if i < text.length && text.charCodeAt(i) == ':' {
             i = json_skip_space(text, i + 1)
         }
-        if i < text.length && text.charCodeAt(i) == 34 {
+        if i < text.length && text.charCodeAt(i) == '"' {
             var vb = new Buffer()
             i = json_read_string(text, i, vb)
         } else {
@@ -328,7 +328,7 @@ export function json_is_string(text: string, key: string): bool {
 export function json_array_tokens(text: string): Vector<string> {
     var out: Vector<string> = []
     var i = 0
-    while i < text.length && text.charCodeAt(i) != 91 {
+    while i < text.length && text.charCodeAt(i) != '[' {
         i += 1
     }
     if i >= text.length {
@@ -341,24 +341,24 @@ export function json_array_tokens(text: string): Vector<string> {
             break
         }
         var c = text.charCodeAt(i)
-        if c == 93 {
+        if c == ']' {
             break
         }
-        if c == 44 {
+        if c == ',' {
             i += 1
             continue
         }
-        if c == 34 {
+        if c == '"' {
             /* 字符串：连引号一起保留（转义原样） */
             var start = i
             i += 1
             while i < text.length {
                 var ch = text.charCodeAt(i)
-                if ch == 92 {
+                if ch == '\\' {
                     i += 2
                     continue
                 }
-                if ch == 34 {
+                if ch == '"' {
                     i += 1
                     break
                 }
@@ -377,7 +377,7 @@ export function json_array_tokens(text: string): Vector<string> {
 
 /* token 是否是 JSON 字符串字面量（带引号） */
 export function json_tok_is_str(tok: string): bool {
-    if tok.length > 0 && tok.charCodeAt(0) == 34 {
+    if tok.length > 0 && tok.charCodeAt(0) == '"' {
         return true
     }
     return false

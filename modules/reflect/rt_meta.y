@@ -7,7 +7,7 @@
 // 元数据指针挂在类型描述符的 [64] 槽，本文件的 rt_meta_* 负责读取与读写字段。
 //
 // 对外的用户接口（meta_*）在 meta.y，JSON/YAML 编解码在 reflect.y。
-// 这里只依赖 runtime 包导出的 rt_cstr_str / rt_retain 与 Memory 原语。
+// 这里只依赖 runtime 包导出的 rt_retain 与 String.fromCString / Memory 原语。
 // ============================================================================
 
 /* ---------------------------------------------------------------- 元数据访问 */
@@ -35,7 +35,11 @@ export function rt_meta_name(m: int): string {
     if m == 0 {
         return ""
     }
-    return rt_cstr_str(rt_mem_load(m, 8))
+    var p = rt_mem_load(m, 8)
+    if p == 0 {
+        return ""
+    }
+    return String.fromCString(p)
 }
 
 /* 第 i 个字段记录的地址（内部）；每项 40 字节：
@@ -56,7 +60,11 @@ export function rt_meta_field_name(m: int, i: int): string {
     if f == 0 {
         return ""
     }
-    return rt_cstr_str(rt_mem_load(f, 0))
+    var p = rt_mem_load(f, 0)
+    if p == 0 {
+        return ""
+    }
+    return String.fromCString(p)
 }
 
 export function rt_meta_field_tag(m: int, i: int): int {

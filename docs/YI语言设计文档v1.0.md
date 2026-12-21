@@ -467,10 +467,10 @@ buf.length()
 | `Date.now` / `Date.format` | `now` / `format_ms` | `time` |
 | `Timer.sleep` | `sleep` | `os`（`env.y`） |
 | `os.argc/argv/getenv/getcwd/getpid/exit/exec/mkdir/setenv` | `argc` / `argv` / `getenv` / `getcwd` / `getpid` / `exit` / `exec` / `mkdir` / `setenv` | `os`（`env.y`） |
-| `os.平台信息相关` | `platform` / `arch` / `temp_dir` / `home_dir` / `summary` / `args` | `os`（`info.y`） |
+| `os.平台信息相关` | `PLATFORM` / `ARCH`（编译器生成的常量）、`tempdir` / `homedir` / `args` | `runtime/const.y` + `os`（`env_<os>.y` / `prog.y`） |
 | `File.exists/readAll/writeText/appendText/remove/size/listDir` | `file_exists_sync` / `file_read_text_sync` / `file_write_text_sync` / `file_append_text_sync` / `file_remove_sync` / `file_size_sync` / `file_list_dir_sync` | `fs` |
-| `File.open/read/write/seek/close/flush`（句柄式） | `FileStream.open/create/append/readWrite` + `read/write/seek/flush/close` | `fs` |
-| `File.readBytes/writeBytes` | `file_stream_read_bytes` / 流的 `write` | `fs` |
+| `File.open/read/write/seek/close/flush`（句柄式） | `File.open/create/append/readWrite` + `read/write/seek/flush/close` | `fs` |
+| `File.readBytes/writeBytes` | `File.readAll()` / `File.write()` | `fs` |
 | `Memory.load/load8/store/store8/ptr/frame/asString` | `rt_mem_load` / `rt_mem_load8` / `rt_mem_store` / `rt_mem_store8` / `rt_mem_ptr` / `rt_mem_frame` / `rt_mem_as_string` | `runtime`（`mem.y`） |
 | `Sys.call` | `rt_sys_call`（平台文件内部使用） | `runtime`（`sys.y`） |
 

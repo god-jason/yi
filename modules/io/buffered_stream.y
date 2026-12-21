@@ -37,7 +37,7 @@ export class BufferedReader {
         if this.eof || this.closed {
             return 0
         }
-        var n = this.inner.read(this.cache, this.cap)
+        var n = this.inner.read(this.cache)
         if n <= 0 {
             this.eof = true
             this.pos = 0
@@ -49,10 +49,11 @@ export class BufferedReader {
         return n
     }
 
-    read(buf: byte[], size: int): int {
+    read(buf: byte[]): int {
         if this.closed || buf == nil {
             return -1
         }
+        var size = buf.length
         var avail = this.fill()
         if avail <= 0 || size <= 0 {
             return 0
@@ -61,7 +62,7 @@ export class BufferedReader {
         if avail < n {
             n = avail
         }
-        rt_memcpy(buf.data, this.cache.data + this.pos, n)
+        memcpy(buf.data, this.cache.data + this.pos, n)
         this.pos += n
         return n
     }
@@ -139,8 +140,8 @@ export class BufferedWriter {
         this.buf.clear()
     }
 
-    read(buf: byte[], size: int): int {
-        return this.inner.read(buf, size)
+    read(buf: byte[]): int {
+        return this.inner.read(buf)
     }
 
     seek(offset: int, whence: int): int {

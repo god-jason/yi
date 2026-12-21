@@ -77,11 +77,13 @@ bash debugger/build.sh linux           # 另出 bin/ydb-linux + bin/ydbd-linux
 `string` 的运行时类，构造用 `String.fromInt/fromFloat/fromCString` 等静态方法）、
 `Array<T>`（原生数组 `type[]` / `type[n]`）、`Error`、`Event`、`Any`（`any` 的装箱值类，实例方法 `tag/value/set/copy/setAuto/text`）、裸内存原语（`mem.y` 的 `rt_mem_*`，由编译器直接内联成机器
 指令）、`panic/assert`、打印、`--memleak` 泄漏检测（`memleak.y`）、引用计数回收
-（`gc.y` 的 `rt_retain/rt_release/rt_destroy` 与 `Arc` 控制入口）、启动与参数解析，以及按目标
-系统选择的 `plat_<os>.y` / `sys_<os>.y`（Windows 走 msvcrt/kernel32 导入；Linux 走
-`rt_sys_call` 系统调用；裸机为静态堆 + 内存输出）；`collection` 提供容器类 `Vector<T>`
-（装箱动态数组）、`Set<T>`、`Map<K,V>`、`List<T>`、`Buffer`。两个包编进同一个单元、符号
-不加包前缀，因此每个程序都是"自带基础库"的独立产物。
+（`gc.y` 的 `rt_retain/rt_release/rt_destroy` 与 `Arc` 控制入口）、启动与参数解析；`os` 包
+（同样自动并入）提供平台层与系统实现：按目标系统选择的 `plat_<os>.y`（堆分配、输出、停机、
+内存原语、任务线程）与 `sys_<os>.y`（文件/进程/时间/随机数；Windows 走 msvcrt/kernel32 导入，
+Linux 走 `rt_sys_call` 系统调用，裸机为静态堆 + 内存输出）；`reflect` 包的 `type.y` 提供
+`RtKind/RtOff/RtTag/RtMetaTag` 与类型判定；`collection` 提供容器类 `Vector<T>`
+（装箱动态数组）、`Set<T>`、`Map<K,V>`、`List<T>`、`Buffer`。这些基础包编进各自单元、
+符号按包前缀区分，因此每个程序都是"自带基础库"的独立产物。
 
 `modules/` 下每个一级目录是一个**包**，符号带包名前缀（`_YI_F_<包>_<名>` 等），
 跨包同名不冲突。**除 `runtime` 外，顶层声明默认只在包内可见，跨包使用必须显式
@@ -94,9 +96,9 @@ bash debugger/build.sh linux           # 另出 bin/ydb-linux + bin/ydbd-linux
 | `core` | `string_ext` / `array_ext` / `sort_ext`：字符串、数组与排序（`arr_sort/arr_binary_search/arr_is_sorted`）工具 |
 | `math` | 纯 YI 数学库（不依赖 libm）：`floor/ceil/round/sqrt/pow/exp/log/log10/sin/cos/tan/atan/atan2/cbrt/log2`、整数工具（`gcd/lcm/ipow/fib/factorial/is_prime`）、插值与常量（`lerp/clamp/pi/euler`） |
 | `log` | `LogLevel` + **`Logger` 接口** + `DefaultLogger`；变参入口 `debug/info/warn/error("格式串", ...)`（any 实参），`set_default`/`set_level` 管理全局日志 |
-| `fs` | 子包：`file.y`（`FileStream` + `file_stream_*` 流式原语）、`ops.y`（`file_*_sync` / `file_*` 高层接口）、`path` 路径工具 |
+| `fs` | `fs.y`（`file_exists/read_text/write_text/read_bytes/...`）+ 平台实现 `fs_<os>.y`（`fs_open/fs_read/...` 原始操作）；`file.y`（`File` 文件流：`readText/readAll/writeText/appendText/pipe/lines`）、`ops.y`（`file_*_sync` 高层接口）、`path` 路径工具（`PATH_SEP`） |
 | `io` | `Reader/Writer/Seeker/Flusher/Closer/Stream` 接口、`MemoryStream`、缓冲流 |
-| `os` | `env.y`（`argc/argv/getenv/getcwd/getpid/exit/exec/mkdir/setenv/sleep`）+ `info.y`（`platform/arch/temp_dir/home_dir/summary/args`） |
+| `os` | `env`（`getenv/setenv/tempdir/homedir/env_or`）、`prog`（`argc/argv/args`）、`sys`（`exec/cwd/pid/now/sleep/rand_*`）、`plat`（分配/输出/退出），每个都有 `_<os>` 平台实现 |
 | `encoding` | 子包：`codec.y`（**`Encoder`/`Decoder` 接口** + 注册表 `formats/encoder_for/transcode`）、`util.y`、`json` / `yaml` / `xml` |
 | `strconv` | 子包：`int.y`（`parse_int/atoi/itoa/itoa_base/is_int`）、`float.y`（`parse_float/format_float/format_float6/format_sci/is_float`）、`bool.y`、`quote.y`（`quote/unquote`） |
 | `fmt` | `printf` / `sprintf` + 宽度对齐、进制、千分位、字节单位、百分比、科学计数法、时长 |
@@ -106,7 +108,7 @@ bash debugger/build.sh linux           # 另出 bin/ydb-linux + bin/ydbd-linux
 | `compress` | 子包：`deflate`（zlib 存储块，PNG 复用）、`gzip`、`zip`、`tar`（产物可被标准 gzip/unzip/tar 解开）、`rle`（游程编码）、`util` |
 | `html` | HTML 转义/还原/去标签/空白折叠/元素与属性构造（`escape/unescape/strip_tags/element/attr`） |
 | `image` | `Image` 位图 + PPM/BMP/PNG 编解码、反色/灰度/翻转/裁剪 |
-| `reflect` | **`@meta` 注解 + 反射**：元数据/字段读写（`meta_*`）、反射版 JSON/YAML 编解码（`json_encode_any`/`json_decode_into`） |
+| `reflect` | **`@meta` 注解 + 反射**：反射版 JSON/YAML 编解码（`json_encode_any`/`json_decode_into`）、元数据/字段读写（`meta_*`）；基础库 `type.y`（`RtKind/RtOff/RtTag/RtMetaTag` + 类型判定） |
 | `testing` | `TestRun`：`expectTrue/Int/Str/...` + `section/report` |
 | `thread` / `sync` | 线程（`Thread.start/join/sleep`）、`Mutex`/`Semaphore`/`SyncEvent` |
 | `net` | `NetStream` 字节流、TCP（`TcpListener` / **`TCPClient`** / `tcp_connect`）、UDP（`UdpSocket`）、Unix 域（`UnixListener`）、HTTP（客户端 + 服务器）、MQTT 3.1.1 客户端 |
@@ -114,7 +116,7 @@ bash debugger/build.sh linux           # 另出 bin/ydb-linux + bin/ydbd-linux
 **命名约定**：包内全局函数一律 snake_case 且尽量不带包名前缀（`sqrt`、`parse_int`、
 `file_read_text_sync`）；成员方法一律 camelCase（`st.readLine()`、`zw.bytes()`）。
 
-所有文件与网络 IO 都收敛到统一的**字节流**抽象（`io` 包），`FileStream`、`MemoryStream`、
+所有文件与网络 IO 都收敛到统一的**字节流**抽象（`io` 包的 `io.y`），`File`、`MemoryStream`、
 `NetStream` 可互相复制（`stream_copy`）。
 
 ## 四、示例与测试
