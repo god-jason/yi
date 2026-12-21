@@ -18,7 +18,10 @@ function main(): void {
     fs.file_mkdir("examples/build/tmp")
     var dir = "examples/build/tmp/osdir"
     fs.file_mkdir(dir)
-    print("dir exists " + (string)fs.file_exists_sync(dir))
+    var probe = fs.path_join(dir, "probe.txt")
+    fs.file_write_text(probe, "ok")
+    print("file exists " + (string)fs.file_exists_sync(probe))
+    fs.file_remove_sync(probe)
 
     var extra = os.args()
     print("额外参数 " + (string)extra.length)

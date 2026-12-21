@@ -5,6 +5,9 @@
 //   build/calc.exe "1 + 2 * (3 - 4)"
 // ============================================================================
 
+import "os"
+import "strconv"
+
 enum TKind: int {
     NUM = 0
     OP = 1
@@ -72,7 +75,7 @@ class Scanner {
             }
         }
         var text = this.src.substring(start, this.pos - start)
-        this.toks.add(new Tk(TKind.NUM, text, parse_float(text)))
+        this.toks.add(new Tk(TKind.NUM, text, strconv.parse_float(text)))
     }
 }
 
@@ -187,9 +190,9 @@ function evaluate(text: string): float {
 }
 
 function main(): void {
-    var args = argc()
+    var args = os.argc()
     if args > 1 {
-        var text = argv(1)
+        var text = os.argv(1)
         print(text + " = " + (string)evaluate(text))
         return
     }

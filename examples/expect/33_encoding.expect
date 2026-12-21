@@ -1,6 +1,6 @@
 formats raw,base64,json,yaml
 base64 WUkg57yW56CB
-base64 roundtrip 1
+base64 roundtrip true
 json scalar "a\"b"
 yaml scalar "a:b"
 transcode base64->raw YI 编码
@@ -8,14 +8,14 @@ star:*hi*
 star:hi
 json {"host":"127.0.0.1","port":8080,"debug":true}
 json port 8080
-json host is string 1
+json host is string true
 json keys host,port,debug
-yaml has port 1
+yaml has port true
 yaml port 8080
-yaml debug 1
+yaml debug true
 yaml keys name,port,debug
 yaml block 第一行/第二行/
 yaml from json host: 127.0.0.1;port: 8080;debug: true;
 json from yaml {"host":"127.0.0.1","port":8080,"debug":true}
 hex 5949
-hex back 1
+hex back true

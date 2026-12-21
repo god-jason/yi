@@ -1,8 +1,8 @@
 json {"host":"api.example.com","port":8080,"debug":true}
-length > 0 1
+length > 0 true
 parsed api.example.com:8080 调试开启
-has port 1
-missing key 0
+has port true
+missing key false
 default fallback 30
 keys host,port,debug
 array [1,2,"三"]

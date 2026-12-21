@@ -270,7 +270,7 @@ function init(): void {
 }
 
 function main(): void {
-    print(g_ready)               // 1
+    print(g_ready)               // true
 }
 ```
 

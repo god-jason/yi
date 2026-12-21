@@ -36,14 +36,14 @@ function decodeWith(dec: encoding.Decoder, text: string): string {
 
 function main(): void {
     /* --- 1) 注册表与内置编码器 */
-    print("encoding.formats " + core.str_join(encoding.formats(), ","))
+    print("formats " + core.str_join(encoding.formats(), ","))
     var text = "YI 编码"
     var b64 = encoding.encoder_for("base64").encode(text)
     print("base64 " + b64)
     print("base64 roundtrip " + (string)(encoding.decoder_for("base64").decode(b64) == text))
     print("json scalar " + encoding.encoder_for("json").encode("a\"b"))
     print("yaml scalar " + encoding.encoder_for("yaml").encode("a:b"))
-    print("encoding.transcode base64->raw " + encoding.transcode("base64", "raw", b64))
+    print("transcode base64->raw " + encoding.transcode("base64", "raw", b64))
 
     /* --- 2) 自定义编码器（结构匹配 Encoder/Decoder 接口） */
     var star = new StarCodec()

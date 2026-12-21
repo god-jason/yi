@@ -8,8 +8,8 @@ stem hello
 withExt C:\work\yi\examples\hello.md
 removeExt C:\work\yi\examples\hello
 parent C:\work\yi\examples
-isAbs(build/x) 0
-isRooted 1
+isAbs(build/x) false
+isRooted true
 split dir C:\work\yi\examples
 split base hello.y
 join a\b

@@ -3,5 +3,5 @@ maxOf3=9
 你好，YI
 5!=120
 fib(10)=55
-isEven(8)=1
+isEven(8)=true
 嵌套调用=10

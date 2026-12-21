@@ -2,7 +2,7 @@ parseInt -31 11 42 511
 itoa -12345 base2 1010 base36 z
 float 3.142 -0.50 sci 1.23e+04 4.2e-04
 parseFloat -2500.0 bool true
-isInt 1 0 isFloat 1 0
+isInt true false isFloat true false
 quote "a\"b\\c" unquote hi
 digits 4 pow10 1000.0
 fmt int -00007|42   |   42|00ff 00001010
@@ -17,9 +17,9 @@ sprintf pct 99% "a\\\"b"
 printf ok 7 @
 bytes len 6 hex 62616e fromHex hello
 bytes idx 2 last 4 cnt 3
-bytes cmp -1 eq 1 starts 1
+bytes cmp -1 eq true starts true
 bytes rev ananab rep ababab concat xy
 bytes fill AhiAA wrote 2
-uni class 1 1 1 1 upper 65 lower 97
+uni class true true true true upper 65 lower 97
 utf8 bytes e4b8ade69687 count 2 cps 20013,25991
 rune U+4E2D len 3 upperStr ABC lowerStr abc

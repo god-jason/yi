@@ -43,22 +43,22 @@ function main(): void {
     print("clone " + fmt.num_hex(img.getPixel(0, 0), 6) + " " + fmt.num_hex(cl.getPixel(0, 0), 6))
 
     // ---- math：三角、反三角、对数、插值
-    print("math.pi " + strconv.format_float(math.pi(), 4) + " e " + strconv.format_float(math.euler(), 4))
-    print("math.sin " + strconv.format_float(math.sin(math.pi() / 2.0), 6) + " math.cos " +
-          strconv.format_float(math.cos(0.0), 6) + " math.tan " +
+    print("pi " + strconv.format_float(math.pi(), 4) + " e " + strconv.format_float(math.euler(), 4))
+    print("sin " + strconv.format_float(math.sin(math.pi() / 2.0), 6) + " cos " +
+          strconv.format_float(math.cos(0.0), 6) + " tan " +
           strconv.format_float(math.tan(math.pi() / 4.0), 6))
-    print("math.atan " + strconv.format_float(math.atan(1.0), 6) + " math.atan2 " +
+    print("atan " + strconv.format_float(math.atan(1.0), 6) + " atan2 " +
           strconv.format_float(math.atan2(-1.0, -1.0), 6))
-    print("math.asin " + strconv.format_float(math.asin(0.5), 6) + " math.acos " +
+    print("asin " + strconv.format_float(math.asin(0.5), 6) + " acos " +
           strconv.format_float(math.acos(0.5), 6))
-    print("math.cbrt " + strconv.format_float(math.cbrt(27.0), 6) + " math.log2 " +
+    print("cbrt " + strconv.format_float(math.cbrt(27.0), 6) + " log2 " +
           strconv.format_float(math.log2(8.0), 6) + " powF " +
           strconv.format_float(math.pow_f(9.0, 0.5), 6))
     print("deg " + strconv.format_float(math.deg_to_rad(90.0), 6) + " rad " +
           strconv.format_float(math.rad_to_deg(math.pi() / 2.0), 6))
-    print("math.lerp " + strconv.format_float(math.lerp(10.0, 20.0, 0.75), 2) + " math.clamp " +
-          strconv.format_float(math.clamp(-5.0, 0.0, 3.0), 2) + " math.sign " +
+    print("lerp " + strconv.format_float(math.lerp(10.0, 20.0, 0.75), 2) + " clamp " +
+          strconv.format_float(math.clamp(-5.0, 0.0, 3.0), 2) + " sign " +
           (string)math.sign(2.5) + " roundTo " + strconv.format_float(math.round_to(3.14159, 2), 2))
-    print("math.pow10 " + strconv.format_float(math.pow10(-2), 4) + " twoPi " +
+    print("pow10 " + strconv.format_float(math.pow10(-2), 4) + " twoPi " +
           strconv.format_float(math.two_pi(), 3))
 }

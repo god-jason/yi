@@ -1,8 +1,8 @@
-is Object 1 is Animal 1
+is Object true is Animal true
 typeName Dog
 toString Dog(wang) describe wang
 show Dog:Dog(wang)
-equals 1 0
-string 1 String
-vector 1 Vector
+equals true false
+string true String
+vector true Vector
 object param Animal toString Animal

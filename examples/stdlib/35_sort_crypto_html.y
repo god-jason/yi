@@ -33,13 +33,13 @@ function main(): void {
     print("byDesc " + core.arr_join_ints(bys, ","))
 
     // ---- crypto
-    print("crypto.sha256 " + crypto.sha256("abc"))
+    print("sha256 " + crypto.sha256("abc"))
     print("sha256empty " + crypto.sha256(""))
     print("sha256long " + crypto.sha256("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"))
     print("hmac " + crypto.hmac_sha256("key", "The quick brown fox jumps over the lazy dog"))
-    print("crypto.md5 " + crypto.md5("abc") + " empty " + crypto.md5(""))
+    print("md5 " + crypto.md5("abc") + " empty " + crypto.md5(""))
     print("base64 " + crypto.base64_encode("YI") + " hex " + crypto.hex_encode("AB"))
-    print("crypto.crc32 " + (string)crypto.crc32("123456789") + " adler " +
+    print("crc32 " + (string)crypto.crc32("123456789") + " adler " +
           (string)crypto.adler32("Wikipedia") + " fnv " + fmt.num_hex(crypto.fnv1a("abc"), 8))
     var x1 = bytes.from_string("hello")
     var x2 = bytes.from_string("world")

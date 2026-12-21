@@ -1,17 +1,17 @@
-tcp listen 1
-tcp port allocated 1
-tcp connected 1
+tcp listen true
+tcp port allocated true
+tcp connected true
 tcp reply tcp:ping
-tcp listener closed 1
-client connected 1
+tcp listener closed true
+client connected true
 client reply client:hello
-client closed 1
-udp open 1
-udp port allocated 1
+client closed true
+udp open true
+udp port allocated true
 udp reply udp:hello
 udp reply host 127.0.0.1
 udp seen 127.0.0.1|hello|5
-unix listen 0
-unix connected 0
-unix socket file removed 1
+unix listen false
+unix connected false
+unix socket file removed true
 done

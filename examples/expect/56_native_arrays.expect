@@ -12,7 +12,7 @@ reduce 15
   each 3
   each 4
   each 5
-slice 2,3,4 has4 1
+slice 2,3,4 has4 true
 names alice|bob bob
 text hello len 5
 head he

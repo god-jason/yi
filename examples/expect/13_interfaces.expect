@@ -2,6 +2,6 @@
 正方形 面积 25 周长 20
 三角形 面积 6 周长 12
 总面积 43 总周长 46
-是 Named 1
-是 Shape 1
+是 Named true
+是 Shape true
 边长 5 的正方形

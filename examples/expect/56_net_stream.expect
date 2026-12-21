@@ -1,4 +1,4 @@
-connected 1
+connected true
 request sent
 reply1 echo:hello-stream
 reply2 len:12

@@ -7,10 +7,10 @@ patched 66
 slice len 3
 empty len 0
 buffer abc / 3
-isSet 0
-after set 1
-after reset 0
-waitTimeout 1
+isSet false
+after set true
+after reset false
+waitTimeout true
 error message 示例错误
 nested buffers 1
 nested text abc

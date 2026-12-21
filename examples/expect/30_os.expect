@@ -1,10 +1,8 @@
-platform windows
-summary > 0 1
-pid > 0 1
-cwd > 0 1
-argc >= 1 1
-arg0 35
+pid > 0 true
+cwd > 0 true
+argc >= 1 true
+arg0 > 0 true
 env fallback (未设置)
 env after set examples/build/tmp/home
-mkdir 0
+file exists true
 额外参数 0

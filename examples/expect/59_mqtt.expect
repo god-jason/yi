@@ -1,9 +1,9 @@
-broker listen 1
-connect 1
-subscribe 1
-publish 1
+broker listen true
+connect true
+subscribe true
+publish true
 message demo/topic = hello mqtt qos0
-ping 1
-disconnected 1
-broker closed 1
+ping true
+disconnected true
+broker closed true
 done

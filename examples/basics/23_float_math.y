@@ -14,11 +14,11 @@ function main(): void {
     print("乘法 " + (string)(1.5 * 1.5))
     print("减法 " + (string)(1.0 - 0.75))
 
-    print("math.floor " + (string)math.floor(2.7) + " math.ceil " + (string)math.ceil(2.1) +
-          " math.round " + (string)math.round(2.5))
-    print("math.sqrt(2) " + (string)math.sqrt(2.0))
-    print("math.pow(2,0.5) " + (string)math.pow(2.0, 0.5))
-    print("math.log(e) " + (string)math.log(2.718281828) + " math.log10(1000) " + (string)math.log10(1000.0))
+    print("floor " + (string)math.floor(2.7) + " ceil " + (string)math.ceil(2.1) +
+          " round " + (string)math.round(2.5))
+    print("sqrt(2) " + (string)math.sqrt(2.0))
+    print("pow(2,0.5) " + (string)math.pow(2.0, 0.5))
+    print("log(e) " + (string)math.log(2.718281828) + " log10(1000) " + (string)math.log10(1000.0))
 
     print("roundTo " + (string)math.round_to(3.14159265, 3))
 
@@ -30,7 +30,7 @@ function main(): void {
         guess = (guess + target / guess) / 2.0
         it += 1
     }
-    print("牛顿迭代 math.sqrt(2) " + (string)guess)
+    print("牛顿迭代 sqrt(2) " + (string)guess)
 
     // 级数近似 e
     var e = 1.0

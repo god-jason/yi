@@ -12,7 +12,7 @@ countInRange 1..5 4
 binarySearch 9 -> 5
 binarySearch 8 -> -1
 sortedStr apple,orange,pear
-containsStr 1
+containsStr true
 indexOfStr 2
 sumFloat 7.5
 maxFloat 3.75 minFloat 1.5

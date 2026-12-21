@@ -1,5 +1,5 @@
 sort 1,3,5,7,9 desc 9,7,5,3,1
-inplace 1,3,5,7,9 sorted 1 find9 4 lb4 2
+inplace 1,3,5,7,9 sorted true find9 4 lb4 2
 floats -1.25..3.00
 strs apple,fig,pear desc pear,fig,apple find 1
 byDesc 3,2,1
@@ -10,17 +10,17 @@ hmac f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8
 md5 900150983cd24fb0d6963f7d28e17f72 empty d41d8cd98f00b204e9800998ecf8427e
 base64 WUk= hex 4142
 crc32 3421780262 adler 300286872 fnv 1a47e90b
-xor 1f0a1e000b equal 1
+xor 1f0a1e000b equal true
 rle 8 rt aaaabbbcccccd
-zlib 21 is 1 rt hello zlib ratio 35.00%
-zip a.txt,b.txt read world has 1
-gzip 1 rt gzip body size 9
+zlib 21 is true rt hello zlib ratio 35.00%
+zip a.txt,b.txt read world has true
+gzip true rt gzip body size 9
 tar x/y.txt rt tar body
 xml esc &lt;a&amp;b&gt;
-xml get A&B has 1
+xml get A&B has true
 xml text a & b
 html esc &lt;a href=&quot;x&quot;&gt;&amp;&#39;
 html unesc <b> & 'q' 中
 html strip hello world
 html collapse [a b c]
-html elem <p>a&lt;b&gt;</p> attr title="a&quot;b" link <a href="/x?a=1&amp;b=2">go</a>
+html elem <p>a&lt;b&gt;</p> html.attr title="a&quot;b" html.link <a href="/x?a=1&amp;b=2">go</a>

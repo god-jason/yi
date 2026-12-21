@@ -1,11 +1,11 @@
-is String 1 is string 1
+is String true is string true
 describe hello(5)
-repeat hellohello equals 1 equalsHi 0
+repeat hellohello equals true equalsHi false
 statics -7 1.5 false
-toString [hello] upper HELLO sub ell idx 2 has 1
+toString [hello] upper HELLO sub ell idx 2 has true
 charAt e charCodeAt 101
 split 3 ac
 toInt 42 toFloat 2.5
 fields len 5 kind 1
-num is String 0 anyString 1
-vec xy 1
+num is String false anyString true
+vec xy true

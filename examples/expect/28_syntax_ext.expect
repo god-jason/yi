@@ -1,6 +1,6 @@
 int:42
 str:abc
-bool:1
+bool:true
 0
 10
 n:2:6

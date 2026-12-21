@@ -1,12 +1,12 @@
-[] ->  -> [] 往返一致 1
-[a] -> YQ== -> [a] 往返一致 1
-[ab] -> YWI= -> [ab] 往返一致 1
-[abc] -> YWJj -> [abc] 往返一致 1
-[Hello, YI!] -> SGVsbG8sIFlJIQ== -> [Hello, YI!] 往返一致 1
-[你好 YI] -> 5L2g5aW9IFlJ -> [你好 YI] 往返一致 1
+[] ->  -> [] 往返一致 true
+[a] -> YQ== -> [a] 往返一致 true
+[ab] -> YWI= -> [ab] 往返一致 true
+[abc] -> YWJj -> [abc] 往返一致 true
+[Hello, YI!] -> SGVsbG8sIFlJIQ== -> [Hello, YI!] 往返一致 true
+[你好 YI] -> 5L2g5aW9IFlJ -> [你好 YI] 往返一致 true
 标准向量 YI! WUkh
 hex 5949 back YI
-hex 往返 1
+hex 往返 true
 decode with pad Hello
 decode no pad Hello
 decode junk Hello
