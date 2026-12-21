@@ -1,4 +1,7 @@
 // 31 运行时容器：byte[] / Buffer / Event 与 Memory 原语
+
+import "bytes"
+
 function main(): void {
     // byte[]：原生字节数组（1 字节元素，长度不可变）
     var b: byte[] = new byte[](6)
@@ -44,7 +47,7 @@ function main(): void {
     // 容器嵌套与装箱
     var bags = new Map<string, Vector<byte[]>>()
     var list: Vector<byte[]> = []
-    var buf2: byte[] = of_string("abc")
+    var buf2: byte[] = bytes.from("abc")
     list.add(buf2)
     bags.set("组", list)
     print("nested buffers " + (string)bags["组"].length)

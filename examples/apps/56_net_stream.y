@@ -7,6 +7,7 @@
 import "sync"
 import "net"
 import "thread"
+import "io"
 
 var g_ready: sync.SyncEvent
 var g_port: int = 8903
@@ -30,11 +31,11 @@ function serverThread(): void {
             big = big + "0123456789"
             i += 1
         }
-        var w = new BufferedWriter(st, 64)
-        stream_write_text(w, "echo:" + line + "\n")
-        stream_write_text(w, "len:" + (string)line.length + "\n")
-        stream_write_text(w, "big:" + (string)big.length + "\n")
-        stream_write_text(w, big + "\n")
+        var w = new io.BufferedWriter(st, 64)
+        io.write_text(w, "echo:" + line + "\n")
+        io.write_text(w, "len:" + (string)line.length + "\n")
+        io.write_text(w, "big:" + (string)big.length + "\n")
+        io.write_text(w, big + "\n")
         w.flush()
         w.close()
     }
@@ -64,9 +65,9 @@ function main(): void {
         thread.Thread.join(sh)
         return
     }
-    var w = new BufferedWriter(st, 8)
-    stream_write_text(w, "hello")
-    stream_write_text(w, "-stream\n")
+    var w = new io.BufferedWriter(st, 8)
+    io.write_text(w, "hello")
+    io.write_text(w, "-stream\n")
     w.flush()
     print("request sent")
 
@@ -74,7 +75,7 @@ function main(): void {
     print("reply2 " + net.net_stream_read_line(st))
     var head = net.net_stream_read_line(st)
     print("reply3 " + head)
-    var payload = stream_read_line(st)
+    var payload = io.read_line(st)
     print("payload " + (string)payload.length + " " + payload.substring(0, 10))
     st.close()
     print("phase1 closed")

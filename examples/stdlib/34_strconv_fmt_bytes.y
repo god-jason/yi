@@ -66,7 +66,7 @@ function main(): void {
           (string)unicode.uni_is_space(32) + " " + (string)unicode.uni_is_punct(33) + " upper " +
           (string)unicode.uni_to_upper(97) + " lower " + (string)unicode.uni_to_lower(65))
     var u = unicode.uni_utf8_encode(0x4E2D) + unicode.uni_utf8_encode(0x6587)
-    print("utf8 bytes " + bytes.to_hex(of_string(u)) + " bytes.count " +
+    print("utf8 bytes " + bytes.to_hex(bytes.from(u)) + " bytes.count " +
           (string)unicode.uni_utf8_count(u) + " cps " + core.arr_join_ints(unicode.uni_utf8_decode_str(u), ","))
     print("rune " + unicode.uni_rune_name(0x4E2D) + " len " + (string)unicode.uni_rune_len(0x4E2D) +
           " upperStr " + unicode.uni_upper_str("aBc") + " lowerStr " + unicode.uni_lower_str("AbC"))

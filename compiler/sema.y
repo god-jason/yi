@@ -4608,6 +4608,9 @@ class Sema {
             this.cur_tparams = []
         }
         this.cur_pkg = ""
+        /* 全局变量初始化器先于函数体检查：函数体里读无类型标注的全局变量时
+         * 需要它的推断类型（否则会当成未定类型，代码生成走错路径）。 */
+        this.analyzeGlobals()
         var base: Vector<Sym> = []
         for s in this.funcs {
             base.add(s)
@@ -4630,7 +4633,6 @@ class Sema {
             }
         }
         this.cur_pkg = ""
-        this.analyzeGlobals()
         this.drainPending()
         return this.errors == 0 && !this.bag.hasErrors()
     }

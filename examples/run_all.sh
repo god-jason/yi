@@ -173,7 +173,8 @@ for group in basics stdlib apps; do
         # 与线程/网络相关的示例：只有 Windows 实现了线程库，因此在 Windows 上
         # 作为回归项编译运行，其它平台跳过（见 README「thread / sync / net」）。
         if [ "$base" = "51_thread_net" ] || [ "$base" = "56_net_stream" ] ||
-           [ "$base" = "57_net_sockets" ] || [ "$base" = "58_http" ] || [ "$base" = "59_mqtt" ]; then
+           [ "$base" = "57_net_sockets" ] || [ "$base" = "58_http" ] || [ "$base" = "59_mqtt" ] ||
+           [ "$base" = "54_async" ] || [ "$base" = "60_async_io" ]; then
             if [ "$IS_WIN" = "1" ]; then
                 run_one "$src" "$NETLIB"
             else

@@ -1,15 +1,13 @@
 // 30 标准库 os：平台信息、环境变量、目录与参数
 
-
 import "os"
+import "fs"
 
 function main(): void {
-    print("platform " + platform())
-    print("summary > 0 " + (string)(summary().length > 0))
-    print("os.pid > 0 " + (string)(os.pid() > 0))
-    print("os.cwd > 0 " + (string)(os.cwd().length > 0))
-    print("argc >= 1 " + (string)(arg_count() >= 1))
-    print("arg0 " + arg_at(0, "?").length)
+    print("pid > 0 " + (string)(os.pid() > 0))
+    print("cwd > 0 " + (string)(os.cwd().length > 0))
+    print("argc >= 1 " + (string)(os.argc() >= 1))
+    print("arg0 > 0 " + (string)(os.argv(0).length > 0))
 
     var env = os.env_or("YI_DEMO_HOME", "(未设置)")
     print("env fallback " + env)
@@ -17,13 +15,14 @@ function main(): void {
     os.setenv("YI_DEMO_HOME", "examples/build/tmp/home")
     print("env after set " + os.env_or("YI_DEMO_HOME", "(未设置)"))
 
-    mkdir("examples/build/tmp")
+    fs.file_mkdir("examples/build/tmp")
     var dir = "examples/build/tmp/osdir"
-    print("mkdir " + (string)mkdir(dir))
+    fs.file_mkdir(dir)
+    print("dir exists " + (string)fs.file_exists_sync(dir))
 
-    var os.args = os.args()
-    print("额外参数 " + (string)os.args.length)
-    for a in os.args {
+    var extra = os.args()
+    print("额外参数 " + (string)extra.length)
+    for a in extra {
         print("  arg " + a)
     }
 }

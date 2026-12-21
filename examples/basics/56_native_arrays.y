@@ -6,6 +6,8 @@
 //   a + b                             // 拼接：直接产生新数组，原数组不变
 //   map / filter / reduce / slice / join
 
+import "bytes"
+
 function sumOf(xs: byte[]): int {
     var total = 0
     for v in xs {
@@ -50,7 +52,7 @@ function main(): void {
     print("names " + names.join("|") + " " + names[1])
 
     // 字节缓冲与文本互换（长度不变）
-    var txt: byte[] = of_string("hello")
+    var txt: byte[] = bytes.from("hello")
     print("text " + txt.text() + " len " + (string)txt.length)
     print("head " + txt.textAt(0, 2))
     var empty: byte[] = new byte[](0)
