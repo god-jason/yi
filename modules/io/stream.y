@@ -62,7 +62,7 @@ export interface Stream {
 /* ---------------------------------------------------------------- 工具函数 */
 
 /* 读到手尾：返回累积的字节数组（内部按 chunk 分块，不一次性预估文件大小） */
-export function stream_readAll(s: Stream, chunk: int): byte[] {
+export function stream_read_all(s: Stream, chunk: int): byte[] {
     var size = chunk
     if size <= 0 {
         size = 8192
@@ -78,13 +78,13 @@ export function stream_readAll(s: Stream, chunk: int): byte[] {
 }
 
 /* 读到 EOF 并转成文本 */
-export function stream_readText(s: Stream, chunk: int): string {
-    var b = stream_readAll(s, chunk)
+export function stream_read_text(s: Stream, chunk: int): string {
+    var b = stream_read_all(s, chunk)
     return b.textAt(0, b.length)
 }
 
 /* 精确读 n 字节（不足 n 表示已到 EOF，返回实际读到的内容） */
-export function stream_readExact(s: Stream, n: int): byte[] {
+export function stream_read_exact(s: Stream, n: int): byte[] {
     var out = new Buffer()
     var left = n
     while left > 0 {
@@ -104,13 +104,13 @@ export function stream_readExact(s: Stream, n: int): byte[] {
 }
 
 /* 写出整段文本，返回实际写入字节数 */
-export function stream_writeText(s: Stream, text: string): int {
-    var b: byte[] = bytes_ofString(text)
-    return stream_writeAll(s, b)
+export function stream_write_text(s: Stream, text: string): int {
+    var b: byte[] = of_string(text)
+    return stream_write_all(s, b)
 }
 
 /* 写出整个字节数组，处理"只写入一部分"的情况 */
-export function stream_writeAll(s: Stream, b: byte[]): int {
+export function stream_write_all(s: Stream, b: byte[]): int {
     var n = b.length
     if n <= 0 {
         return 0
@@ -170,8 +170,8 @@ export function stream_discard(s: Stream, chunk: int): int {
 }
 
 /* 按行读取一行（\n 分隔，去掉行尾 \r）。EOF 或空行都返回 ""，
- * 需要区分时用 stream_readLineInto 的返回值（0 = EOF，1 = 有内容）。 */
-export function stream_readLineInto(s: Stream, maxBytes: int): string {
+ * 需要区分时用 stream_read_line_into 的返回值（0 = EOF，1 = 有内容）。 */
+export function stream_read_line_into(s: Stream, maxBytes: int): string {
     var one: byte[] = new byte[](1)
     var out = new Buffer()
     var limit = maxBytes
@@ -197,8 +197,8 @@ export function stream_readLineInto(s: Stream, maxBytes: int): string {
     return line
 }
 
-export function stream_readLine(s: Stream): string {
-    return stream_readLineInto(s, 0)
+export function stream_read_line(s: Stream): string {
+    return stream_read_line_into(s, 0)
 }
 
 /* 文本行：按行流式读取整个流（去掉行尾 \r，末尾换行不产生空行） */
@@ -239,8 +239,8 @@ export function stream_lines(s: Stream, chunk: int): Vector<string> {
     return out
 }
 
-/* 用流读取一个文件的全部文本（便捷入口，等价于 FileStream + stream_readText） */
-export function stream_joinLines(lines: Vector<string>): string {
+/* 用流读取一个文件的全部文本（便捷入口，等价于 FileStream + stream_read_text） */
+export function stream_join_lines(lines: Vector<string>): string {
     var text = ""
     var i = 0
     while i < lines.length {

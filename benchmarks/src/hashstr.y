@@ -1,8 +1,8 @@
 // 字符串键哈希表：构造键 + 插入 + 查找，与 hashstr.c / hashstr.go 算法一致
 function main(): void {
     var n = 200000
-    if os.argc() > 1 {
-        n = os.argv(1).toInt()
+    if rt_os_argc() > 1 {
+        n = rt_os_argv(1).toInt()
     }
     var m = new Map<string, int>()
     var i = 0

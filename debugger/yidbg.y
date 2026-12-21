@@ -139,23 +139,23 @@ function dumpMem(name: string, cnt: int): void {
 }
 
 function main(): void {
-    if os.argc() < 2 {
+    if rt_os_argc() < 2 {
         usage()
         return
     }
     var remote = ""
     var argStart = 0
     var i = 1
-    while i < os.argc() {
-        var a = os.argv(i)
+    while i < rt_os_argc() {
+        var a = rt_os_argv(i)
         if a == "--remote" {
             i += 1
-            if i < os.argc() {
-                remote = os.argv(i)
+            if i < rt_os_argc() {
+                remote = rt_os_argv(i)
             }
         } else if argStart == 0 {
             argStart = i
-            i = os.argc()
+            i = rt_os_argc()
         }
         i += 1
     }
@@ -163,15 +163,15 @@ function main(): void {
         usage()
         return
     }
-    var target = os.argv(argStart)
+    var target = rt_os_argv(argStart)
     /* 目标参数（远程时由代理在远端拼进命令行） */
     var args = ""
     var k = argStart + 1
-    while k < os.argc() {
+    while k < rt_os_argc() {
         if args.length > 0 {
             args = args + " "
         }
-        args = args + os.argv(k)
+        args = args + rt_os_argv(k)
         k += 1
     }
 
@@ -179,7 +179,7 @@ function main(): void {
         print("[yidbg] 连接远程调试服务失败：" + remote)
         return
     }
-    if !beIsRemote() && !File.exists(target) {
+    if !beIsRemote() && rt_file_exists(target) == 0 {
         print("[yidbg] 目标不存在：" + target)
         return
     }

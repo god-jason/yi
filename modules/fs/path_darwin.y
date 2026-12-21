@@ -7,7 +7,7 @@ export function path_sep(): string {
     return "/"
 }
 
-export function path_isAbs(p: string): bool {
+export function path_is_abs(p: string): bool {
     if p.length == 0 {
         return false
     }
@@ -15,7 +15,7 @@ export function path_isAbs(p: string): bool {
 }
 
 export function path_home(): string {
-    return os.getenv("HOME")
+    return rt_os_getenv("HOME")
 }
 
 export function path_normalize(p: string): string {

@@ -16,9 +16,9 @@ class SourceText {
 
     init(path: string) {
         this.path = path
-        this.present = File.exists(path)
+        this.present = fileExists(path)
         if this.present {
-            this.text = File.readAll(path)
+            this.text = fileReadText(path)
         }
     }
 

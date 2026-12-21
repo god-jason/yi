@@ -82,12 +82,12 @@ export function mqtt_packet(typ: int, body: string): string {
 
 /* 发一个控制包，返回写出的字节数（失败 -1） */
 export function mqtt_write(st: NetStream, typ: int, body: string): int {
-    return net_stream_writeText(st, mqtt_packet(typ, body))
+    return net_stream_write_text(st, mqtt_packet(typ, body))
 }
 
 /* 读一个控制包；连接断开返回 nil */
-export function mqtt_nextPacket(st: NetStream): MqttPacket {
-    var typ = net_stream_readByte(st)
+export function mqtt_next_packet(st: NetStream): MqttPacket {
+    var typ = net_stream_read_byte(st)
     if typ < 0 {
         return nil
     }
@@ -95,7 +95,7 @@ export function mqtt_nextPacket(st: NetStream): MqttPacket {
     var mult = 1
     var i = 0
     while i < 4 {
-        var d = net_stream_readByte(st)
+        var d = net_stream_read_byte(st)
         if d < 0 {
             return nil
         }
@@ -109,13 +109,13 @@ export function mqtt_nextPacket(st: NetStream): MqttPacket {
     var p = new MqttPacket()
     p.typ = typ
     if len > 0 {
-        p.data = net_stream_readExact(st, len)
+        p.data = net_stream_read_exact(st, len)
     }
     return p
 }
 
 /* PUBLISH 的可变部分 → 消息（QoS0 没有包标识） */
-export function mqtt_parsePublish(body: string): MqttMessage {
+export function mqtt_parse_publish(body: string): MqttMessage {
     if body.length < 2 {
         return nil
     }
@@ -161,7 +161,7 @@ export class MqttClient {
             this.st = nil
             return false
         }
-        var p = mqtt_nextPacket(this.st)
+        var p = mqtt_next_packet(this.st)
         if p == nil || p.typ != 32 {
             this.st.close()
             this.st = nil
@@ -197,7 +197,7 @@ export class MqttClient {
         if mqtt_write(this.st, 130, body) < 0 {
             return false
         }
-        var p = mqtt_nextPacket(this.st)
+        var p = mqtt_next_packet(this.st)
         if p == nil {
             return false
         }
@@ -219,13 +219,13 @@ export class MqttClient {
             return nil
         }
         while true {
-            var p = mqtt_nextPacket(this.st)
+            var p = mqtt_next_packet(this.st)
             if p == nil {
                 this.connected = false
                 return nil
             }
             if p.typ == 48 {
-                return mqtt_parsePublish(p.data)
+                return mqtt_parse_publish(p.data)
             }
         }
         return nil
@@ -239,7 +239,7 @@ export class MqttClient {
         if mqtt_write(this.st, 192, "") < 0 {
             return false
         }
-        var p = mqtt_nextPacket(this.st)
+        var p = mqtt_next_packet(this.st)
         return p != nil && p.typ == 208
     }
 

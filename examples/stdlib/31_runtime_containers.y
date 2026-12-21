@@ -44,7 +44,7 @@ function main(): void {
     // 容器嵌套与装箱
     var bags = new Map<string, Vector<byte[]>>()
     var list: Vector<byte[]> = []
-    var buf2: byte[] = bytes_ofString("abc")
+    var buf2: byte[] = of_string("abc")
     list.add(buf2)
     bags.set("组", list)
     print("nested buffers " + (string)bags["组"].length)

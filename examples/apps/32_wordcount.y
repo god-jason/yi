@@ -61,7 +61,7 @@ function main(): void {
 
     print("排序输出（次数降序）")
     for k in sorted {
-        print("  " + str_padRight(k, 8, " ") + (string)counts[k])
+        print("  " + str_pad_right(k, 8, " ") + (string)counts[k])
     }
 
     print("the 出现 " + (string)counts["the"] + " 次")

@@ -2,22 +2,22 @@
 // YI 标准库 —— unicode
 //
 // 字符（码点）分类与 UTF-8 编解码（平台无关，纯 YI 实现）：
-//   uni_isUpper / isLower / isDigit / isLetter / isAlnum / isSpace
-//   uni_isPunct / isControl / isPrintable        码点判定
-//   uni_toUpper / uni_toLower                    单字符大小写
-//   uni_upperStr / uni_lowerStr                  ASCII 文本大小写
-//   uni_runeLen(cp)                              UTF-8 所需字节数
-//   uni_utf8Encode(cp)                           码点 -> UTF-8 文本
-//   uni_utf8EncodeAll(cps)                       码点数组 -> UTF-8 文本
-//   uni_utf8At(bytes, i)                         读取指定位置的码点
-//   uni_utf8Next(bytes, i)                       下一码点起始下标
-//   uni_utf8Decode(bytes) / uni_utf8DecodeStr    解码为码点数组
-//   uni_utf8Count(s)                             UTF-8 文本的码点个数
+//   uni_is_upper / isLower / isDigit / isLetter / isAlnum / isSpace
+//   uni_is_punct / isControl / isPrintable        码点判定
+//   uni_to_upper / uni_to_lower                    单字符大小写
+//   uni_upper_str / uni_lower_str                  ASCII 文本大小写
+//   uni_rune_len(cp)                              UTF-8 所需字节数
+//   uni_utf8_encode(cp)                           码点 -> UTF-8 文本
+//   uni_utf8_encode_all(cps)                       码点数组 -> UTF-8 文本
+//   uni_utf8_at(bytes, i)                         读取指定位置的码点
+//   uni_utf8_next(bytes, i)                       下一码点起始下标
+//   uni_utf8_decode(bytes) / uni_utf8_decode_str    解码为码点数组
+//   uni_utf8_count(s)                             UTF-8 文本的码点个数
 //
 // 说明：分类覆盖 ASCII 与 Latin-1 常用区间；非法 UTF-8 序列解码为 U+FFFD。
 // ============================================================================
 
-export function uni_isUpper(c: int): bool {
+export function uni_is_upper(c: int): bool {
     if c >= 65 && c <= 90 {
         return true
     }
@@ -27,7 +27,7 @@ export function uni_isUpper(c: int): bool {
     return false
 }
 
-export function uni_isLower(c: int): bool {
+export function uni_is_lower(c: int): bool {
     if c >= 97 && c <= 122 {
         return true
     }
@@ -37,19 +37,19 @@ export function uni_isLower(c: int): bool {
     return false
 }
 
-export function uni_isDigit(c: int): bool {
+export function uni_is_digit(c: int): bool {
     return c >= 48 && c <= 57
 }
 
-export function uni_isLetter(c: int): bool {
-    return uni_isUpper(c) || uni_isLower(c)
+export function uni_is_letter(c: int): bool {
+    return uni_is_upper(c) || uni_is_lower(c)
 }
 
-export function uni_isAlnum(c: int): bool {
-    return uni_isLetter(c) || uni_isDigit(c)
+export function uni_is_alnum(c: int): bool {
+    return uni_is_letter(c) || uni_is_digit(c)
 }
 
-export function uni_isSpace(c: int): bool {
+export function uni_is_space(c: int): bool {
     if c == 32 || c == 9 || c == 10 || c == 11 || c == 12 || c == 13 {
         return true
     }
@@ -59,7 +59,7 @@ export function uni_isSpace(c: int): bool {
     return false
 }
 
-export function uni_isControl(c: int): bool {
+export function uni_is_control(c: int): bool {
     if c < 32 {
         return true
     }
@@ -69,24 +69,24 @@ export function uni_isControl(c: int): bool {
     return false
 }
 
-export function uni_isPrintable(c: int): bool {
+export function uni_is_printable(c: int): bool {
     if c < 32 || c == 127 {
         return false
     }
     return true
 }
 
-export function uni_isPunct(c: int): bool {
-    if !uni_isPrintable(c) {
+export function uni_is_punct(c: int): bool {
+    if !uni_is_printable(c) {
         return false
     }
-    if uni_isAlnum(c) || uni_isSpace(c) {
+    if uni_is_alnum(c) || uni_is_space(c) {
         return false
     }
     return true
 }
 
-export function uni_toUpper(c: int): int {
+export function uni_to_upper(c: int): int {
     if c >= 97 && c <= 122 {
         return c - 32
     }
@@ -96,7 +96,7 @@ export function uni_toUpper(c: int): int {
     return c
 }
 
-export function uni_toLower(c: int): int {
+export function uni_to_lower(c: int): int {
     if c >= 65 && c <= 90 {
         return c + 32
     }
@@ -107,7 +107,7 @@ export function uni_toLower(c: int): int {
 }
 
 /* ASCII 文本转大写（非 ASCII 字节保持不变） */
-export function uni_upperStr(s: string): string {
+export function uni_upper_str(s: string): string {
     var out = ""
     var i = 0
     while i < s.length {
@@ -122,7 +122,7 @@ export function uni_upperStr(s: string): string {
     return out
 }
 
-export function uni_lowerStr(s: string): string {
+export function uni_lower_str(s: string): string {
     var out = ""
     var i = 0
     while i < s.length {
@@ -138,7 +138,7 @@ export function uni_lowerStr(s: string): string {
 }
 
 /* UTF-8 编码一个码点需要的字节数 */
-export function uni_runeLen(cp: int): int {
+export function uni_rune_len(cp: int): int {
     if cp < 0 {
         return 1
     }
@@ -158,7 +158,7 @@ export function uni_runeLen(cp: int): int {
 }
 
 /* 码点 -> UTF-8 文本 */
-export function uni_utf8Encode(cp: int): string {
+export function uni_utf8_encode(cp: int): string {
     var buf = new Buffer()
     var c = cp
     if c < 0 {
@@ -183,18 +183,18 @@ export function uni_utf8Encode(cp: int): string {
 }
 
 /* 码点数组 -> UTF-8 文本 */
-export function uni_utf8EncodeAll(cps: Vector<int>): string {
+export function uni_utf8_encode_all(cps: Vector<int>): string {
     var out = ""
     var i = 0
     while i < cps.length {
-        out = out + uni_utf8Encode(cps[i])
+        out = out + uni_utf8_encode(cps[i])
         i += 1
     }
     return out
 }
 
 /* 读取字节数组 i 处的码点（非法序列返回 U+FFFD） */
-export function uni_utf8At(b: byte[], i: int): int {
+export function uni_utf8_at(b: byte[], i: int): int {
     if b == nil || i < 0 || i >= b.length {
         return 0
     }
@@ -239,7 +239,7 @@ export function uni_utf8At(b: byte[], i: int): int {
 }
 
 /* 下一码点起始下标 */
-export function uni_utf8Next(b: byte[], i: int): int {
+export function uni_utf8_next(b: byte[], i: int): int {
     if b == nil || i < 0 || i >= b.length {
         return b.length
     }
@@ -260,39 +260,39 @@ export function uni_utf8Next(b: byte[], i: int): int {
 }
 
 /* 字节数组解码为码点数组 */
-export function uni_utf8Decode(b: byte[]): Vector<int> {
+export function uni_utf8_decode(b: byte[]): Vector<int> {
     var out: Vector<int> = []
     if b == nil {
         return out
     }
     var i = 0
     while i < b.length {
-        out.add(uni_utf8At(b, i))
-        i = uni_utf8Next(b, i)
+        out.add(uni_utf8_at(b, i))
+        i = uni_utf8_next(b, i)
     }
     return out
 }
 
 /* UTF-8 文本解码为码点数组 */
-export function uni_utf8DecodeStr(s: string): Vector<int> {
-    return uni_utf8Decode(bytes_ofString(s))
+export function uni_utf8_decode_str(s: string): Vector<int> {
+    return uni_utf8_decode(of_string(s))
 }
 
 /* UTF-8 文本的码点个数 */
-export function uni_utf8Count(s: string): int {
-    var b = bytes_ofString(s)
+export function uni_utf8_count(s: string): int {
+    var b = of_string(s)
     var n = 0
     var i = 0
     while i < b.length {
         n += 1
-        i = uni_utf8Next(b, i)
+        i = uni_utf8_next(b, i)
     }
     return n
 }
 
 /* 码点数组 -> 十六进制文本（U+4E2D 形式） */
-export function uni_runeName(cp: int): string {
-    var h = sc_itoaBase(cp, 16).toUpperCase()
+export function uni_rune_name(cp: int): string {
+    var h = itoa_base(cp, 16).toUpperCase()
     while h.length < 4 {
         h = "0" + h
     }

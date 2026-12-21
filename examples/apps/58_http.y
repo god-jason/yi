@@ -48,7 +48,7 @@ async function main(): void {
 
     var u = new HttpUrl("http://127.0.0.1:8080/a/b?x=1")
     print("url " + u.host + ":" + (string)u.port + " " + u.target())
-    print("query " + http_queryGet(u.query, "x"))
-    print("encode " + http_urlEncode("a b&c") + " decode " + http_urlDecode("a%20b%26c"))
+    print("query " + http_query_get(u.query, "x"))
+    print("encode " + http_url_encode("a b&c") + " decode " + http_url_decode("a%20b%26c"))
     print("done")
 }

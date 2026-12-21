@@ -33,10 +33,10 @@ function yar_readStr(b: Buffer, at: int): string {
 
 /* FNV-1a 32 位内容哈希（源文件指纹） */
 function yar_hashFile(path: string): int {
-    if !File.exists(path) {
+    if !fileExists(path) {
         return 0
     }
-    var bytes = File.readBytes(path)
+    var bytes = fileReadBytes(path)
     if bytes == nil {
         return 0
     }
@@ -71,7 +71,7 @@ class YarCache {
         if this.dir.length == 0 {
             return
         }
-        if File.exists(this.dir) {
+        if fileExists(this.dir) {
             return
         }
         var slash = this.dir.indexOf("/")
@@ -80,11 +80,11 @@ class YarCache {
         }
         if slash > 0 {
             var parent = this.dir.substring(0, slash)
-            if parent.length > 0 && !File.exists(parent) {
-                os.mkdir(parent)
+            if parent.length > 0 && !fileExists(parent) {
+                rt_os_mkdir(parent)
             }
         }
-        os.mkdir(this.dir)
+        rt_os_mkdir(this.dir)
     }
 
     pathOf(unit: string, target: string): string {
@@ -98,10 +98,10 @@ class YarCache {
     /* 命中则返回 COFF 对象字节，否则返回 nil */
     load(unit: string, target: string, buildId: int, hashes: Vector<int>): Buffer {
         var p = this.pathOf(unit, target)
-        if !File.exists(p) {
+        if !fileExists(p) {
             return nil
         }
-        var b = File.readBytes(p)
+        var b = fileReadBytes(p)
         if b == nil || b.length() < 24 {
             return nil
         }
@@ -164,6 +164,6 @@ class YarCache {
         }
         b.writeUint32(obj.length())
         b.appendBytes(obj, 0, obj.length())
-        File.writeBytes(this.pathOf(unit, target), b)
+        fileWriteBytes(this.pathOf(unit, target), b)
     }
 }

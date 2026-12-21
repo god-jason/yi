@@ -43,7 +43,7 @@ export class Net {
     /* 便捷发送：文本 → 流写出 */
     static send(s: int, text: string): int {
         var st = new NetStream(s)
-        return net_stream_writeText(st, text)
+        return net_stream_write_text(st, text)
     }
 
     /* 便捷接收：最多 maxBytes 字节 → 文本（对端关闭返回 ""） */

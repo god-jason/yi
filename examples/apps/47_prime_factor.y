@@ -26,7 +26,7 @@ function factorize(n: int): Map<int, int> {
 
 function factorText(n: int): string {
     var f = factorize(n)
-    var keys = arr_sortedInts(f.keys())
+    var keys = arr_sorted_ints(f.keys())
     var parts: Vector<string> = []
     for k in keys {
         var e = f[k]
@@ -78,7 +78,7 @@ function eulerPhi(n: int): int {
 function main(): void {
     var nums: int[] = [12, 97, 100, 360, 1024, 999, 2310]
     for n in nums {
-        print(str_padLeft((string)n, 5, " ") + " = " + factorText(n))
+        print(str_pad_left((string)n, 5, " ") + " = " + factorText(n))
         print("      约数个数 " + (string)divisorCount(n) +
               " 约数和 " + (string)divisorSum(n) +
               " 欧拉函数 " + (string)eulerPhi(n))

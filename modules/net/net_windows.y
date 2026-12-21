@@ -36,13 +36,13 @@ export function net_sockaddr(ip: string, port: int): int {
     var p = rt_alloc(16)
     var i = 0
     while i < 16 {
-        Memory.store8(p, i, 0)
+        rt_mem_store8(p, i, 0)
         i += 1
     }
-    Memory.store8(p, 0, 2)                     /* AF_INET = 2 */
-    Memory.store8(p, 1, 0)
-    Memory.store8(p, 2, (port >> 8) & 255)     /* 网络序：高字节在前 */
-    Memory.store8(p, 3, port & 255)
+    rt_mem_store8(p, 0, 2)                     /* AF_INET = 2 */
+    rt_mem_store8(p, 1, 0)
+    rt_mem_store8(p, 2, (port >> 8) & 255)     /* 网络序：高字节在前 */
+    rt_mem_store8(p, 3, port & 255)
     /* 点分十进制解析 */
     var oct = 0
     var idx = 4
@@ -52,7 +52,7 @@ export function net_sockaddr(ip: string, port: int): int {
         var ch = ip.charCodeAt(j)
         if ch == 46 {
             if idx < 8 {
-                Memory.store8(p, idx, cur & 255)
+                rt_mem_store8(p, idx, cur & 255)
                 idx += 1
             }
             cur = 0
@@ -64,7 +64,7 @@ export function net_sockaddr(ip: string, port: int): int {
         j += 1
     }
     if idx < 8 {
-        Memory.store8(p, idx, cur & 255)
+        rt_mem_store8(p, idx, cur & 255)
     }
     return p
 }
@@ -91,7 +91,7 @@ export function net_listen(port: int, backlog: int): int {
     }
     /* SO_REUSEADDR = 4（level SOL_SOCKET = 0xFFFF） */
     var one = rt_alloc(8)
-    Memory.store(one, 0, 1)
+    rt_mem_store(one, 0, 1)
     setsockopt(s, 65535, 4, one, 4)
     var addr = net_sockaddr("0.0.0.0", port)
     if bind(s, addr, 16) != 0 {
@@ -172,17 +172,17 @@ export function net_recv_bytes(s: int, buf: int, n: int): int {
 /* ------------------------------------------------ 地址文本 / 本地端口 */
 
 /* 从 sockaddr_in 取点分地址写入 buf（含结尾 0），返回文本长度 */
-export function net_addrText(addr: int, buf: int): int {
+export function net_addr_text(addr: int, buf: int): int {
     var idx = 0
     var k = 4
     while k < 8 {
-        var v = Memory.load8(addr, k)
+        var v = rt_mem_load8(addr, k)
         var div = 100
         var started = 0
         while div > 0 {
             var d = v / div
             if d > 0 || started != 0 || div == 1 {
-                Memory.store8(buf, idx, 48 + d)
+                rt_mem_store8(buf, idx, 48 + d)
                 idx += 1
                 started = 1
             }
@@ -190,17 +190,17 @@ export function net_addrText(addr: int, buf: int): int {
             div = div / 10
         }
         if k < 7 {
-            Memory.store8(buf, idx, 46)     /* '.' */
+            rt_mem_store8(buf, idx, 46)     /* '.' */
             idx += 1
         }
         k += 1
     }
-    Memory.store8(buf, idx, 0)
+    rt_mem_store8(buf, idx, 0)
     return idx
 }
 
-export function net_addrPort(addr: int): int {
-    return Memory.load8(addr, 2) * 256 + Memory.load8(addr, 3)
+export function net_addr_port(addr: int): int {
+    return rt_mem_load8(addr, 2) * 256 + rt_mem_load8(addr, 3)
 }
 
 /* 套接字本地端口（bind 到 0 端口后用它取实际端口），失败 -1 */
@@ -210,11 +210,11 @@ export function net_local_port(s: int): int {
     }
     var addr = net_sockaddr("0.0.0.0", 0)
     var lenp = rt_alloc(8)
-    Memory.store(lenp, 0, 16)
+    rt_mem_store(lenp, 0, 16)
     if getsockname(s, addr, lenp) != 0 {
         return -1
     }
-    return net_addrPort(addr)
+    return net_addr_port(addr)
 }
 
 /* ------------------------------------------------------------ UDP */
@@ -251,17 +251,17 @@ export function net_udp_recv(s: int, buf: int, n: int, hostBuf: int, hostLen: in
     }
     var addr = net_sockaddr("0.0.0.0", 0)
     var lenp = rt_alloc(8)
-    Memory.store(lenp, 0, 16)
+    rt_mem_store(lenp, 0, 16)
     var got = recvfrom(s, buf, n, 0, addr, lenp)
     if got < 0 {
         return -1
     }
-    var hl = net_addrText(addr, hostBuf)
+    var hl = net_addr_text(addr, hostBuf)
     if hostLen != 0 {
-        Memory.store(hostLen, 0, hl)
+        rt_mem_store(hostLen, 0, hl)
     }
     if portPtr != 0 {
-        Memory.store(portPtr, 0, net_addrPort(addr))
+        rt_mem_store(portPtr, 0, net_addr_port(addr))
     }
     return got
 }
@@ -273,23 +273,23 @@ export function net_unix_sockaddr(path: string): int {
     var p = rt_alloc(110)
     var i = 0
     while i < 110 {
-        Memory.store8(p, i, 0)
+        rt_mem_store8(p, i, 0)
         i += 1
     }
-    Memory.store8(p, 0, 1)                     /* AF_UNIX = 1 */
+    rt_mem_store8(p, 0, 1)                     /* AF_UNIX = 1 */
     var maxlen = path.length
     if maxlen > 107 {
         maxlen = 107
     }
     var j = 0
     while j < maxlen {
-        Memory.store8(p, 2 + j, path.charCodeAt(j) & 255)
+        rt_mem_store8(p, 2 + j, path.charCodeAt(j) & 255)
         j += 1
     }
     return p
 }
 
-export function net_unix_addrLen(path: string): int {
+export function net_unix_addr_len(path: string): int {
     var n = path.length
     if n > 107 {
         n = 107
@@ -304,7 +304,7 @@ export function net_unix_listen(path: string, backlog: int): int {
         return -1
     }
     var addr = net_unix_sockaddr(path)
-    if bind(s, addr, net_unix_addrLen(path)) != 0 {
+    if bind(s, addr, net_unix_addr_len(path)) != 0 {
         closesocket(s)
         return -1
     }
@@ -326,7 +326,7 @@ export function net_unix_connect(path: string): int {
         return -1
     }
     var addr = net_unix_sockaddr(path)
-    if connect(s, addr, net_unix_addrLen(path)) != 0 {
+    if connect(s, addr, net_unix_addr_len(path)) != 0 {
         closesocket(s)
         return -1
     }

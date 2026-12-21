@@ -48,12 +48,12 @@ export class Error {
  * 只做有界遍历（最多 32 帧、单帧跨度不超过 4MiB），避免读到栈顶后越界。 */
 export function rt_exc_trace(): string {
     var out = ""
-    var fp = Memory.frame()
+    var fp = rt_mem_frame()
     var n = 0
     /* 跳过采集器自身两帧（rt_exc_trace / capture） */
     var skip = 0
     while fp != 0 && skip < 2 {
-        var nx = Memory.load(fp, 0)
+        var nx = rt_mem_load(fp, 0)
         if nx <= fp {
             return out
         }
@@ -61,8 +61,8 @@ export function rt_exc_trace(): string {
         skip += 1
     }
     while fp != 0 && n < 32 {
-        var next = Memory.load(fp, 0)
-        var ra = Memory.load(fp, 8)
+        var next = rt_mem_load(fp, 0)
+        var ra = rt_mem_load(fp, 8)
         if ra != 0 {
             out = out + "#" + rt_int_to_dec(n) + " " + rt_addr_hex(ra) + "\n"
             n += 1

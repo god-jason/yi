@@ -34,7 +34,7 @@ function main(): void {
     print("逐码输出 " + (string)"YI".charCodeAt(0) + "," + (string)"YI".charCodeAt(1))
 
     // 字符串 -> 数字
-    print("解析整数 " + (string)Number.parseInt("2048"))
-    print("解析浮点 " + (string)Number.parseFloat("3.5"))
+    print("解析整数 " + (string)atoi("2048"))
+    print("解析浮点 " + (string)parse_float("3.5"))
     print("数字转字符串 " + (string)42 + " " + (string)1.25)
 }

@@ -17,25 +17,25 @@ export function rt_meta_of(obj: int): int {
     if obj == 0 {
         return 0
     }
-    var d = Memory.load(obj, 0)
+    var d = rt_mem_load(obj, 0)
     if d == 0 {
         return 0
     }
-    return Memory.load(d, 64)
+    return rt_mem_load(d, 64)
 }
 
 export function rt_meta_count(m: int): int {
     if m == 0 {
         return 0
     }
-    return Memory.load(m, 0)
+    return rt_mem_load(m, 0)
 }
 
 export function rt_meta_name(m: int): string {
     if m == 0 {
         return ""
     }
-    return rt_cstr_str(Memory.load(m, 8))
+    return rt_cstr_str(rt_mem_load(m, 8))
 }
 
 /* 第 i 个字段记录的地址（内部）；每项 40 字节：
@@ -44,51 +44,51 @@ function rt_meta_fld(m: int, i: int): int {
     if m == 0 {
         return 0
     }
-    var n = Memory.load(m, 0)
+    var n = rt_mem_load(m, 0)
     if i < 0 || i >= n {
         return 0
     }
-    return Memory.load(m, 16) + i * 40
+    return rt_mem_load(m, 16) + i * 40
 }
 
-export function rt_meta_fieldName(m: int, i: int): string {
+export function rt_meta_field_name(m: int, i: int): string {
     var f = rt_meta_fld(m, i)
     if f == 0 {
         return ""
     }
-    return rt_cstr_str(Memory.load(f, 0))
+    return rt_cstr_str(rt_mem_load(f, 0))
 }
 
-export function rt_meta_fieldTag(m: int, i: int): int {
+export function rt_meta_field_tag(m: int, i: int): int {
     var f = rt_meta_fld(m, i)
     if f == 0 {
         return 9
     }
-    return Memory.load(f, 8)
+    return rt_mem_load(f, 8)
 }
 
-export function rt_meta_fieldElem(m: int, i: int): int {
+export function rt_meta_field_elem(m: int, i: int): int {
     var f = rt_meta_fld(m, i)
     if f == 0 {
         return 9
     }
-    return Memory.load(f, 16)
+    return rt_mem_load(f, 16)
 }
 
-export function rt_meta_fieldElem2(m: int, i: int): int {
+export function rt_meta_field_elem2(m: int, i: int): int {
     var f = rt_meta_fld(m, i)
     if f == 0 {
         return 9
     }
-    return Memory.load(f, 24)
+    return rt_mem_load(f, 24)
 }
 
-export function rt_meta_fieldOff(m: int, i: int): int {
+export function rt_meta_field_off(m: int, i: int): int {
     var f = rt_meta_fld(m, i)
     if f == 0 {
         return 0
     }
-    return Memory.load(f, 32)
+    return rt_mem_load(f, 32)
 }
 
 /* 读字段原始 8 字节（引用类型得到指针，浮点得到位模式） */
@@ -101,7 +101,7 @@ export function rt_meta_get(obj: int, i: int): int {
     if f == 0 {
         return 0
     }
-    return Memory.load(obj, Memory.load(f, 32))
+    return rt_mem_load(obj, rt_mem_load(f, 32))
 }
 
 export function rt_meta_set(obj: int, i: int, v: int): void {
@@ -116,18 +116,18 @@ export function rt_meta_set(obj: int, i: int, v: int): void {
     /* 反射写入是"裸 8 字节"写入：v 可能是引用（字符串/对象），
      * 字段持有它就要计数 +1；非指针值会被 rt_retain 的校验直接忽略。 */
     rt_retain(v)
-    Memory.store(obj, Memory.load(f, 32), v)
+    rt_mem_store(obj, rt_mem_load(f, 32), v)
 }
 
 /* 按名字找字段下标（找不到返回 -1） */
-export function rt_meta_indexOf(m: int, name: string): int {
+export function rt_meta_index_of(m: int, name: string): int {
     if m == 0 {
         return -1
     }
-    var n = Memory.load(m, 0)
+    var n = rt_mem_load(m, 0)
     var i = 0
     while i < n {
-        if rt_meta_fieldName(m, i) == name {
+        if rt_meta_field_name(m, i) == name {
             return i
         }
         i += 1

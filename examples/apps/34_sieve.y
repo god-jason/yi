@@ -36,8 +36,8 @@ function main(): void {
     var limit = 100
     var primes = sieve(limit)
     print("不超过 " + (string)limit + " 的素数个数 " + (string)primes.length)
-    print("前 10 个 " + arr_joinInts(arr_slice(primes, 0, 10), ","))
-    print("后 5 个 " + arr_joinInts(arr_slice(primes, primes.length - 5, 5), ","))
+    print("前 10 个 " + arr_join_ints(arr_slice(primes, 0, 10), ","))
+    print("后 5 个 " + arr_join_ints(arr_slice(primes, primes.length - 5, 5), ","))
     print("素数之和 " + (string)arr_sum(primes))
 
     var twin = 0

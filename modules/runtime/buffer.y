@@ -42,7 +42,7 @@ export class Buffer {
 
     writeUint8(v: int): void {
         this.reserve(this.len + 1)
-        Memory.store8(this.data, this.len, v & 255)
+        rt_mem_store8(this.data, this.len, v & 255)
         this.len += 1
     }
 
@@ -67,7 +67,7 @@ export class Buffer {
         if off < 0 || off >= this.len {
             return 0
         }
-        return Memory.load8(this.data, off)
+        return rt_mem_load8(this.data, off)
     }
 
     getUint16(off: int): int {
@@ -88,7 +88,7 @@ export class Buffer {
         if off < 0 || off >= this.len {
             return
         }
-        Memory.store8(this.data, off, v & 255)
+        rt_mem_store8(this.data, off, v & 255)
     }
 
     setUint16(off: int, v: int): void {
@@ -122,7 +122,7 @@ export class Buffer {
         if cnt > old {
             var i = old
             while i < cnt {
-                Memory.store8(this.data, i, 0)
+                rt_mem_store8(this.data, i, 0)
                 i += 1
             }
         }
@@ -164,8 +164,8 @@ export class Buffer {
         if s == nil {
             return
         }
-        var n = Memory.load(s, 32)
-        var d = Memory.load(s, 48)
+        var n = rt_mem_load(s, 32)
+        var d = rt_mem_load(s, 48)
         this.writeBytes(d, n)
     }
 
@@ -182,7 +182,7 @@ export class Buffer {
             ln = this.len - st
         }
         var o = String.alloc(ln)
-        rt_memcpy(Memory.load(o, 48), this.data + st, ln)
+        rt_memcpy(rt_mem_load(o, 48), this.data + st, ln)
         return o
     }
 
@@ -195,7 +195,7 @@ export class Buffer {
     toArray(): byte[] {
         var out = new byte[](this.len)
         if this.len > 0 {
-            rt_memcpy(Memory.load(out, 48), this.data, this.len)
+            rt_memcpy(rt_mem_load(out, 48), this.data, this.len)
         }
         return out
     }

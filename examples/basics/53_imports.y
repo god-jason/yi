@@ -14,6 +14,6 @@ function main(): int {
     /* 模块别名：c 指向 modules/core 包 */
     print(c.arr_sum([1, 2, 3, 4]))
     print(c.arr_max([5, 2, 9]))
-    print(c.arr_joinInts([7, 8], "-"))
+    print(c.arr_join_ints([7, 8], "-"))
     return 0
 }

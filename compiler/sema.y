@@ -1103,7 +1103,42 @@ class Sema {
         return nil
     }
 
-    /* 模块静态函数：Math./os./File./Date./Timer./Number./Vector.from/Set.from */
+    /* 运行时内建指令函数名 → 内建 cname（代码生成直接内联，不生成函数体） */
+    intrinsicCname(n: string): string {
+        if n == "rt_mem_load" {
+            return "yi_mem_load"
+        }
+        if n == "rt_mem_load8" {
+            return "yi_mem_load8"
+        }
+        if n == "rt_mem_store" {
+            return "yi_mem_store"
+        }
+        if n == "rt_mem_store8" {
+            return "yi_mem_store8"
+        }
+        if n == "rt_mem_f64_bits" {
+            return "yi_mem_f64bits"
+        }
+        if n == "rt_mem_bits_f64" {
+            return "yi_mem_bitsf64"
+        }
+        if n == "rt_mem_as_string" {
+            return "yi_mem_asstr"
+        }
+        if n == "rt_mem_ptr" {
+            return "yi_mem_ptr"
+        }
+        if n == "rt_mem_frame" {
+            return "yi_mem_frame"
+        }
+        if n == "rt_sys_call" {
+            return "yi_sys_call"
+        }
+        return ""
+    }
+
+    /* 模块静态函数：String / Vector / Set 的静态方法（类名当模块用） */
     moduleBuiltin(module: string, name: string): Sym {
         var s = new Sym(module + "." + name, "builtin")
         s.ret = this.t_void
@@ -1123,334 +1158,13 @@ class Sema {
             }
             return nil
         }
-        if module == "Math" {
-            if name == "abs" {
-                s.cname = "yi_math_abs"
-                s.ret = this.t_int
-                return s
-            }
-            if name == "min" {
-                s.cname = "yi_math_min"
-                s.ret = this.t_int
-                return s
-            }
-            if name == "max" {
-                s.cname = "yi_math_max"
-                s.ret = this.t_int
-                return s
-            }
-            if name == "floor" {
-                s.cname = "yi_math_floor"
-                s.ret = this.t_float
-                return s
-            }
-            if name == "ceil" {
-                s.cname = "yi_math_ceil"
-                s.ret = this.t_float
-                return s
-            }
-            if name == "round" {
-                s.cname = "yi_math_round"
-                s.ret = this.t_float
-                return s
-            }
-            if name == "sqrt" {
-                s.cname = "yi_math_sqrt"
-                s.ret = this.t_float
-                return s
-            }
-            if name == "pow" {
-                s.cname = "yi_math_pow"
-                s.ret = this.t_float
-                return s
-            }
-            if name == "log" {
-                s.cname = "yi_math_log"
-                s.ret = this.t_float
-                return s
-            }
-            if name == "log10" {
-                s.cname = "yi_math_log10"
-                s.ret = this.t_float
-                return s
-            }
-            if name == "exp" {
-                s.cname = "yi_math_exp"
-                s.ret = this.t_float
-                return s
-            }
-            if name == "random" {
-                s.cname = "yi_math_random"
-                s.ret = this.t_float
-                return s
-            }
-            if name == "f64Bits" {
-                /* 浮点数的 IEEE-754 位模式（汇编器写 .double 数据） */
-                s.cname = "yi_f64_bits"
-                s.ret = this.t_int
-                return s
-            }
-            return nil
-        }
-        if module == "Number" {
-            if name == "parseInt" {
-                s.cname = "yi_number_parse_int"
-                s.ret = this.t_int
-                return s
-            }
-            if name == "parseFloat" {
-                s.cname = "yi_number_parse_float"
-                s.ret = this.t_float
-                return s
-            }
-            if name == "toString" {
-                s.cname = "yi_number_to_string"
-                s.ret = this.t_string
-                return s
-            }
-            return nil
-        }
-        if module == "Date" {
-            if name == "now" || name == "timestamp" {
-                s.cname = "yi_time_now"
-                s.ret = this.t_int
-                return s
-            }
-            if name == "format" {
-                s.cname = "yi_time_format"
-                s.ret = this.t_string
-                return s
-            }
-            return nil
-        }
-        if module == "Timer" {
-            if name == "sleep" {
-                s.cname = "yi_timer_sleep"
-                s.ret = this.t_int
-                return s
-            }
-            return nil
-        }
-        if module == "os" {
-            if name == "argc" {
-                s.cname = "yi_os_argc"
-                s.ret = this.t_int
-                return s
-            }
-            if name == "argv" {
-                s.cname = "yi_os_argv"
-                s.ret = this.t_string
-                return s
-            }
-            if name == "getenv" {
-                s.cname = "yi_os_getenv"
-                s.ret = this.t_string
-                return s
-            }
-            if name == "getcwd" {
-                s.cname = "yi_os_getcwd"
-                s.ret = this.t_string
-                return s
-            }
-            if name == "getpid" {
-                s.cname = "yi_os_getpid"
-                s.ret = this.t_int
-                return s
-            }
-            if name == "exit" {
-                s.cname = "yi_os_exit"
-                s.ret = this.t_void
-                return s
-            }
-            if name == "exec" {
-                s.cname = "yi_os_run"
-                s.ret = this.t_int
-                return s
-            }
-            if name == "mkdir" {
-                s.cname = "yi_os_mkdir"
-                s.ret = this.t_bool
-                return s
-            }
-            if name == "setenv" {
-                s.cname = "yi_os_setenv"
-                s.ret = this.t_bool
-                return s
-            }
-            return nil
-        }
-        if module == "File" {
-            if name == "readAll" {
-                s.cname = "yi_file_read_all_path"
-                s.ret = this.t_string
-                return s
-            }
-            /* 句柄式 IO（流实现用）：open/read/write/seek/close/flush。
-             * 句柄在 Windows 上是 FILE*，Linux 上是 fd；无效为 <0（Windows 为 0）。 */
-            if name == "open" {
-                s.cname = "yi_file_open"
-                s.ret = this.t_int
-                return s
-            }
-            if name == "read" {
-                s.cname = "yi_file_read"
-                s.ret = this.t_int
-                return s
-            }
-            if name == "write" {
-                s.cname = "yi_file_write"
-                s.ret = this.t_int
-                return s
-            }
-            if name == "seek" {
-                s.cname = "yi_file_seek"
-                s.ret = this.t_int
-                return s
-            }
-            if name == "close" {
-                s.cname = "yi_file_close"
-                s.ret = this.t_int
-                return s
-            }
-            if name == "flush" {
-                s.cname = "yi_file_flush"
-                s.ret = this.t_int
-                return s
-            }
-            if name == "exists" {
-                s.cname = "yi_file_exists"
-                s.ret = this.t_bool
-                return s
-            }
-            if name == "writeText" {
-                s.cname = "yi_file_write_text"
-                s.ret = this.t_void
-                return s
-            }
-            if name == "appendText" {
-                s.cname = "yi_file_append_text"
-                s.ret = this.t_void
-                return s
-            }
-            if name == "remove" {
-                s.cname = "yi_file_remove"
-                s.ret = this.t_bool
-                return s
-            }
-            /* 列目录：返回以 "\n" 分隔的文件名（跳过 . 与 ..） */
-            if name == "listDir" {
-                s.cname = "yi_file_list"
-                s.ret = this.t_string
-                return s
-            }
-            if name == "size" {
-                s.cname = "yi_file_size"
-                s.ret = this.t_int
-                return s
-            }
-            if name == "readBytes" {
-                s.cname = "yi_file_read_bytes"
-                /* 自举运行时用类实现 Buffer；C 运行时用内置类型 */
-                if this.class_map.has("Buffer") {
-                    s.ret = this.classType(this.class_map["Buffer"])
-                } else {
-                    s.ret = new T("buffer", "Buffer")
-                }
-                return s
-            }
-            if name == "writeBytes" {
-                s.cname = "yi_file_write_bytes"
-                s.ret = this.t_void
-                return s
-            }
-            return nil
-        }
-        if module == "Memory" {
-            /* 裸内存原语：实现 runtime/ 的内置类型用 */
-            if name == "load" {
-                s.cname = "yi_mem_load"
-                s.ret = this.t_int
-                return s
-            }
-            if name == "load8" {
-                s.cname = "yi_mem_load8"
-                s.ret = this.t_int
-                return s
-            }
-            if name == "store" {
-                s.cname = "yi_mem_store"
-                s.ret = this.t_void
-                return s
-            }
-            if name == "store8" {
-                s.cname = "yi_mem_store8"
-                s.ret = this.t_void
-                return s
-            }
-            if name == "f64Bits" {
-                /* 浮点位模式 → 整数（位直通，不做数值转换） */
-                s.cname = "yi_mem_f64bits"
-                s.ret = this.t_int
-                return s
-            }
-            if name == "asString" {
-                /* 整数地址/句柄 → 字符串引用（位直通，不做数值格式化） */
-                s.cname = "yi_mem_asstr"
-                s.ret = this.t_string
-                return s
-            }
-            if name == "bitsF64" {
-                /* 整数位模式 → 浮点 */
-                s.cname = "yi_mem_bitsf64"
-                s.ret = this.t_float
-                return s
-            }
-            if name == "ptr" {
-                /* 任意 8 字节值（函数值/闭包 env/指针）→ 整数，位直通 */
-                s.cname = "yi_mem_ptr"
-                s.ret = this.t_int
-                return s
-            }
-            if name == "frame" {
-                /* 当前帧指针（异常回溯 / 栈展开用） */
-                s.cname = "yi_mem_frame"
-                s.ret = this.t_int
-                return s
-            }
-            return nil
-        }
-        if module == "Sys" {
-            /* 系统调用：Sys.call(号, a1..a6)，仅 Linux 目标有意义 */
-            if name == "call" {
-                s.cname = "yi_sys_call"
-                s.ret = this.t_int
-                return s
-            }
-            return nil
-        }
-        if module == "Vector" {
-            if name == "from" {
-                s.cname = "yi_array_from"
-                s.ret = this.t_any
-                return s
-            }
-            return nil
-        }
-        if module == "Set" {
-            if name == "from" {
-                s.cname = "yi_set_from"
-                s.ret = this.t_any
-                return s
-            }
-            return nil
-        }
         return nil
     }
 
     isModuleName(n: string): bool {
-        return n == "Math" || n == "Number" || n == "Date" || n == "Timer" || n == "os" ||
-               n == "File" || n == "Vector" || n == "Set" || n == "String" || n == "Memory" ||
-               n == "Sys"
+        /* 仍以"类名/命名空间"形式解析的只剩 Set/Vector/String 的静态方法；
+         * Math/Number/Date/Timer/os/File/Memory/Sys 均由各自的模块包提供。 */
+        return n == "Vector" || n == "Set" || n == "String"
     }
 
     /* ------------------------------------------------------------ 登记 */
@@ -1528,6 +1242,17 @@ class Sema {
                     fs.varargs = true
                 }
                 this.cur_tparams = savedFt
+                /* 运行时内建指令函数（memory.y 的 rt_mem_* / sys.y 的 rt_sys_call）：
+                 * 由编译器直接内联成机器指令，不生成函数体。 */
+                if d.pkg == "runtime" {
+                    var icn = this.intrinsicCname(d.name)
+                    if icn.length > 0 {
+                        fs.kind = "builtin"
+                        fs.cname = icn
+                        this.declareGlobalName(d.pkg, d.name, fs)
+                        continue
+                    }
+                }
                 /* init：允许重复定义，入口在 main 之前按声明顺序调用。
                  * 无参数、非 async；符号名按注册顺序唯一化（"." 不是合法标识符字符，
                  * 因此不会与用户函数重名）。 */
@@ -3073,29 +2798,40 @@ class Sema {
 
     semaCall(n: Node): T {
         var callee = n.a
-        /* Memory.fnAddr(f)：显式取顶层函数地址（底层原语，仅运行时/线程入口用）。
+        /* rt_mem_fnaddr(f)：显式取顶层函数地址（底层原语，仅运行时/线程入口用）。
          * 语言层不再有"函数名隐式求值为地址"的规则。 */
-        if callee.kind == "member" && callee.a != nil {
-            if callee.a.kind == "ident" && callee.a.name == "Memory" && callee.name == "fnAddr" {
-            var fa = new Sym("fnAddr", "builtin")
+        if callee.kind == "ident" && callee.name == "rt_mem_fnaddr" {
+            var fa = new Sym("rt_mem_fnaddr", "builtin")
             fa.cname = "yi_addr_of"
             fa.ret = this.t_int
             n.sym = fa
             if n.params.length != 1 || n.params[0].kind != "ident" {
-                this.err(n, "S0021", "Memory.fnAddr 需要 1 个函数名")
+                this.err(n, "S0021", "rt_mem_fnaddr 需要 1 个函数名")
                 n.ty = this.t_int
                 return this.t_int
             }
             var fs2 = this.lookup(n.params[0].name)
             if fs2 == nil || (fs2.kind != "func" && fs2.kind != "extern") {
-                this.err(n, "S0021", "Memory.fnAddr 的参数必须是顶层函数名")
+                this.err(n, "S0021", "rt_mem_fnaddr 的参数必须是顶层函数名")
                 n.ty = this.t_int
                 return this.t_int
             }
             n.params[0].sym = fs2
             n.ty = this.t_int
             return this.t_int
+        }
+        /* rt_sys_call(n, a1..a6)：系统调用原语（Linux/裸机平台文件使用），
+         * 由代码生成直接编码 syscall 指令；实参个数可变。 */
+        if callee.kind == "ident" && callee.name == "rt_sys_call" {
+            var sy = new Sym("rt_sys_call", "builtin")
+            sy.cname = "yi_sys_call"
+            sy.ret = this.t_int
+            n.sym = sy
+            for pa in n.params {
+                this.semaExpr(pa)
             }
+            n.ty = this.t_int
+            return this.t_int
         }
         /* super(...)：调用父类构造（隐含 this 实参） */
         if callee.kind == "super" {
@@ -3208,6 +2944,20 @@ class Sema {
                 return this.t_err
             }
             this.checkPrivate(callee, s)
+            /* 运行时指令内建（memory.y 的 rt_mem_* 等）：登记时已标成 builtin，
+             * 直接按签名调用，由代码生成内联成机器指令。 */
+            if s.kind == "builtin" {
+                callee.sym = s
+                for ab in n.params {
+                    this.semaExpr(ab)
+                }
+                n.sym = s
+                n.ty = s.ret
+                if n.ty == nil {
+                    n.ty = this.t_void
+                }
+                return n.ty
+            }
             /* 重载：按实参类型挑选候选 */
             if s.kind == "func" && s.ovs != nil && s.ovs.length > 1 {
                 var pick = this.pickOverload(s.ovs, n)
@@ -3975,15 +3725,25 @@ class Sema {
         return tt
     }
 
-    /* 合成 AST：Memory.<name>(args...) */
+    /* 合成 AST：运行时内存原语调用（memory.y 的 rt_mem_*）
+     * 上下文里的实参/结果都是裸 8 字节槽，需要按类型读/写。 */
     memCall(name: string, args: Vector<Node>): Node {
         var callN = new Node("call", 0, 0)
-        var mem = new Node("ident", 0, 0)
-        mem.name = "Memory"
-        var mbr = new Node("member", 0, 0)
-        mbr.name = name
-        mbr.a = mem
-        callN.a = mbr
+        var fn = new Node("ident", 0, 0)
+        if name == "load" {
+            fn.name = "rt_mem_load"
+        } else if name == "store" {
+            fn.name = "rt_mem_store"
+        } else if name == "asString" {
+            fn.name = "rt_mem_as_string"
+        } else if name == "bitsF64" {
+            fn.name = "rt_mem_bits_f64"
+        } else if name == "f64Bits" {
+            fn.name = "rt_mem_f64_bits"
+        } else {
+            fn.name = name
+        }
+        callN.a = fn
         callN.params = args
         return callN
     }
@@ -4113,7 +3873,7 @@ class Sema {
         var body = new Node("block", d.line, d.col)
         var argBase = 16
         if !isStatic {
-            /* var zzthis: Cls = (Memory.load(zzctx, 16) as Cls) */
+            /* var zzthis: Cls = (rt_mem_load(zzctx, 16) as Cls) */
             var tv = new Node("var", d.line, d.col)
             tv.op = "var"
             tv.name = "zzthis"

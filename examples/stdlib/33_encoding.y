@@ -32,14 +32,14 @@ function decodeWith(dec: Decoder, text: string): string {
 
 function main(): void {
     /* --- 1) 注册表与内置编码器 */
-    print("formats " + str_join(encoding_formats(), ","))
+    print("formats " + str_join(formats(), ","))
     var text = "YI 编码"
-    var b64 = encoding_encoder("base64").encode(text)
+    var b64 = encoder_for("base64").encode(text)
     print("base64 " + b64)
-    print("base64 roundtrip " + (string)(encoding_decoder("base64").decode(b64) == text))
-    print("json scalar " + encoding_encoder("json").encode("a\"b"))
-    print("yaml scalar " + encoding_encoder("yaml").encode("a:b"))
-    print("transcode base64->raw " + encoding_transcode("base64", "raw", b64))
+    print("base64 roundtrip " + (string)(decoder_for("base64").decode(b64) == text))
+    print("json scalar " + encoder_for("json").encode("a\"b"))
+    print("yaml scalar " + encoder_for("yaml").encode("a:b"))
+    print("transcode base64->raw " + transcode("base64", "raw", b64))
 
     /* --- 2) 自定义编码器（结构匹配 Encoder/Decoder 接口） */
     var star = new StarCodec()
@@ -50,23 +50,23 @@ function main(): void {
     var cfg = json_object(["host", json_quote("127.0.0.1"), "port", json_number(8080),
                            "debug", json_bool(true)])
     print("json " + cfg)
-    print("json port " + (string)json_getInt(cfg, "port", 0))
-    print("json host is string " + (string)json_isString(cfg, "host"))
+    print("json port " + (string)json_get_int(cfg, "port", 0))
+    print("json host is string " + (string)json_is_string(cfg, "host"))
     print("json keys " + str_join(json_keys(cfg), ","))
 
     /* --- 4) YAML：键值、引号、块标量 */
     var yml = yaml_object(["name", "demo", "port", "8080", "debug", "true"])
     print("yaml has port " + (string)yaml_has(yml, "port"))
-    print("yaml port " + (string)yaml_getInt(yml, "port", 0))
-    print("yaml debug " + (string)yaml_getBool(yml, "debug", false))
+    print("yaml port " + (string)yaml_get_int(yml, "port", 0))
+    print("yaml debug " + (string)yaml_get_bool(yml, "debug", false))
     print("yaml keys " + str_join(yaml_keys(yml), ","))
     var block = "note: |\n  第一行\n  第二行\n"
     print("yaml block " + yaml_get(block, "note").replace("\n", "/"))
 
     /* --- 5) JSON ↔ YAML */
-    var y2 = yaml_fromJson(cfg)
+    var y2 = yaml_from_json(cfg)
     print("yaml from json " + y2.replace("\n", ";"))
-    print("json from yaml " + json_fromYaml(y2))
+    print("json from yaml " + json_from_yaml(y2))
 
     /* --- 6) 十六进制 */
     print("hex " + hex_encode("YI"))

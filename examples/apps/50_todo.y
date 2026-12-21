@@ -117,20 +117,20 @@ class TodoList {
         for t in this.tasks {
             lines.add(t.serialize())
         }
-        file_writeLines_sync(path, lines)
+        file_write_lines_sync(path, lines)
     }
 
     load(path: string): void {
         this.tasks = []
-        var lines = file_readLines_sync(path)
+        var lines = file_read_lines_sync(path)
         var maxId = 0
         for line in lines {
             var cells = line.split("|")
             if cells.length < 4 {
                 continue
             }
-            var id = Number.parseInt(cells[0])
-            var t = new Task(id, cells[3], Number.parseInt(cells[2]))
+            var id = atoi(cells[0])
+            var t = new Task(id, cells[3], atoi(cells[2]))
             if cells[1] == "1" {
                 t.done = true
             }
@@ -162,10 +162,10 @@ function main(): void {
     }
 
     var dir = "examples/build/tmp"
-    file_ensureDir_sync(dir)
+    file_ensure_dir_sync(dir)
     var path = path_join(dir, "todo.txt")
     list.save(path)
-    print("保存行数 " + (string)file_lineCount_sync(path))
+    print("保存行数 " + (string)file_line_count_sync(path))
 
     var other = new TodoList()
     other.load(path)

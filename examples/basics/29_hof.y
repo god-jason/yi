@@ -10,9 +10,9 @@ function compose(f: function(int): int, g: function(int): int): function(int): i
 function main(): int {
     var xs = [1, 2, 3, 4, 5]
     /* 直接传 lambda */
-    print(arr_joinInts(arr_mapInt(xs, function(v: int): int { return v * v }), ","))
-    print(arr_joinInts(arr_filterInt(xs, function(v: int): bool { return v % 2 == 1 }), ","))
-    print(arr_reduceInt(xs, 0, function(a: int, v: int): int { return a + v }))
+    print(arr_join_ints(arr_map_int(xs, function(v: int): int { return v * v }), ","))
+    print(arr_join_ints(arr_filter_int(xs, function(v: int): bool { return v % 2 == 1 }), ","))
+    print(arr_reduce_int(xs, 0, function(a: int, v: int): int { return a + v }))
 
     /* 函数类型的局部变量与形参 */
     var add = function(a: int, b: int): int { return a + b }
@@ -27,12 +27,12 @@ function main(): int {
 
     /* 自定义比较器排序 */
     var nums = [5, 2, 9, 1]
-    arr_sortIntsBy(nums, function(a: int, b: int): bool { return a < b })
-    print(arr_joinInts(nums, ","))
+    arr_sort_ints_by(nums, function(a: int, b: int): bool { return a < b })
+    print(arr_join_ints(nums, ","))
 
     /* 字符串高阶函数 */
     var ws = ["gamma", "alpha", "beta"]
-    var initials = arr_mapStr(ws, function(v: string): string { return v.substring(0, 1) })
-    print(arr_reduceStr(initials, "", function(a: string, v: string): string { return a + v }))
+    var initials = arr_map_str(ws, function(v: string): string { return v.substring(0, 1) })
+    print(arr_reduce_str(initials, "", function(a: string, v: string): string { return a + v }))
     return 0
 }

@@ -41,9 +41,9 @@ export class Array<T> {
         }
         var p = this.data + i * this.esz
         if this.esz == 1 {
-            return Memory.load8(p, 0)
+            return rt_mem_load8(p, 0)
         }
-        return Memory.load(p, 0)
+        return rt_mem_load(p, 0)
     }
 
     storeRaw(i: int, v: int): void {
@@ -52,19 +52,19 @@ export class Array<T> {
         }
         var p = this.data + i * this.esz
         if this.esz == 1 {
-            Memory.store8(p, 0, v & 255)
+            rt_mem_store8(p, 0, v & 255)
         } else {
-            Memory.store(p, 0, v)
+            rt_mem_store(p, 0, v)
         }
     }
 
     /* 把第 i 个元素装箱后返回 16 字节箱的指针（方法返回 T 的约定） */
     boxAt(i: int): T {
         var bp = rt_alloc(16)
-        Memory.store(bp, 0, this.etag)
-        Memory.store(bp, 8, this.loadRaw(i))
+        rt_mem_store(bp, 0, this.etag)
+        rt_mem_store(bp, 8, this.loadRaw(i))
         /* 借用元素：补 retain，让调用方按"调用返回值自带计数"接管 */
-        rt_coll_retainBox(bp)
+        rt_coll_retain_box(bp)
         return bp
     }
 
@@ -74,9 +74,9 @@ export class Array<T> {
             return true
         }
         if this.etag == RtTag.Ref && a != 0 && b != 0 &&
-           Memory.load(a, 24) == 1 && Memory.load(b, 24) == 1 {
-            var sa = Memory.asString(a)
-            var sb = Memory.asString(b)
+           rt_mem_load(a, 24) == 1 && rt_mem_load(b, 24) == 1 {
+            var sa = rt_mem_as_string(a)
+            var sb = rt_mem_as_string(b)
             return sa.equals(sb)
         }
         return false
@@ -109,7 +109,7 @@ export class Array<T> {
     }
 
     set(i: int, v: T): void {
-        var raw = Memory.load(v, 8)
+        var raw = rt_mem_load(v, 8)
         /* 引用元素：数组持有引用，写入时 retain（覆盖旧值不释放，避免借用逃逸） */
         if this.etag == RtTag.Ref {
             rt_retain(raw)
@@ -132,7 +132,7 @@ export class Array<T> {
     }
 
     indexOf(v: T): int {
-        var raw = Memory.load(v, 8)
+        var raw = rt_mem_load(v, 8)
         var i = 0
         while i < this.length {
             if this.sameRaw(this.loadRaw(i), raw) {
@@ -255,10 +255,10 @@ export class Array<T> {
 
     textOf(v: int): string {
         if this.etag == RtTag.Ref {
-            return Memory.asString(v)
+            return rt_mem_as_string(v)
         }
         if this.etag == RtTag.Float {
-            return (string)Memory.bitsF64(v)
+            return (string)rt_mem_bits_f64(v)
         }
         if this.etag == RtTag.Bool {
             return (string)(v != 0)
@@ -290,7 +290,7 @@ export class Array<T> {
             ln = this.length - st
         }
         var o = String.alloc(ln)
-        rt_memcpy(Memory.load(o, 48), this.data + st * this.esz, ln)
+        rt_memcpy(rt_mem_load(o, 48), this.data + st * this.esz, ln)
         return o
     }
 
@@ -303,35 +303,35 @@ export class Array<T> {
 
 /* 数组拼接：a + b 的运行时实现（返回新的 Array 对象指针） */
 export function rt_narr_concat(a: int, b: int): int {
-    var al = Memory.load(a, 32)
-    var bl = Memory.load(b, 32)
-    var esz = Memory.load(a, 56)
+    var al = rt_mem_load(a, 32)
+    var bl = rt_mem_load(b, 32)
+    var esz = rt_mem_load(a, 56)
     var n = al + bl
     var out = new Array<int>()
     out.length = n
     out.cap = n
     out.esz = esz
-    out.etag = Memory.load(a, 64)
+    out.etag = rt_mem_load(a, 64)
     var bytes = n * esz
     if bytes < 8 {
         bytes = 8
     }
     var d = rt_alloc(bytes)
     if al > 0 {
-        rt_memcpy(d, Memory.load(a, 48), al * esz)
+        rt_memcpy(d, rt_mem_load(a, 48), al * esz)
     }
     if bl > 0 {
-        rt_memcpy(d + al * esz, Memory.load(b, 48), bl * esz)
+        rt_memcpy(d + al * esz, rt_mem_load(b, 48), bl * esz)
     }
     out.data = d
     return out
 }
 
 /* 文本 → 字节数组（长度为字符串字节数）：字符串与 byte[] 的互转入口 */
-export function bytes_ofString(s: string): byte[] {
+export function of_string(s: string): byte[] {
     var n = 0
     if s != nil {
-        n = Memory.load(s, 32)
+        n = rt_mem_load(s, 32)
     }
     var out = new Array<int>()
     out.length = n
@@ -345,7 +345,7 @@ export function bytes_ofString(s: string): byte[] {
     var d = rt_alloc(bytes)
     rt_memset(d, 0, bytes)
     if n > 0 {
-        rt_memcpy(d, Memory.load(s, 48), n)
+        rt_memcpy(d, rt_mem_load(s, 48), n)
     }
     out.data = d
     return out

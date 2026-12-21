@@ -26,6 +26,6 @@ async function main(): int {
 
     /* 同步接口：不产生任务，直接返回结果 */
     print("sync size " + (string)file_size_sync(path))
-    print("sync lines " + (string)file_lineCount_sync(path))
+    print("sync lines " + (string)file_line_count_sync(path))
     return 0
 }

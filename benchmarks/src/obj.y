@@ -45,8 +45,8 @@ class Sq implements Shape {
 
 function main(): void {
     var n = 1000000
-    if os.argc() > 1 {
-        n = os.argv(1).toInt()
+    if rt_os_argc() > 1 {
+        n = rt_os_argv(1).toInt()
     }
     var acc = 0
     var i = 0

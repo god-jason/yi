@@ -150,7 +150,7 @@ AST 的 a/b/c/d/kids/params/tref/ty/sym、符号表的 decl/defNode/owner/ty、�
   导入顺序按重定位扫描顺序固定 → 构建可复现（自举不动点依赖这一点）。
 - Windows 运行时只依赖 msvcrt/kernel32 的真实导出；整数/浮点格式化、`%g` 风格输出、
   参数解析（`GetCommandLineA`）都由 YI 运行时自己实现。
-- Linux 运行时不依赖 libc：全部走 `Sys.call`（codegen 直接编码 `syscall`），
+- Linux 运行时不依赖 libc：全部走 `rt_sys_call`（codegen 直接编码 `syscall`），
   分配器按块 `mmap`，`memcpy/memset/memcmp/strlen` 与 `sqrt/exp/log/pow/sin/cos/tan`
   都是 YI 实现 → 产物是无解释器、无动态依赖的静态 ELF64。
 - 目标文件/PE 可用 `objdump` 校验，ELF 可用 `readelf -h/-l` 校验；
@@ -219,7 +219,7 @@ interface Platform {              // 目标文件格式与工具链
 非 x64 后端用各自指令集实现同一语义（注意内置汇编器只接受寄存器操作数，且移位只支持
 `%cl` 计数形式，所以元素偏移用乘法算）。
 
-> 字节写（`Memory.store8` / `Buffer.setUint8`）受 x86 编码限制：字节源必须是 `%dl`，
+> 字节写（`rt_mem_store8` / `Buffer.setUint8`）受 x86 编码限制：字节源必须是 `%dl`，
 > base/index 又必须各占一个寄存器，三者不能重叠。`storeIdx` 的字节路径因此要同时
 > 避开 base 与 `%rdx`（`cRead2`/`cAlloc2`）；否则会编码出 `(%rax,%rax)` 这种把地址
 > 翻倍的野写。`Buffer.setUint8` 的调用点内联暂未启用，先保留方法调用。
@@ -301,10 +301,15 @@ interface Platform {              // 目标文件格式与工具链
 接口表派发）、`enum`、完整表达式（算术/比较/逻辑/位运算/三元/强转/成员/下标/调用/
 `new`/数组与映射字面量）、`if/else`、`while`、C 风格 `for`、`for in`（Range/Vector/
 Set/Map/string）、`break/continue/return`、`switch`（整数/字符串/枚举、多值 `case`、
-`default`、不贯穿）、`test "..."`、`print/assert/panic`、`Math/Number/Date/Timer/os/File`
-命名空间、`Buffer`、`File.readBytes/writeBytes/appendBytes`、`File.open/read/write/seek/
-close/flush`（句柄式 IO）、`extern function`、`Memory.load/store/load8/store8/f64Bits/
-bitsF64`、顶层 `var` 全局、`class X<T>` 泛型类（擦除）、`List<T>`。
+`default`、不贯穿）、`test "..."`、`print/assert/panic`、`Buffer`、`extern function`、
+运行时裸内存原语 `rt_mem_load/store/load8/store8/f64_bits/bits_f64/as_string/ptr`
+（由 `memory.y` 声明、编译器内联）、`rt_sys_call`（Linux 系统调用）、顶层 `var` 全局、
+`class X<T>` 泛型类（擦除）、`List<T>`。
+
+原内建命名空间（`Math` / `Number` / `Date` / `Timer` / `os` / `File` / `Memory` / `Sys`）
+已全部删除，改由模块包提供：`math_*`（modules/math）、`sc_*`（modules/strconv）、
+`time_*`（modules/time）、`os_*`（modules/os，`os_sleep` 取代 `Timer.sleep`）、
+`file_*` / `FileStream`（modules/fs，流式接口）。
 
 语言扩展（按实现阶段）：
 
@@ -323,7 +328,7 @@ bitsF64`、顶层 `var` 全局、`class X<T>` 泛型类（擦除）、`List<T>`�
 | 泛型函数 | `function firstOf<T>(a: Vector<T>): T` | 调用点推断并**单态化**克隆函数体 |
 | `inline` | `inline function add1(x: int): int {...}` | 优化器在调用点展开（限单 `return` 顶层函数） |
 | 函数名作值 | `var f = function(): void { hello() }` | 函数类型值按**闭包**表示；裸函数名当值报 `S0062` |
-| `Memory.fnAddr` | `Memory.fnAddr(rt_task_entry)` | 取顶层函数地址（仅运行时/线程入口桩使用） |
+| `rt_mem_fnaddr` | `rt_mem_fnaddr(rt_task_entry)` | 取顶层函数地址（仅运行时/线程入口桩使用） |
 | `import` | `import "lib/util.y"` / `import core` / `import core as c` / `import core { arr_sum }` | 路径导入并入编译单元；包导入登记 `包名.成员` |
 | `export` | `export function add(...)` / `export class C {...}` | **跨包可见性**开关；工程自身代码（包名为空）里的 export 另进 Windows PE `.edata` 导出表 |
 | `private` | `private function f()` / `private var x` | 顶层：仅本文件可见（`S0064`）；成员：仅本类可见（`S0065`） |

@@ -267,7 +267,7 @@ class ArmAsm {
         }
         if ln.startsWith(".double") {
             var t = this.trim(ln.substring(7, ln.length - 7))
-            var bits = Math.f64Bits(t.toFloat())
+            var bits = rt_mem_f64_bits(t.toFloat())
             this.cur.data.writeUint32(bits & 0xFFFFFFFF)
             this.cur.data.writeUint32((bits >> 32) & 0xFFFFFFFF)
             return

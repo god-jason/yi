@@ -2,18 +2,18 @@
 // YI 标准库 —— html
 //
 // HTML 文本处理（平台无关）：
-//   html_escape(s)            & < > " ' 转义
-//   html_unescape(s)          还原命名实体与 &#NN; / &#xHH;
-//   html_stripTags(s)         去掉所有标签，保留文本
-//   html_collapseWhitespace   连续空白折叠为单个空格
-//   html_element(tag, text)   <tag>转义后的文本</tag>
-//   html_attr(name, value)    name="转义后的值"
-//   html_link(href, text)     <a href="...">...</a>
+//   escape(s)            & < > " ' 转义
+//   unescape(s)          还原命名实体与 &#NN; / &#xHH;
+//   strip_tags(s)         去掉所有标签，保留文本
+//   collapse_whitespace   连续空白折叠为单个空格
+//   element(tag, text)   <tag>转义后的文本</tag>
+//   attr(name, value)    name="转义后的值"
+//   link(href, text)     <a href="...">...</a>
 //
 // 所有名字以 html_ 前缀。
 // ============================================================================
 
-export function html_escape(s: string): string {
+export function escape(s: string): string {
     var out = ""
     var i = 0
     while i < s.length {
@@ -48,7 +48,7 @@ function html_entityEnd(s: string, start: int): int {
     return -1
 }
 
-export function html_unescape(s: string): string {
+export function unescape(s: string): string {
     var out = ""
     var i = 0
     while i < s.length {
@@ -81,11 +81,11 @@ export function html_unescape(s: string): string {
         } else if name.startsWith("#") {
             var cp = 0
             if name.length > 1 && (name.charCodeAt(1) == 120 || name.charCodeAt(1) == 88) {
-                cp = sc_parseInt(name.substring(2, name.length - 2), 16)
+                cp = parse_int(name.substring(2, name.length - 2), 16)
             } else {
-                cp = sc_parseInt(name.substring(1, name.length - 1), 10)
+                cp = parse_int(name.substring(1, name.length - 1), 10)
             }
-            out = out + uni_utf8Encode(cp)
+            out = out + uni_utf8_encode(cp)
         } else {
             out = out + "&" + name + ";"
         }
@@ -94,7 +94,7 @@ export function html_unescape(s: string): string {
 }
 
 /* 去掉 <...> 标签；注释与脚本内容一并按标签处理 */
-export function html_stripTags(s: string): string {
+export function strip_tags(s: string): string {
     var out = ""
     var i = 0
     while i < s.length {
@@ -116,7 +116,7 @@ export function html_stripTags(s: string): string {
 }
 
 /* 连续空白（空格/换行/制表）折叠为单个空格并去掉首尾空白 */
-export function html_collapseWhitespace(s: string): string {
+export function collapse_whitespace(s: string): string {
     var out = ""
     var pendingSpace = false
     var i = 0
@@ -136,28 +136,28 @@ export function html_collapseWhitespace(s: string): string {
     return out
 }
 
-export function html_element(tag: string, text: string): string {
-    return "<" + tag + ">" + html_escape(text) + "</" + tag + ">"
+export function element(tag: string, text: string): string {
+    return "<" + tag + ">" + escape(text) + "</" + tag + ">"
 }
 
-export function html_attr(name: string, value: string): string {
-    return name + "=\"" + html_escape(value) + "\""
+export function attr(name: string, value: string): string {
+    return name + "=\"" + escape(value) + "\""
 }
 
-export function html_link(href: string, text: string): string {
-    return "<a href=\"" + html_escape(href) + "\">" + html_escape(text) + "</a>"
+export function link(href: string, text: string): string {
+    return "<a href=\"" + escape(href) + "\">" + escape(text) + "</a>"
 }
 
 /* 纯文本 -> 简单段落 HTML（按空行分段） */
-export function html_paragraphs(text: string): string {
-    var lines = html_collapseWhitespace(text)
+export function paragraphs(text: string): string {
+    var lines = collapse_whitespace(text)
     var out = ""
     var parts = lines.split("\n")
     var i = 0
     while i < parts.length {
-        var p = html_collapseWhitespace(parts[i])
+        var p = collapse_whitespace(parts[i])
         if p.length > 0 {
-            out = out + html_element("p", p)
+            out = out + element("p", p)
         }
         i += 1
     }

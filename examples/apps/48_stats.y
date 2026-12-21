@@ -3,7 +3,7 @@ class Stats {
     var xs: Vector<int> = []
 
     init(xs: Vector<int>) {
-        this.xs = arr_sortedInts(xs)
+        this.xs = arr_sorted_ints(xs)
     }
 
     count(): int {
@@ -66,7 +66,7 @@ class Stats {
     }
 
     stddev(): float {
-        return Math.sqrt(this.variance())
+        return sqrt(this.variance())
     }
 
     percentile(p: int): float {
@@ -87,15 +87,15 @@ class Stats {
 
 function main(): void {
     var s = new Stats([7, 3, 9, 3, 12, 5, 8, 3, 15, 6])
-    print("样本 " + arr_joinInts(s.xs, ","))
+    print("样本 " + arr_join_ints(s.xs, ","))
     print("个数 " + (string)s.count())
     print("合计 " + (string)s.sum())
-    print("均值 " + (string)math_roundTo(s.mean(), 3))
+    print("均值 " + (string)round_to(s.mean(), 3))
     print("中位数 " + (string)s.median())
     print("众数 " + (string)s.mode())
     print("极差 " + (string)s.range())
-    print("方差 " + (string)math_roundTo(s.variance(), 3))
-    print("标准差 " + (string)math_roundTo(s.stddev(), 3))
+    print("方差 " + (string)round_to(s.variance(), 3))
+    print("标准差 " + (string)round_to(s.stddev(), 3))
     print("P25 " + (string)s.percentile(25) + " P50 " + (string)s.percentile(50) +
           " P90 " + (string)s.percentile(90))
 

@@ -2,17 +2,17 @@
 // YI 标准库 —— bytes
 //
 // 原生字节数组 byte[] 的工具集（平台无关）：
-//   构造 / 转换：bytes_new / bytes_fromString / bytes_toString / bytes_copy
-//   切片拼接：bytes_slice / bytes_concat / bytes_repeat
-//   查找比较：bytes_indexOf / bytes_lastIndexOf / bytes_contains /
-//             bytes_equals / bytes_compare / bytes_startsWith / bytes_endsWith
-//   原地修改：bytes_fill / bytes_reverse / bytes_copyInto
-//   编解码：  bytes_toHex / bytes_fromHex
+//   构造 / 转换：empty / from_string / to_string / copy
+//   切片拼接：slice / concat / repeat
+//   查找比较：index_of / last_index_of / contains /
+//             equals / compare / starts_with / ends_with
+//   原地修改：fill / reverse / copy_into
+//   编解码：  to_hex / from_hex
 //
-// 所有名字以 bytes_ 前缀（与运行时 bytes_ofString 区分）。
+// 所有名字以 bytes_ 前缀（与运行时 of_string 区分）。
 // ============================================================================
 
-export function bytes_new(n: int): byte[] {
+export function empty(n: int): byte[] {
     var cnt = n
     if cnt < 0 {
         cnt = 0
@@ -20,12 +20,12 @@ export function bytes_new(n: int): byte[] {
     return new byte[](cnt)
 }
 
-export function bytes_fromString(s: string): byte[] {
-    return bytes_ofString(s)
+export function from_string(s: string): byte[] {
+    return of_string(s)
 }
 
 /* 字节数组 -> 字符串（按原始字节，不做编码转换） */
-export function bytes_toString(b: byte[]): string {
+export function to_string(b: byte[]): string {
     if b == nil {
         return ""
     }
@@ -38,7 +38,7 @@ export function bytes_toString(b: byte[]): string {
     return buf.text()
 }
 
-export function bytes_copy(b: byte[]): byte[] {
+export function copy(b: byte[]): byte[] {
     if b == nil {
         return new byte[](0)
     }
@@ -52,7 +52,7 @@ export function bytes_copy(b: byte[]): byte[] {
 }
 
 /* 截取 [start, start+cnt)（越界裁剪） */
-export function bytes_slice(b: byte[], start: int, cnt: int): byte[] {
+export function slice(b: byte[], start: int, cnt: int): byte[] {
     if b == nil {
         return new byte[](0)
     }
@@ -79,7 +79,7 @@ export function bytes_slice(b: byte[], start: int, cnt: int): byte[] {
     return out
 }
 
-export function bytes_concat(a: byte[], b: byte[]): byte[] {
+export function concat(a: byte[], b: byte[]): byte[] {
     var an = 0
     var bn = 0
     if a != nil {
@@ -102,7 +102,7 @@ export function bytes_concat(a: byte[], b: byte[]): byte[] {
     return out
 }
 
-export function bytes_repeat(b: byte[], n: int): byte[] {
+export function repeat(b: byte[], n: int): byte[] {
     if b == nil || n <= 0 {
         return new byte[](0)
     }
@@ -119,7 +119,7 @@ export function bytes_repeat(b: byte[], n: int): byte[] {
     return out
 }
 
-export function bytes_equals(a: byte[], b: byte[]): bool {
+export function equals(a: byte[], b: byte[]): bool {
     if a == nil || b == nil {
         return a == nil && b == nil
     }
@@ -137,7 +137,7 @@ export function bytes_equals(a: byte[], b: byte[]): bool {
 }
 
 /* 字典序比较：a < b 返回 -1，相等 0，a > b 返回 1 */
-export function bytes_compare(a: byte[], b: byte[]): int {
+export function compare(a: byte[], b: byte[]): int {
     var an = 0
     var bn = 0
     if a != nil {
@@ -172,7 +172,7 @@ export function bytes_compare(a: byte[], b: byte[]): int {
 }
 
 /* 子序列首次出现位置（找不到 -1） */
-export function bytes_indexOf(hay: byte[], needle: byte[]): int {
+export function index_of(hay: byte[], needle: byte[]): int {
     if hay == nil || needle == nil {
         return -1
     }
@@ -202,7 +202,7 @@ export function bytes_indexOf(hay: byte[], needle: byte[]): int {
 }
 
 /* 子序列最后一次出现位置 */
-export function bytes_lastIndexOf(hay: byte[], needle: byte[]): int {
+export function last_index_of(hay: byte[], needle: byte[]): int {
     if hay == nil || needle == nil {
         return -1
     }
@@ -231,11 +231,11 @@ export function bytes_lastIndexOf(hay: byte[], needle: byte[]): int {
     return -1
 }
 
-export function bytes_contains(hay: byte[], needle: byte[]): bool {
-    return bytes_indexOf(hay, needle) >= 0
+export function contains(hay: byte[], needle: byte[]): bool {
+    return index_of(hay, needle) >= 0
 }
 
-export function bytes_startsWith(b: byte[], pre: byte[]): bool {
+export function starts_with(b: byte[], pre: byte[]): bool {
     if b == nil || pre == nil {
         return false
     }
@@ -252,7 +252,7 @@ export function bytes_startsWith(b: byte[], pre: byte[]): bool {
     return true
 }
 
-export function bytes_endsWith(b: byte[], suf: byte[]): bool {
+export function ends_with(b: byte[], suf: byte[]): bool {
     if b == nil || suf == nil {
         return false
     }
@@ -271,7 +271,7 @@ export function bytes_endsWith(b: byte[], suf: byte[]): bool {
 }
 
 /* 原地填充 */
-export function bytes_fill(b: byte[], v: int): void {
+export function fill(b: byte[], v: int): void {
     if b == nil {
         return
     }
@@ -283,7 +283,7 @@ export function bytes_fill(b: byte[], v: int): void {
 }
 
 /* 原地反转 */
-export function bytes_reverse(b: byte[]): void {
+export function reverse(b: byte[]): void {
     if b == nil {
         return
     }
@@ -299,7 +299,7 @@ export function bytes_reverse(b: byte[]): void {
 }
 
 /* 把 src 复制进 dst 的 off 位置（越界裁剪），返回写入字节数 */
-export function bytes_copyInto(dst: byte[], off: int, src: byte[]): int {
+export function copy_into(dst: byte[], off: int, src: byte[]): int {
     if dst == nil || src == nil {
         return 0
     }
@@ -323,7 +323,7 @@ export function bytes_copyInto(dst: byte[], off: int, src: byte[]): int {
 }
 
 /* 十六进制文本（小写，无前缀） */
-export function bytes_toHex(b: byte[]): string {
+export function to_hex(b: byte[]): string {
     var table = "0123456789abcdef"
     if b == nil {
         return ""
@@ -340,7 +340,7 @@ export function bytes_toHex(b: byte[]): string {
 }
 
 /* 十六进制文本 -> 字节数组（忽略非法字符，奇数个时丢弃末尾半字节） */
-export function bytes_fromHex(s: string): byte[] {
+export function from_hex(s: string): byte[] {
     var buf = new Buffer()
     var hi = -1
     var i = 0
@@ -369,7 +369,7 @@ export function bytes_fromHex(s: string): byte[] {
 }
 
 /* 统计子序列出现次数（不重叠） */
-export function bytes_count(hay: byte[], needle: byte[]): int {
+export function count(hay: byte[], needle: byte[]): int {
     var n = 0
     if hay == nil || needle == nil || needle.length == 0 {
         return 0

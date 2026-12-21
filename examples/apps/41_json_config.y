@@ -27,9 +27,9 @@ class AppConfig {
         if json_has(text, "name") {
             this.name = json_get(text, "name")
         }
-        this.port = json_getInt(text, "port", this.port)
-        this.workers = json_getInt(text, "workers", this.workers)
-        this.verbose = json_getBool(text, "verbose", this.verbose)
+        this.port = json_get_int(text, "port", this.port)
+        this.workers = json_get_int(text, "workers", this.workers)
+        this.verbose = json_get_bool(text, "verbose", this.verbose)
     }
 
     show(): string {
@@ -56,16 +56,16 @@ function main(): void {
     print("导出 " + text)
 
     var dir = "examples/build/tmp"
-    file_ensureDir_sync(dir)
+    file_ensure_dir_sync(dir)
     var path = path_join(dir, "app.json")
-    file_writeText_sync(path, text)
+    file_write_text_sync(path, text)
     print("写入长度 " + (string)file_size_sync(path))
 
     var loaded = new AppConfig("空")
-    loaded.merge(file_readOr_sync(path, "{}"))
+    loaded.merge(file_read_or_sync(path, "{}"))
     print("重新加载 " + loaded.show())
 
     print("键 " + str_join(json_keys(text), "/"))
-    print("端口 " + (string)json_getInt(text, "port", -1))
-    print("未知键默认 " + (string)json_getInt(text, "timeout", 30))
+    print("端口 " + (string)json_get_int(text, "port", -1))
+    print("未知键默认 " + (string)json_get_int(text, "timeout", 30))
 }

@@ -4,10 +4,10 @@
 // 字段元数据由同包的 meta.y / rt_meta.y 提供；本文件负责
 // 把 @meta 对象与 JSON/YAML 文本互转：
 //
-//   print(json_encodeAny(u))                  // {"id":7,"name":"yi"}
-//   json_decodeInto(text, u)                  // 按字段名填充
-//   print(yaml_encodeAny(u))                  // id: 7 ...
-//   yaml_decodeInto(text, u)
+//   print(json_encode_any(u))                  // {"id":7,"name":"yi"}
+//   json_decode_into(text, u)                  // 按字段名填充
+//   print(yaml_encode_any(u))                  // id: 7 ...
+//   yaml_decode_into(text, u)
 //
 // Map / Set 字段：JSON 里分别是对象与数组，键/元素按元数据里的标签还原；
 // YAML 里值用行内 JSON 语法（limits: {"cpu":4}、tags: ["a","b"]）。
@@ -33,7 +33,7 @@ function meta_boxJson(tag: int, pl: int): string {
         return json_number(pl)
     }
     if tag == 4 {
-        return json_numberF(Memory.bitsF64(pl))
+        return json_number_f(rt_mem_bits_f64(pl))
     }
     if tag == 5 {
         return meta_refJson(pl)
@@ -49,7 +49,7 @@ function meta_refJson(p: int): string {
     if rt_meta_of(p) != 0 {
         return meta_objJson(p)
     }
-    return json_quote(Memory.asString(p))
+    return json_quote(rt_mem_as_string(p))
 }
 
 /* 数组对象（[32]=长度 [48]=数据，元素为 16 字节箱）→ JSON 数组 */
@@ -57,13 +57,13 @@ function meta_arrJson(ap: int): string {
     if ap == 0 {
         return "[]"
     }
-    var n = Memory.load(ap, 32)
-    var data = Memory.load(ap, 48)
+    var n = rt_mem_load(ap, 32)
+    var data = rt_mem_load(ap, 48)
     var items: Vector<string> = []
     var i = 0
     while i < n {
         var box = data + i * 16
-        items.add(meta_boxJson(Memory.load(box, 0), Memory.load(box, 8)))
+        items.add(meta_boxJson(rt_mem_load(box, 0), rt_mem_load(box, 8)))
         i += 1
     }
     return json_array(items)
@@ -76,12 +76,12 @@ function meta_objJson(obj: int): string {
     var pairs: Vector<string> = []
     var i = 0
     while i < n {
-        var nm = rt_meta_fieldName(m, i)
-        var tag = rt_meta_fieldTag(m, i)
+        var nm = rt_meta_field_name(m, i)
+        var tag = rt_meta_field_tag(m, i)
         var v = rt_meta_get(obj, i)
         pairs.add(nm)
         if tag == 2 {
-            pairs.add(json_numberF(Memory.bitsF64(v)))
+            pairs.add(json_number_f(rt_mem_bits_f64(v)))
         } else if tag == 3 {
             if v != 0 {
                 pairs.add("true")
@@ -92,7 +92,7 @@ function meta_objJson(obj: int): string {
             if v == 0 {
                 pairs.add("\"\"")
             } else {
-                pairs.add(json_quote(Memory.asString(v)))
+                pairs.add(json_quote(rt_mem_as_string(v)))
             }
         } else if tag == 5 {
             pairs.add(meta_arrJson(v))
@@ -115,15 +115,15 @@ function meta_mapJson(mp: int): string {
     if mp == 0 {
         return "{}"
     }
-    var cap = Memory.load(mp, 40)
-    var data = Memory.load(mp, 48)
+    var cap = rt_mem_load(mp, 40)
+    var data = rt_mem_load(mp, 48)
     var pairs: Vector<string> = []
     var i = 0
     while i < cap {
         var e = data + i * 32
-        if Memory.load(e, 0) != -1 {
-            pairs.add(meta_boxKey(Memory.load(e, 0), Memory.load(e, 8)))
-            pairs.add(meta_boxJson(Memory.load(e + 16, 0), Memory.load(e + 16, 8)))
+        if rt_mem_load(e, 0) != -1 {
+            pairs.add(meta_boxKey(rt_mem_load(e, 0), rt_mem_load(e, 8)))
+            pairs.add(meta_boxJson(rt_mem_load(e + 16, 0), rt_mem_load(e + 16, 8)))
         }
         i += 1
     }
@@ -135,14 +135,14 @@ function meta_setJson(sp: int): string {
     if sp == 0 {
         return "[]"
     }
-    var cap = Memory.load(sp, 40)
-    var data = Memory.load(sp, 48)
+    var cap = rt_mem_load(sp, 40)
+    var data = rt_mem_load(sp, 48)
     var items: Vector<string> = []
     var i = 0
     while i < cap {
         var e = data + i * 32
-        if Memory.load(e, 0) != -1 {
-            items.add(meta_boxJson(Memory.load(e, 0), Memory.load(e, 8)))
+        if rt_mem_load(e, 0) != -1 {
+            items.add(meta_boxJson(rt_mem_load(e, 0), rt_mem_load(e, 8)))
         }
         i += 1
     }
@@ -155,7 +155,7 @@ function meta_boxKey(tag: int, pl: int): string {
         if pl == 0 {
             return ""
         }
-        return Memory.asString(pl)
+        return rt_mem_as_string(pl)
     }
     if tag == 1 {
         if pl != 0 {
@@ -164,14 +164,14 @@ function meta_boxKey(tag: int, pl: int): string {
         return "false"
     }
     if tag == 4 {
-        return json_numberF(Memory.bitsF64(pl))
+        return json_number_f(rt_mem_bits_f64(pl))
     }
     return json_number(pl)
 }
 
 /* 反射版 JSON 编码：obj 必须是 @meta 标注类型的实例 */
-export function meta_encodeJson(obj: any): string {
-    var p = Memory.ptr(obj)
+export function meta_encode_json(obj: any): string {
+    var p = rt_mem_ptr(obj)
     if p == 0 {
         return "null"
     }
@@ -186,18 +186,18 @@ export function meta_encodeJson(obj: any): string {
 /* 构造 16 字节装箱值：[0]=标签 [8]=载荷 */
 function meta_box(tag: int, payload: int): int {
     var p = rt_alloc(16)
-    Memory.store(p, 0, tag)
-    Memory.store(p, 8, payload)
+    rt_mem_store(p, 0, tag)
+    rt_mem_store(p, 8, payload)
     return p
 }
 
 /* 按标签把文本解析成装箱值（JSON 键 / 非字符串元素） */
 function meta_boxOfText(tag: int, txt: string): int {
     if tag == 4 {
-        return meta_box(5, Memory.ptr(txt))
+        return meta_box(5, rt_mem_ptr(txt))
     }
     if tag == 2 {
-        return meta_box(4, Memory.f64Bits(txt.toFloat()))
+        return meta_box(4, rt_mem_f64_bits(txt.toFloat()))
     }
     if tag == 3 {
         if txt == "true" {
@@ -220,17 +220,17 @@ function meta_fillMap(mp: int, inner: string, keyTag: int, valTag: int): void {
         var kb = meta_boxOfText(keyTag, kt)
         var vb = 0
         if valTag == 4 {
-            vb = meta_box(5, Memory.ptr(json_get(inner, kt)))
+            vb = meta_box(5, rt_mem_ptr(json_get(inner, kt)))
         } else if valTag == 2 {
-            vb = meta_box(4, Memory.f64Bits(json_getFloat(inner, kt, 0.0)))
+            vb = meta_box(4, rt_mem_f64_bits(json_get_float(inner, kt, 0.0)))
         } else if valTag == 3 {
-            if json_getBool(inner, kt, false) {
+            if json_get_bool(inner, kt, false) {
                 vb = meta_box(1, 1)
             } else {
                 vb = meta_box(1, 0)
             }
         } else if valTag == 0 || valTag == 1 {
-            vb = meta_box(2, json_getInt(inner, kt, 0))
+            vb = meta_box(2, json_get_int(inner, kt, 0))
         }
         if vb != 0 {
             rt_map_put(mp, kb, vb)
@@ -241,12 +241,12 @@ function meta_fillMap(mp: int, inner: string, keyTag: int, valTag: int): void {
 
 /* JSON 数组 → Set（元素按 elemTag） */
 function meta_fillSet(sp: int, inner: string, elemTag: int): void {
-    var toks = json_arrayTokens(inner)
+    var toks = json_array_tokens(inner)
     var i = 0
     while i < toks.length {
         var t = toks[i]
-        if json_tokIsStr(t) {
-            rt_set_put(sp, meta_box(5, Memory.ptr(json_tokString(t))))
+        if json_tok_is_str(t) {
+            rt_set_put(sp, meta_box(5, rt_mem_ptr(json_tok_string(t))))
         } else {
             rt_set_put(sp, meta_boxOfText(elemTag, t))
         }
@@ -263,41 +263,41 @@ function meta_fillJson(text: string, obj: int): bool {
     var n = rt_meta_count(m)
     var i = 0
     while i < n {
-        var nm = rt_meta_fieldName(m, i)
-        var tag = rt_meta_fieldTag(m, i)
+        var nm = rt_meta_field_name(m, i)
+        var tag = rt_meta_field_tag(m, i)
         if json_has(text, nm) {
             if tag == 2 {
-                rt_meta_set(obj, i, Memory.f64Bits(json_getFloat(text, nm, 0.0)))
+                rt_meta_set(obj, i, rt_mem_f64_bits(json_get_float(text, nm, 0.0)))
             } else if tag == 3 {
-                if json_getBool(text, nm, false) {
+                if json_get_bool(text, nm, false) {
                     rt_meta_set(obj, i, 1)
                 } else {
                     rt_meta_set(obj, i, 0)
                 }
             } else if tag == 4 {
-                rt_meta_set(obj, i, Memory.ptr(json_get(text, nm)))
+                rt_meta_set(obj, i, rt_mem_ptr(json_get(text, nm)))
             } else if tag == 8 {
                 var cur = rt_meta_get(obj, i)
-                if !json_isString(text, nm) && cur != 0 && rt_meta_of(cur) != 0 {
-                    meta_fillJson(json_getRaw(text, nm), cur)
-                } else if json_isString(text, nm) {
-                    rt_meta_set(obj, i, Memory.ptr(json_get(text, nm)))
+                if !json_is_string(text, nm) && cur != 0 && rt_meta_of(cur) != 0 {
+                    meta_fillJson(json_get_raw(text, nm), cur)
+                } else if json_is_string(text, nm) {
+                    rt_meta_set(obj, i, rt_mem_ptr(json_get(text, nm)))
                 }
             } else if tag == 6 {
                 /* 映射：按 JSON 对象的键值插入/覆盖（值为标量/字符串） */
                 var mp = rt_meta_get(obj, i)
-                if mp != 0 && !json_isString(text, nm) {
-                    meta_fillMap(mp, json_getRaw(text, nm),
-                                 rt_meta_fieldElem(m, i), rt_meta_fieldElem2(m, i))
+                if mp != 0 && !json_is_string(text, nm) {
+                    meta_fillMap(mp, json_get_raw(text, nm),
+                                 rt_meta_field_elem(m, i), rt_meta_field_elem2(m, i))
                 }
             } else if tag == 7 {
                 /* 集合：把 JSON 数组元素加入集合（天然去重） */
                 var sp = rt_meta_get(obj, i)
-                if sp != 0 && !json_isString(text, nm) {
-                    meta_fillSet(sp, json_getRaw(text, nm), rt_meta_fieldElem(m, i))
+                if sp != 0 && !json_is_string(text, nm) {
+                    meta_fillSet(sp, json_get_raw(text, nm), rt_meta_field_elem(m, i))
                 }
             } else if tag != 5 {
-                rt_meta_set(obj, i, json_getInt(text, nm, 0))
+                rt_meta_set(obj, i, json_get_int(text, nm, 0))
             }
         }
         i += 1
@@ -306,8 +306,8 @@ function meta_fillJson(text: string, obj: int): bool {
 }
 
 /* 反射版 JSON 解码：按字段名从 JSON 顶层填充 obj，返回是否成功 */
-export function meta_decodeJson(text: string, obj: any): bool {
-    var p = Memory.ptr(obj)
+export function meta_decode_json(text: string, obj: any): bool {
+    var p = rt_mem_ptr(obj)
     if p == 0 {
         return false
     }
@@ -317,8 +317,8 @@ export function meta_decodeJson(text: string, obj: any): bool {
 /* ---------------------------------------------------------------- YAML */
 
 /* 反射版 YAML 编码（按 JSON 结构转 YAML 子集） */
-export function meta_encodeYaml(obj: any): string {
-    return yaml_fromJson(meta_encodeJson(obj))
+export function meta_encode_yaml(obj: any): string {
+    return yaml_from_json(meta_encode_json(obj))
 }
 
 /* 按 YAML 顶层键填充对象（Map/Set 字段的值是行内 JSON 语法，直接复用 JSON 解析） */
@@ -330,32 +330,32 @@ function meta_fillYaml(text: string, obj: int): bool {
     var n = rt_meta_count(m)
     var i = 0
     while i < n {
-        var nm = rt_meta_fieldName(m, i)
-        var tag = rt_meta_fieldTag(m, i)
+        var nm = rt_meta_field_name(m, i)
+        var tag = rt_meta_field_tag(m, i)
         if yaml_has(text, nm) {
             if tag == 2 {
-                rt_meta_set(obj, i, Memory.f64Bits(yaml_getFloat(text, nm, 0.0)))
+                rt_meta_set(obj, i, rt_mem_f64_bits(yaml_get_float(text, nm, 0.0)))
             } else if tag == 3 {
-                if yaml_getBool(text, nm, false) {
+                if yaml_get_bool(text, nm, false) {
                     rt_meta_set(obj, i, 1)
                 } else {
                     rt_meta_set(obj, i, 0)
                 }
             } else if tag == 4 {
-                rt_meta_set(obj, i, Memory.ptr(yaml_get(text, nm)))
+                rt_meta_set(obj, i, rt_mem_ptr(yaml_get(text, nm)))
             } else if tag == 6 {
                 var mp = rt_meta_get(obj, i)
                 if mp != 0 {
                     meta_fillMap(mp, yaml_get(text, nm),
-                                 rt_meta_fieldElem(m, i), rt_meta_fieldElem2(m, i))
+                                 rt_meta_field_elem(m, i), rt_meta_field_elem2(m, i))
                 }
             } else if tag == 7 {
                 var sp = rt_meta_get(obj, i)
                 if sp != 0 {
-                    meta_fillSet(sp, yaml_get(text, nm), rt_meta_fieldElem(m, i))
+                    meta_fillSet(sp, yaml_get(text, nm), rt_meta_field_elem(m, i))
                 }
             } else if tag != 5 && tag != 8 {
-                rt_meta_set(obj, i, yaml_getInt(text, nm, 0))
+                rt_meta_set(obj, i, yaml_get_int(text, nm, 0))
             }
         }
         i += 1
@@ -364,8 +364,8 @@ function meta_fillYaml(text: string, obj: int): bool {
 }
 
 /* 反射版 YAML 解码（嵌套对象用缩进子块，暂不填充） */
-export function meta_decodeYaml(text: string, obj: any): bool {
-    var p = Memory.ptr(obj)
+export function meta_decode_yaml(text: string, obj: any): bool {
+    var p = rt_mem_ptr(obj)
     if p == 0 {
         return false
     }
@@ -376,21 +376,21 @@ export function meta_decodeYaml(text: string, obj: any): bool {
 /* ---------------------------------------------------------------- 公共入口 */
 
 /* 反射版 JSON 编码：obj 必须是 @meta 标注类型的实例 */
-export function json_encodeAny(obj: any): string {
-    return meta_encodeJson(obj)
+export function json_encode_any(obj: any): string {
+    return meta_encode_json(obj)
 }
 
 /* 反射版 JSON 解码：按字段名从 JSON 顶层填充 obj */
-export function json_decodeInto(text: string, obj: any): bool {
-    return meta_decodeJson(text, obj)
+export function json_decode_into(text: string, obj: any): bool {
+    return meta_decode_json(text, obj)
 }
 
 /* 反射版 YAML 编码 */
-export function yaml_encodeAny(obj: any): string {
-    return meta_encodeYaml(obj)
+export function yaml_encode_any(obj: any): string {
+    return meta_encode_yaml(obj)
 }
 
 /* 反射版 YAML 解码 */
-export function yaml_decodeInto(text: string, obj: any): bool {
-    return meta_decodeYaml(text, obj)
+export function yaml_decode_into(text: string, obj: any): bool {
+    return meta_decode_yaml(text, obj)
 }

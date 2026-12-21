@@ -21,7 +21,7 @@ export function rt_print_cstr(p: int): void {
 export function rt_print_nl(): void {
     if g_nl_buf == 0 {
         g_nl_buf = rt_plat_alloc(1)
-        Memory.store8(g_nl_buf, 0, 10)
+        rt_mem_store8(g_nl_buf, 0, 10)
     }
     rt_write(-11, g_nl_buf, 1)
 }
@@ -35,8 +35,8 @@ export function rt_print_value_d(box: int, depth: int): void {
         rt_write_out("nil")
         return
     }
-    var tag = Memory.load(box, 0)
-    var v = Memory.load(box, 8)
+    var tag = rt_mem_load(box, 0)
+    var v = rt_mem_load(box, 8)
     if tag == RtTag.Nil {
         rt_write_out("nil")
         return
@@ -56,7 +56,7 @@ export function rt_print_value_d(box: int, depth: int): void {
         return
     }
     if tag == RtTag.Float {
-        var d = Memory.bitsF64(v)
+        var d = rt_mem_bits_f64(v)
         var sf = String.fromFloat(d)
         rt_print_str(sf)
         rt_release(sf)
@@ -66,15 +66,15 @@ export function rt_print_value_d(box: int, depth: int): void {
         rt_write_out("nil")
         return
     }
-    var kind = Memory.load(v, 24)
+    var kind = rt_mem_load(v, 24)
     if kind == RtKind.String {
         rt_print_str(v)
         return
     }
     if kind == RtKind.Vector {
         rt_write_out("[")
-        var n = Memory.load(v, 32)
-        var d2 = Memory.load(v, 48)
+        var n = rt_mem_load(v, 32)
+        var d2 = rt_mem_load(v, 48)
         var i = 0
         while i < n {
             if i > 0 {
@@ -88,12 +88,12 @@ export function rt_print_value_d(box: int, depth: int): void {
     }
     if kind == RtKind.Map {
         rt_write_out("{")
-        var c3 = Memory.load(v, 40)
-        var d3 = Memory.load(v, 48)
+        var c3 = rt_mem_load(v, 40)
+        var d3 = rt_mem_load(v, 48)
         var first = 1
         var i3 = 0
         while i3 < c3 {
-            if Memory.load(d3, i3 * 32) != -1 {
+            if rt_mem_load(d3, i3 * 32) != -1 {
                 if first == 0 {
                     rt_write_out(", ")
                 }
@@ -109,12 +109,12 @@ export function rt_print_value_d(box: int, depth: int): void {
     }
     if kind == RtKind.Set {
         rt_write_out("Set{")
-        var c4 = Memory.load(v, 40)
-        var d4 = Memory.load(v, 48)
+        var c4 = rt_mem_load(v, 40)
+        var d4 = rt_mem_load(v, 48)
         var first4 = 1
         var i4 = 0
         while i4 < c4 {
-            if Memory.load(d4, i4 * 32) != -1 {
+            if rt_mem_load(d4, i4 * 32) != -1 {
                 if first4 == 0 {
                     rt_write_out(", ")
                 }
@@ -128,7 +128,7 @@ export function rt_print_value_d(box: int, depth: int): void {
     }
     if kind == RtKind.Buffer {
         rt_write_out("<Buffer len=")
-        rt_print_str(String.fromInt(Memory.load(v, 32)))
+        rt_print_str(String.fromInt(rt_mem_load(v, 32)))
         rt_write_out(">")
         return
     }
@@ -137,13 +137,13 @@ export function rt_print_value_d(box: int, depth: int): void {
         return
     }
     if kind == RtKind.Error {
-        var nm = Memory.load(v, 56)
+        var nm = rt_mem_load(v, 56)
         if nm != 0 {
             rt_print_cstr(nm)
         } else {
             rt_write_out("Error")
         }
-        var msg = Memory.load(v, 32)
+        var msg = rt_mem_load(v, 32)
         if msg != 0 {
             rt_write_out("(")
             rt_print_str(msg)

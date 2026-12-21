@@ -8,7 +8,7 @@ export function path_sep(): string {
 }
 
 /* Windows 绝对路径：C:\... 或 \\server\share，或 / 开头 */
-export function path_isAbs(p: string): bool {
+export function path_is_abs(p: string): bool {
     if p.length == 0 {
         return false
     }
@@ -27,9 +27,9 @@ export function path_isAbs(p: string): bool {
 
 /* Windows 用户主目录 */
 export function path_home(): string {
-    var h = os.getenv("USERPROFILE")
+    var h = rt_os_getenv("USERPROFILE")
     if h.length == 0 {
-        h = os.getenv("HOMEDRIVE") + os.getenv("HOMEPATH")
+        h = rt_os_getenv("HOMEDRIVE") + rt_os_getenv("HOMEPATH")
     }
     return h
 }

@@ -1,6 +1,6 @@
 // 22 字符串拼装：Buffer 累加、格式化表格、JSON 片段
 function pad(s: string, width: int): string {
-    return str_padRight(s, width, " ")
+    return str_pad_right(s, width, " ")
 }
 
 function main(): void {
@@ -34,8 +34,8 @@ function main(): void {
     }
 
     // 手上的字符串工具组合
-    print(str_padCenter("标题", 20, "="))
-    print(str_padCenter(str_upper("done"), 20, "*"))
+    print(str_pad_center("标题", 20, "="))
+    print(str_pad_center(str_upper("done"), 20, "*"))
 
     // 拼接 CSV 与 JSON 片段
     var csv = str_join(["a", "b", "c"], ",")

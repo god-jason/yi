@@ -103,6 +103,11 @@ gcc $CFLAGS -Isrc -Iruntime src/*.c -L. -lyirt -o by.exe
   数组/映射字面量、**Lambda 与捕获闭包**
 - 类型：泛型（单态化）、`Ptr<T>` 概形、`struct` 固定布局检查
 
+> stage-0 仍保留早期的内建命名空间（`Math` / `Number` / `Date` / `Timer` / `os` / `File` /
+> `Memory` / `Sys`），因为它是固定不动的种子编译器。正式编译器源码已改用运行时函数名
+> （`rt_os_*` / `rt_file_*` / `rt_mem_*`），`src/sema.c` 里为这些名字登记了指向同一 C
+> 符号的**兼容别名**，保证 stage-0 能编译新版编译器源码。
+
 ## 五、测试
 
 ```bash

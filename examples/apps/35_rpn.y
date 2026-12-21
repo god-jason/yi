@@ -33,7 +33,7 @@ class Rpn {
             var c = tok.charCodeAt(0)
             var isNum = (c >= 48 && c <= 57) || (c == 45 && tok.length > 1)
             if isNum {
-                this.push(Number.parseFloat(tok))
+                this.push(parse_float(tok))
                 continue
             }
             if tok == "+" || tok == "-" || tok == "*" || tok == "/" {

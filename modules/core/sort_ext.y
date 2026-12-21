@@ -2,17 +2,17 @@
 // YI 标准库 —— sort
 //
 // 排序与二分查找（平台无关，插入排序实现，稳定且结果确定）：
-//   sort_ints / sort_intsInPlace / sort_intsDesc     整数
-//   sort_floats / sort_floatsInPlace                 浮点
-//   sort_strings / sort_stringsInPlace / sort_stringsDesc  字符串
-//   sort_intsBy / sort_stringsBy                     自定义比较
-//   sort_binarySearchInts / sort_binarySearchStrings 二分查找
-//   sort_isSortedInts / sort_isSortedStrings         有序判定
+//   arr_sort / arr_sort_in_place / arr_sort_desc     整数
+//   arr_sort_floats / arr_sort_floats_in_place                 浮点
+//   arr_sort_strings / arr_sort_strings_in_place / arr_sort_strings_desc  字符串
+//   arr_sort_by / arr_sort_strings_by                     自定义比较
+//   arr_binary_search / arr_binary_search_str 二分查找
+//   arr_is_sorted / arr_is_sorted_str         有序判定
 //
 // 所有名字以 sort_ 前缀；InPlace 版本原地修改并返回 void。
 // ============================================================================
 
-function sort_insertInt(xs: Vector<int>, v: int): void {
+function arr_insert(xs: Vector<int>, v: int): void {
     var pos = xs.length
     var k = 0
     while k < xs.length {
@@ -25,7 +25,7 @@ function sort_insertInt(xs: Vector<int>, v: int): void {
     xs.insert(pos, v)
 }
 
-function sort_insertString(xs: Vector<string>, v: string): void {
+function arr_insert_str(xs: Vector<string>, v: string): void {
     var pos = xs.length
     var k = 0
     while k < xs.length {
@@ -39,18 +39,18 @@ function sort_insertString(xs: Vector<string>, v: string): void {
 }
 
 /* 返回新的升序整数数组 */
-export function sort_ints(xs: Vector<int>): Vector<int> {
+export function arr_sort(xs: Vector<int>): Vector<int> {
     var out: Vector<int> = []
     var i = 0
     while i < xs.length {
-        sort_insertInt(out, xs[i])
+        arr_insert(out, xs[i])
         i += 1
     }
     return out
 }
 
 /* 原地升序 */
-export function sort_intsInPlace(xs: Vector<int>): void {
+export function arr_sort_in_place(xs: Vector<int>): void {
     var i = 1
     while i < xs.length {
         var v = xs[i]
@@ -65,7 +65,7 @@ export function sort_intsInPlace(xs: Vector<int>): void {
 }
 
 /* 降序 */
-export function sort_intsDesc(xs: Vector<int>): Vector<int> {
+export function arr_sort_desc(xs: Vector<int>): Vector<int> {
     var out: Vector<int> = []
     var i = 0
     while i < xs.length {
@@ -86,7 +86,7 @@ export function sort_intsDesc(xs: Vector<int>): Vector<int> {
 }
 
 /* 返回新的升序浮点数组 */
-export function sort_floats(xs: Vector<float>): Vector<float> {
+export function arr_sort_floats(xs: Vector<float>): Vector<float> {
     var out: Vector<float> = []
     var i = 0
     while i < xs.length {
@@ -106,7 +106,7 @@ export function sort_floats(xs: Vector<float>): Vector<float> {
     return out
 }
 
-export function sort_floatsInPlace(xs: Vector<float>): void {
+export function arr_sort_floats_in_place(xs: Vector<float>): void {
     var i = 1
     while i < xs.length {
         var v = xs[i]
@@ -121,17 +121,17 @@ export function sort_floatsInPlace(xs: Vector<float>): void {
 }
 
 /* 返回新的升序字符串数组（字典序） */
-export function sort_strings(xs: Vector<string>): Vector<string> {
+export function arr_sort_strings(xs: Vector<string>): Vector<string> {
     var out: Vector<string> = []
     var i = 0
     while i < xs.length {
-        sort_insertString(out, xs[i])
+        arr_insert_str(out, xs[i])
         i += 1
     }
     return out
 }
 
-export function sort_stringsInPlace(xs: Vector<string>): void {
+export function arr_sort_strings_in_place(xs: Vector<string>): void {
     var i = 1
     while i < xs.length {
         var v = xs[i]
@@ -145,7 +145,7 @@ export function sort_stringsInPlace(xs: Vector<string>): void {
     }
 }
 
-export function sort_stringsDesc(xs: Vector<string>): Vector<string> {
+export function arr_sort_strings_desc(xs: Vector<string>): Vector<string> {
     var out: Vector<string> = []
     var i = 0
     while i < xs.length {
@@ -166,7 +166,7 @@ export function sort_stringsDesc(xs: Vector<string>): Vector<string> {
 }
 
 /* 自定义比较（less(a,b) 为 true 表示 a 排在 b 前） */
-export function sort_intsBy(xs: Vector<int>, less: function(int, int): bool): void {
+export function arr_sort_by(xs: Vector<int>, less: function(int, int): bool): void {
     var i = 1
     while i < xs.length {
         var v = xs[i]
@@ -180,7 +180,7 @@ export function sort_intsBy(xs: Vector<int>, less: function(int, int): bool): vo
     }
 }
 
-export function sort_stringsBy(xs: Vector<string>, less: function(string, string): bool): void {
+export function arr_sort_strings_by(xs: Vector<string>, less: function(string, string): bool): void {
     var i = 1
     while i < xs.length {
         var v = xs[i]
@@ -195,7 +195,7 @@ export function sort_stringsBy(xs: Vector<string>, less: function(string, string
 }
 
 /* 有序数组二分查找，返回下标（找不到 -1） */
-export function sort_binarySearchInts(sorted: Vector<int>, v: int): int {
+export function arr_binary_search(sorted: Vector<int>, v: int): int {
     var lo = 0
     var hi = sorted.length - 1
     while lo <= hi {
@@ -213,7 +213,7 @@ export function sort_binarySearchInts(sorted: Vector<int>, v: int): int {
 }
 
 /* 有序数组的插入点（第一个 >= v 的下标） */
-export function sort_lowerBoundInts(sorted: Vector<int>, v: int): int {
+export function arr_lower_bound(sorted: Vector<int>, v: int): int {
     var lo = 0
     var hi = sorted.length
     while lo < hi {
@@ -227,7 +227,7 @@ export function sort_lowerBoundInts(sorted: Vector<int>, v: int): int {
     return lo
 }
 
-export function sort_binarySearchStrings(sorted: Vector<string>, v: string): int {
+export function arr_binary_search_str(sorted: Vector<string>, v: string): int {
     var lo = 0
     var hi = sorted.length - 1
     while lo <= hi {
@@ -244,7 +244,7 @@ export function sort_binarySearchStrings(sorted: Vector<string>, v: string): int
     return -1
 }
 
-export function sort_isSortedInts(xs: Vector<int>): bool {
+export function arr_is_sorted(xs: Vector<int>): bool {
     var i = 1
     while i < xs.length {
         if xs[i] < xs[i - 1] {
@@ -255,7 +255,7 @@ export function sort_isSortedInts(xs: Vector<int>): bool {
     return true
 }
 
-export function sort_isSortedStrings(xs: Vector<string>): bool {
+export function arr_is_sorted_str(xs: Vector<string>): bool {
     var i = 1
     while i < xs.length {
         if xs[i] < xs[i - 1] {

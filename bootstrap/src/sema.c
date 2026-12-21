@@ -883,6 +883,38 @@ Sema *sema_new(Arena *a, SourceFile *sf, bool color) {
         def_builtin_fn(S, "Set.from", "yi_set_from", S->t_any, (const char *[]){"a"}, 1);
         def_builtin_fn(S, "Vector.from", "yi_array_from", S->t_any, (const char *[]){"a"}, 1);
     }
+
+    /* 运行时函数名的兼容别名
+     * 正式编译器源码已改用运行时函数名（rt_os_* / rt_mem_*），
+     * 初代编译器按名字解析内建，这里把新名字映射到同一 C 符号。 */
+    {
+        const char *anps[] = {"s"};
+        const char *anpss[] = {"s", "s"};
+        const char *anpi[] = {"i"};
+        const char *anpf[] = {"f"};
+        def_builtin_fn(S, "rt_os_argc", "yi_os_argc", S->t_i64, NULL, 0);
+        def_builtin_fn(S, "rt_os_argv", "yi_os_argv", S->t_string, anpi, 1);
+        def_builtin_fn(S, "rt_os_getenv", "yi_os_getenv", S->t_string, anps, 1);
+        def_builtin_fn(S, "rt_os_getcwd", "yi_os_getcwd", S->t_string, NULL, 0);
+        def_builtin_fn(S, "rt_os_getpid", "yi_os_getpid", S->t_i32, NULL, 0);
+        def_builtin_fn(S, "rt_os_exit", "yi_os_exit", S->t_void, anpi, 1);
+        def_builtin_fn(S, "rt_os_run", "yi_os_run", S->t_i64, anps, 1);
+        def_builtin_fn(S, "rt_os_setenv", "yi_os_setenv", S->t_bool, anpss, 2);
+        def_builtin_fn(S, "rt_os_mkdir", "yi_os_mkdir", S->t_bool, anps, 1);
+        def_builtin_fn(S, "rt_mem_f64_bits", "yi_f64_bits", S->t_i64, anpf, 1);
+        def_builtin_fn(S, "rt_file_exists", "yi_file_exists", S->t_i64, anps, 1);
+        def_builtin_fn(S, "rt_file_read_all_path", "yi_file_read_all_path", S->t_string, anps, 1);
+        def_builtin_fn(S, "rt_file_write_text", "yi_file_write_text", S->t_void, anpss, 2);
+        def_builtin_fn(S, "rt_file_append_text", "yi_file_append_text", S->t_void, anpss, 2);
+        def_builtin_fn(S, "rt_file_remove", "yi_file_remove", S->t_i64, anps, 1);
+        def_builtin_fn(S, "rt_file_size", "yi_file_size", S->t_i64, anps, 1);
+        def_builtin_fn(S, "rt_file_list", "yi_file_list", S->t_string, anps, 1);
+        def_builtin_fn(S, "rt_file_read_bytes", "yi_file_read_bytes", type_from_code(S, "R"), anps, 1);
+        def_builtin_fn(S, "rt_file_write_bytes", "yi_file_write_bytes", S->t_void,
+                       (const char *[]){"s", "R"}, 2);
+        def_builtin_fn(S, "rt_file_append_bytes", "yi_file_append_bytes", S->t_void,
+                       (const char *[]){"s", "R"}, 2);
+    }
     return S;
 }
 

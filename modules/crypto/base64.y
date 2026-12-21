@@ -1,11 +1,12 @@
 // ============================================================================
-// YI 标准库 —— encoding/base64
+// YI 标准库 —— crypto/base64
 //
-// 标准 Base64（RFC 4648）编解码，只依赖字符串逐字节访问：
+// 标准 Base64（RFC 4648）与十六进制编解码，只依赖字符串逐字节访问：
 //   base64_encode(s)       文本 -> Base64 文本
 //   base64_decode(s)       Base64 文本 -> 原始文本（非法字符忽略）
 //   hex_encode(s)          文本 -> 十六进制
 //   hex_decode(s)          十六进制 -> 文本
+//   hex_encode_bytes(b)    字节数组 -> 十六进制（摘要输出用）
 // ============================================================================
 
 export function base64_alphabet(): string {
@@ -97,7 +98,7 @@ export function hex_encode(s: string): string {
     return out
 }
 
-export function base64_hexValue(c: int): int {
+export function base64_hex_value(c: int): int {
     if c >= 48 && c <= 57 {
         return c - 48
     }
@@ -115,7 +116,7 @@ export function hex_decode(s: string): string {
     var hi = -1
     var i = 0
     while i < s.length {
-        var v = base64_hexValue(s.charCodeAt(i))
+        var v = base64_hex_value(s.charCodeAt(i))
         i += 1
         if v < 0 {
             continue
@@ -128,4 +129,20 @@ export function hex_decode(s: string): string {
         }
     }
     return buf.text()
+}
+
+/* 字节数组 -> 十六进制文本 */
+export function hex_encode_bytes(b: byte[]): string {
+    var digits = "0123456789abcdef"
+    var out = ""
+    if b == nil {
+        return out
+    }
+    var i = 0
+    while i < b.length {
+        var v = b[i] & 255
+        out = out + digits.substring((v >> 4) & 15, 1) + digits.substring(v & 15, 1)
+        i += 1
+    }
+    return out
 }

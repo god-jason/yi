@@ -27,7 +27,7 @@ function parseRow(line: string): Row {
         dept = cells[1]
     }
     if cells.length > 2 {
-        salary = Number.parseInt(cells[2])
+        salary = atoi(cells[2])
     }
     return new Row(name, dept, salary)
 }
@@ -44,8 +44,8 @@ function main(): void {
 
     var total = 0
     for r in rows {
-        print("  " + str_padRight(r.name, 6, " ") + str_padRight(r.dept, 6, " ") +
-              str_padLeft((string)r.salary, 7, " "))
+        print("  " + str_pad_right(r.name, 6, " ") + str_pad_right(r.dept, 6, " ") +
+              str_pad_left((string)r.salary, 7, " "))
         total += r.salary
     }
     print("薪资合计 " + (string)total)
@@ -83,8 +83,8 @@ function main(): void {
         out = out + r.text() + "\n"
     }
     var path = "examples/build/tmp/report.csv"
-    file_ensureDir_sync("examples/build/tmp")
-    file_writeText_sync(path, out)
-    print("写文件行数 " + (string)file_lineCount_sync(path))
-    print("文件里含研发 " + (string)(file_readOr_sync(path, "").contains("研发")))
+    file_ensure_dir_sync("examples/build/tmp")
+    file_write_text_sync(path, out)
+    print("写文件行数 " + (string)file_line_count_sync(path))
+    print("文件里含研发 " + (string)(file_read_or_sync(path, "").contains("研发")))
 }

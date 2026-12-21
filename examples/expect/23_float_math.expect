@@ -5,7 +5,7 @@
 减法 0.25
 floor 2 ceil 3 round 3
 sqrt(2) 1.41421
-pow(2,0.5) 1
+pow(2,0.5) 1.41421
 log(e) 1 log10(1000) 3
 roundTo 3.142
 牛顿迭代 sqrt(2) 1.41421

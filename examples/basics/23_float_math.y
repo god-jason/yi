@@ -4,19 +4,19 @@ function main(): void {
     var b = 0.2
     var sum = a + b
     print("0.1+0.2 = " + (string)sum)
-    print("近似等于 0.3 " + (string)math_near(sum, 0.3, 0.0000001))
+    print("近似等于 0.3 " + (string)near(sum, 0.3, 0.0000001))
 
     print("除法 " + (string)(7.0 / 2.0))
     print("乘法 " + (string)(1.5 * 1.5))
     print("减法 " + (string)(1.0 - 0.75))
 
-    print("floor " + (string)Math.floor(2.7) + " ceil " + (string)Math.ceil(2.1) +
-          " round " + (string)Math.round(2.5))
-    print("sqrt(2) " + (string)Math.sqrt(2.0))
-    print("pow(2,0.5) " + (string)Math.pow(2.0, 0.5))
-    print("log(e) " + (string)Math.log(2.718281828) + " log10(1000) " + (string)Math.log10(1000.0))
+    print("floor " + (string)floor(2.7) + " ceil " + (string)ceil(2.1) +
+          " round " + (string)round(2.5))
+    print("sqrt(2) " + (string)sqrt(2.0))
+    print("pow(2,0.5) " + (string)pow(2.0, 0.5))
+    print("log(e) " + (string)log(2.718281828) + " log10(1000) " + (string)log10(1000.0))
 
-    print("roundTo " + (string)math_roundTo(3.14159265, 3))
+    print("roundTo " + (string)round_to(3.14159265, 3))
 
     // 牛顿迭代求平方根
     var target = 2.0

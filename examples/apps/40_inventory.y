@@ -17,8 +17,8 @@ class Item {
     }
 
     text(): string {
-        return str_padRight(this.sku, 8, " ") + str_padRight(this.name, 8, " ") +
-               str_padLeft((string)this.qty, 5, " ") + str_padLeft((string)this.price, 6, " ")
+        return str_pad_right(this.sku, 8, " ") + str_pad_right(this.name, 8, " ") +
+               str_pad_left((string)this.qty, 5, " ") + str_pad_left((string)this.price, 6, " ")
     }
 }
 

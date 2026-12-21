@@ -13,9 +13,9 @@
 //   RawCodec         恒等（"raw" 或空名字：原样直通）
 //
 // 注册表与转码：
-//   encoding_encoder(name) / encoding_decoder(name)
-//   encoding_transcode(from, to, text)   例如 base64 → raw、json → yaml
-//   encoding_formats()                   已注册的格式名
+//   encoder_for(name) / decoder_for(name)
+//   transcode(from, to, text)   例如 base64 → raw、json → yaml
+//   formats()                   已注册的格式名
 //
 // 结构化（对象/数组）的 JSON 与 YAML 工具分别在 json.y / yaml.y 中。
 // ============================================================================
@@ -33,7 +33,7 @@ export interface Decoder {
 /* ------------------------------------------------------------ 工具 */
 
 /* 追加一个 Unicode 码点的 UTF-8 编码 */
-export function encoding_utf8(buf: Buffer, cp: int): void {
+export function write_utf8(buf: Buffer, cp: int): void {
     if cp < 128 {
         buf.writeUint8(cp)
     } else if cp < 2048 {
@@ -51,7 +51,7 @@ export function encoding_utf8(buf: Buffer, cp: int): void {
     }
 }
 
-export function encoding_hexVal(c: int): int {
+export function hex_val(c: int): int {
     if c >= 48 && c <= 57 {
         return c - 48
     }
@@ -65,7 +65,7 @@ export function encoding_hexVal(c: int): int {
 }
 
 /* 去掉首尾空白（空格/制表/回车/换行） */
-export function encoding_trim(s: string): string {
+export function trim_text(s: string): string {
     var a = 0
     var b = s.length
     while a < b {
@@ -136,7 +136,7 @@ export class JsonStringCodec {
 
     /* JSON 字符串字面量 → 文本；非字符串输入按原样（去首尾空白）返回 */
     decode(text: string): string {
-        var s = encoding_trim(text)
+        var s = trim_text(text)
         var out = new Buffer()
         var i = 0
         var n = s.length
@@ -162,14 +162,14 @@ export class JsonStringCodec {
                         var cp = 0
                         var k = i + 2
                         while k < i + 6 {
-                            var h = encoding_hexVal(s.charCodeAt(k))
+                            var h = hex_val(s.charCodeAt(k))
                             if h < 0 {
                                 h = 0
                             }
                             cp = cp * 16 + h
                             k += 1
                         }
-                        encoding_utf8(out, cp)
+                        write_utf8(out, cp)
                         i += 6
                     } else {
                         out.writeUint8(e)
@@ -222,7 +222,7 @@ export class YamlScalarCodec {
         }
         var needQuote = false
         /* 看起来像数字/布尔的字符串必须加引号，否则读回来会丢类型 */
-        if yaml_isBareScalar(text) {
+        if yaml_is_bare_scalar(text) {
             needQuote = true
         }
         var c0 = text.charCodeAt(0)
@@ -284,7 +284,7 @@ export class YamlScalarCodec {
             }
             return out
         }
-        var t = encoding_trim(s)
+        var t = trim_text(s)
         if t.length >= 2 && t.charCodeAt(0) == 34 && t.charCodeAt(t.length - 1) == 34 {
             var buf = new Buffer()
             var k = 1
@@ -309,7 +309,7 @@ export class YamlScalarCodec {
 
 /* ------------------------------------------------------------ 注册表 */
 
-export function encoding_formats(): Vector<string> {
+export function formats(): Vector<string> {
     var out: Vector<string> = []
     out.add("raw")
     out.add("base64")
@@ -319,7 +319,7 @@ export function encoding_formats(): Vector<string> {
 }
 
 /* 按名字取编码器；未知名字返回 nil */
-export function encoding_encoder(name: string): Encoder {
+export function encoder_for(name: string): Encoder {
     if name == "" || name == "raw" {
         return new RawCodec()
     }
@@ -336,7 +336,7 @@ export function encoding_encoder(name: string): Encoder {
 }
 
 /* 按名字取解码器；未知名字返回 nil */
-export function encoding_decoder(name: string): Decoder {
+export function decoder_for(name: string): Decoder {
     if name == "" || name == "raw" {
         return new RawCodec()
     }
@@ -353,13 +353,13 @@ export function encoding_decoder(name: string): Decoder {
 }
 
 /* 转码：先按 from 解码，再按 to 编码（"" / "raw" 表示原样） */
-export function encoding_transcode(from: string, to: string, text: string): string {
+export function transcode(from: string, to: string, text: string): string {
     var mid = text
-    var dec = encoding_decoder(from)
+    var dec = decoder_for(from)
     if dec != nil {
         mid = dec.decode(text)
     }
-    var enc = encoding_encoder(to)
+    var enc = encoder_for(to)
     if enc == nil {
         return mid
     }

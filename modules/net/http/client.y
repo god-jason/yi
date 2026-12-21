@@ -104,7 +104,7 @@ export class HttpResponse {
 }
 
 /* 解析响应文本（状态行 + 头部 + 正文） */
-export function http_parseResponse(text: string): HttpResponse {
+export function http_parse_response(text: string): HttpResponse {
     var r = new HttpResponse()
     var at = text.indexOf("\r\n")
     if at < 0 {
@@ -158,10 +158,10 @@ export function http_request_sync(method: string, url: string, headers: HttpHead
     if len > 0 {
         req = req + body
     }
-    net_stream_writeText(st, req)
-    var text = net_stream_readText(st, 4096)
+    net_stream_write_text(st, req)
+    var text = net_stream_read_text(st, 4096)
     st.close()
-    return http_parseResponse(text)
+    return http_parse_response(text)
 }
 
 export async function http_get(url: string): HttpResponse {
@@ -173,10 +173,10 @@ export function http_get_sync(url: string): HttpResponse {
 }
 
 export async function http_getWith(url: string, headers: HttpHeaders): HttpResponse {
-    return http_getWith_sync(url, headers)
+    return http_get_with_sync(url, headers)
 }
 
-export function http_getWith_sync(url: string, headers: HttpHeaders): HttpResponse {
+export function http_get_with_sync(url: string, headers: HttpHeaders): HttpResponse {
     return http_request_sync("GET", url, headers, "")
 }
 

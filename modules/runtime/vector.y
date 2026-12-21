@@ -52,11 +52,11 @@ export class Vector<T> {
         }
         /* 元素就是 16 字节装箱值：直接搬两个 8 字节字，省掉 rt_box_copy 调用 */
         var e = this.data + this.len * 16
-        Memory.store(e, 0, Memory.load(v, 0))
-        Memory.store(e, 8, Memory.load(v, 8))
+        rt_mem_store(e, 0, rt_mem_load(v, 0))
+        rt_mem_store(e, 8, rt_mem_load(v, 8))
         this.len += 1
         /* 容器持有元素：引用载荷计数 +1 */
-        rt_coll_retainBox(e)
+        rt_coll_retain_box(e)
     }
 
     get(i: int): T {
@@ -65,7 +65,7 @@ export class Vector<T> {
         }
         var e = this.data + i * 16
         /* 返回的是借用箱：补 retain，让调用方按"调用返回值自带计数"接管 */
-        rt_coll_retainBox(e)
+        rt_coll_retain_box(e)
         return e
     }
 
@@ -76,7 +76,7 @@ export class Vector<T> {
         var e = this.data + i * 16
         /* 覆盖旧元素只 retain 新值，不释放旧值（旧值可能已被借用逃逸） */
         rt_box_copy(e, v)
-        rt_coll_retainBox(e)
+        rt_coll_retain_box(e)
     }
 
     insert(i: int, v: T): void {
@@ -94,15 +94,15 @@ export class Vector<T> {
         while k > pos {
             var d = this.data + k * 16
             var s = this.data + (k - 1) * 16
-            Memory.store(d, 0, Memory.load(s, 0))
-            Memory.store(d, 8, Memory.load(s, 8))
+            rt_mem_store(d, 0, rt_mem_load(s, 0))
+            rt_mem_store(d, 8, rt_mem_load(s, 8))
             k -= 1
         }
         var pe = this.data + pos * 16
-        Memory.store(pe, 0, Memory.load(v, 0))
-        Memory.store(pe, 8, Memory.load(v, 8))
+        rt_mem_store(pe, 0, rt_mem_load(v, 0))
+        rt_mem_store(pe, 8, rt_mem_load(v, 8))
         this.len += 1
-        rt_coll_retainBox(pe)
+        rt_coll_retain_box(pe)
     }
 
     remove(i: int): void {
@@ -134,7 +134,7 @@ export class Vector<T> {
     /* 装箱值相等（字符串按内容比较） */
     /* 装箱值相等：与其它容器共用同一份实现（见 coll_common.y） */
     sameBox(a: int, b: int): bool {
-        return rt_coll_sameBox(a, b)
+        return rt_coll_same_box(a, b)
     }
 
     indexOf(v: T): int {
@@ -159,12 +159,12 @@ export class Vector<T> {
         while i < j {
             var a = this.data + i * 16
             var b = this.data + j * 16
-            var t0 = Memory.load(a, 0)
-            var t1 = Memory.load(a, 8)
-            Memory.store(a, 0, Memory.load(b, 0))
-            Memory.store(a, 8, Memory.load(b, 8))
-            Memory.store(b, 0, t0)
-            Memory.store(b, 8, t1)
+            var t0 = rt_mem_load(a, 0)
+            var t1 = rt_mem_load(a, 8)
+            rt_mem_store(a, 0, rt_mem_load(b, 0))
+            rt_mem_store(a, 8, rt_mem_load(b, 8))
+            rt_mem_store(b, 0, t0)
+            rt_mem_store(b, 8, t1)
             i += 1
             j -= 1
         }
@@ -176,7 +176,7 @@ export class Vector<T> {
             return rt_nil_box()
         }
         var e = this.data + (this.len - 1) * 16
-        rt_coll_retainBox(e)
+        rt_coll_retain_box(e)
         return e
     }
 

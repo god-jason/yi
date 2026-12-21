@@ -10,22 +10,22 @@
 export function rt_new_object(desc: int): int {
     var sz = 32
     if desc != 0 {
-        sz = Memory.load(desc, 24)
+        sz = rt_mem_load(desc, 24)
     }
     if sz < 24 {
         sz = 32
     }
     var p = rt_alloc(sz)
-    Memory.store(p, 0, desc)
-    Memory.store(p, 8, 1)
-    Memory.store(p, 16, 0)
+    rt_mem_store(p, 0, desc)
+    rt_mem_store(p, 8, 1)
+    rt_mem_store(p, 16, 0)
     /* 字段清零：块可能来自空闲链表（里面有上一个对象的残值），
      * 字段赋值会"释放旧值"，残值被当成对象指针释放就会误杀别的对象。 */
     if sz > 24 {
         rt_memset(p + 24, 0, sz - 24)
     }
     /* 标记为"对象块"：rt_retain/rt_release 只认这个标记 */
-    Memory.store(p - 16, 8, RT_OBJ_MAGIC)
+    rt_mem_store(p - 16, 8, RT_OBJ_MAGIC)
     /* --memleak：登记描述符，泄漏报告据此安全打印类名 */
     if g_memleak != 0 && desc != 0 {
         rt_desc_add(desc)
@@ -38,11 +38,11 @@ export function rt_retain(o: int): void {
     if !rt_is_obj(o) {
         return
     }
-    var rc = Memory.load(o, 8)
+    var rc = rt_mem_load(o, 8)
     if rc <= 0 {
         return
     }
-    Memory.store(o, 8, rc + 1)
+    rt_mem_store(o, 8, rc + 1)
 }
 
 /* 引用计数释放：rc--；归零后交给 rt_destroy 回收 */
@@ -57,7 +57,7 @@ export function rt_release(o: int): void {
         }
         return
     }
-    var rc = Memory.load(o, 8)
+    var rc = rt_mem_load(o, 8)
     if rc <= 0 {
         /* 已经归零还来 release：说明前面有地方多减了一次 */
         g_arc_over += 1
@@ -67,7 +67,7 @@ export function rt_release(o: int): void {
         return
     }
     rc -= 1
-    Memory.store(o, 8, rc)
+    rt_mem_store(o, 8, rc)
     if rc > 0 {
         return
     }
@@ -90,7 +90,7 @@ function rt_is_obj(o: int): bool {
     if base < g_heap_lo || base >= g_heap_hi {
         return false
     }
-    return Memory.load(base, 8) == RT_OBJ_MAGIC
+    return rt_mem_load(base, 8) == RT_OBJ_MAGIC
 }
 
 /* 回收统计（--leak-check 观察用）：归零销毁次数 / 调用字段助手次数 */
@@ -125,10 +125,10 @@ export class Arc {
  * 也可能有同名同值的第一个字段，会被误判成容器。 */
 function rt_destroy(o: int): void {
     g_arc_destroy += 1
-    var kind = Memory.load(o, RtOff.Flags)
+    var kind = rt_mem_load(o, RtOff.Flags)
     var d = 0
     if kind != 0 {
-        d = Memory.load(o, RtOff.Data)
+        d = rt_mem_load(o, RtOff.Data)
         if d != 0 && (d < g_heap_lo || d >= g_heap_hi) {
             /* 缓冲指针不在堆内（已损坏/非本分配器）：只回收对象块本身 */
             d = 0
@@ -136,39 +136,39 @@ function rt_destroy(o: int): void {
     }
     if kind == RtKind.String {
         /* 数字格式化把 data 指针前移过：aux 保存原始块起点 */
-        var orig = Memory.load(o, RtOff.Aux)
+        var orig = rt_mem_load(o, RtOff.Aux)
         if orig != 0 {
             d = orig
         }
     } else if kind == RtKind.Vector {
-        var nv = Memory.load(o, RtOff.Len)
+        var nv = rt_mem_load(o, RtOff.Len)
         if nv > 0 && nv <= 1048576 && d != 0 {
-            rt_coll_releaseRange(d, nv)
+            rt_coll_release_range(d, nv)
         }
     } else if kind == RtKind.Map {
-        var nm = Memory.load(o, RtOff.Cap)
+        var nm = rt_mem_load(o, RtOff.Cap)
         if nm < 0 || nm > 1048576 || d == 0 {
             nm = 0
         }
         var i = 0
         while i < nm {
             var e = d + i * 32
-            if Memory.load(e, 0) != -1 {
-                rt_coll_releaseBox(e)
-                rt_coll_releaseBox(e + 16)
+            if rt_mem_load(e, 0) != -1 {
+                rt_coll_release_box(e)
+                rt_coll_release_box(e + 16)
             }
             i += 1
         }
     } else if kind == RtKind.Set {
-        var ns = Memory.load(o, RtOff.Cap)
+        var ns = rt_mem_load(o, RtOff.Cap)
         if ns < 0 || ns > 1048576 || d == 0 {
             ns = 0
         }
         var j = 0
         while j < ns {
             var e2 = d + j * 32
-            if Memory.load(e2, 0) != -1 {
-                rt_coll_releaseBox(e2)
+            if rt_mem_load(e2, 0) != -1 {
+                rt_coll_release_box(e2)
             }
             j += 1
         }
@@ -178,7 +178,7 @@ function rt_destroy(o: int): void {
     if d != 0 {
         rt_free(d)
     }
-    Memory.store(o, 8, 0)
+    rt_mem_store(o, 8, 0)
     rt_free(o)
 }
 
@@ -202,18 +202,18 @@ export function rt_itab(obj: int, ifaceId: int): int {
     if obj == 0 {
         return 0
     }
-    var t = Memory.load(obj, 0)
+    var t = rt_mem_load(obj, 0)
     while t != 0 {
-        var cnt = Memory.load(t, 40)
-        var arr = Memory.load(t, 48)
+        var cnt = rt_mem_load(t, 40)
+        var arr = rt_mem_load(t, 48)
         var i = 0
         while i < cnt {
-            if Memory.load(arr, i * 16) == ifaceId {
-                return Memory.load(arr, i * 16 + 8)
+            if rt_mem_load(arr, i * 16) == ifaceId {
+                return rt_mem_load(arr, i * 16 + 8)
             }
             i += 1
         }
-        t = Memory.load(t, 16)
+        t = rt_mem_load(t, 16)
     }
     return 0
 }
@@ -223,13 +223,13 @@ export function rt_is_instance(obj: int, desc: int): int {
     if obj == 0 || desc == 0 {
         return 0
     }
-    var t = Memory.load(obj, 0)
+    var t = rt_mem_load(obj, 0)
     var n = 0
     while t != 0 && n < 512 {
         if t == desc {
             return 1
         }
-        t = Memory.load(t, 16)
+        t = rt_mem_load(t, 16)
         n += 1
     }
     return 0
@@ -241,10 +241,10 @@ export function rt_box_is_instance(b: int, desc: int): int {
     if b == 0 {
         return 0
     }
-    if Memory.load(b, 0) != 5 {
+    if rt_mem_load(b, 0) != 5 {
         return 0
     }
-    return rt_is_instance(Memory.load(b, 8), desc)
+    return rt_is_instance(rt_mem_load(b, 8), desc)
 }
 
 /* 装箱值的接口判定（类型参数） */
@@ -252,10 +252,10 @@ export function rt_box_is_iface(b: int, ifaceId: int): int {
     if b == 0 {
         return 0
     }
-    if Memory.load(b, 0) != 5 {
+    if rt_mem_load(b, 0) != 5 {
         return 0
     }
-    var obj = Memory.load(b, 8)
+    var obj = rt_mem_load(b, 8)
     if obj == 0 {
         return 0
     }
@@ -295,10 +295,10 @@ export function rt_set_error_descs(a: int, b: int, c: int, d: int, e: int, f: in
 
 /* 对象头里的类型描述符名字（用户类打印用） */
 export function rt_type_name(o: int): int {
-    var t = Memory.load(o, 0)
+    var t = rt_mem_load(o, 0)
     if t == 0 {
         return 0
     }
-    return Memory.load(t, 32)
+    return rt_mem_load(t, 32)
 }
 

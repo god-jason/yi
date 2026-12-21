@@ -8,21 +8,21 @@
 /* ---------------------------------------------------------------- 装箱 */
 
 export function rt_box_tag(b: int): int {
-    return Memory.load(b, 0)
+    return rt_mem_load(b, 0)
 }
 
 export function rt_box_val(b: int): int {
-    return Memory.load(b, 8)
+    return rt_mem_load(b, 8)
 }
 
 export function rt_box_set(b: int, tag: int, v: int): void {
-    Memory.store(b, 0, tag)
-    Memory.store(b, 8, v)
+    rt_mem_store(b, 0, tag)
+    rt_mem_store(b, 8, v)
 }
 
 export function rt_box_copy(dst: int, src: int): void {
-    Memory.store(dst, 0, Memory.load(src, 0))
-    Memory.store(dst, 8, Memory.load(src, 8))
+    rt_mem_store(dst, 0, rt_mem_load(src, 0))
+    rt_mem_store(dst, 8, rt_mem_load(src, 8))
 }
 
 export function rt_nil_box(): int {
@@ -51,8 +51,8 @@ export function rt_box_text(b: int): int {
     if b == 0 {
         return ""
     }
-    var tag = Memory.load(b, 0)
-    var v = Memory.load(b, 8)
+    var tag = rt_mem_load(b, 0)
+    var v = rt_mem_load(b, 8)
     if tag == 5 {
         return v
     }
@@ -63,7 +63,7 @@ export function rt_box_text(b: int): int {
         return String.fromBool(v != 0)
     }
     if tag == 4 {
-        return String.fromFloat(Memory.bitsF64(v))
+        return String.fromFloat(rt_mem_bits_f64(v))
     }
     return String.fromInt(v)
 }
@@ -71,8 +71,8 @@ export function rt_box_text(b: int): int {
 /* 把字符串打包成 16 字节装箱值（运行时内部往泛型容器里放字符串用） */
 export function rt_box_str(s: int): int {
     var b = rt_alloc(16)
-    Memory.store(b, 0, 5)
-    Memory.store(b, 8, s)
+    rt_mem_store(b, 0, 5)
+    rt_mem_store(b, 8, s)
     return b
 }
 

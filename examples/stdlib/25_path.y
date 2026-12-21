@@ -11,13 +11,13 @@ function main(): void {
     print("base " + path_base(p))
     print("dir " + path_dir(p))
     print("ext [" + path_ext(p) + "]")
-    print("extName [" + path_extName(p) + "]")
+    print("extName [" + path_ext_name(p) + "]")
     print("stem " + path_stem(p))
-    print("withExt " + path_withExt(p, "md"))
-    print("removeExt " + path_removeExt(p))
+    print("withExt " + path_with_ext(p, "md"))
+    print("removeExt " + path_remove_ext(p))
     print("parent " + path_parent(p))
-    print("isAbs(build/x) " + (string)path_isAbs("build/x"))
-    print("isRooted " + (string)path_isRooted(p))
+    print("isAbs(build/x) " + (string)path_is_abs("build/x"))
+    print("isRooted " + (string)path_is_rooted(p))
 
     var parts = path_split(p)
     print("split dir " + parts[0])
@@ -25,6 +25,6 @@ function main(): void {
 
     print("join " + path_join("a", "b"))
     print("join trailing " + path_join("a/", "b"))
-    print("joinAll " + path_joinAll(["root", "sub", "file.y"]))
-    print("lastSep " + (string)path_lastSep(p))
+    print("joinAll " + path_join_all(["root", "sub", "file.y"]))
+    print("lastSep " + (string)path_last_sep(p))
 }

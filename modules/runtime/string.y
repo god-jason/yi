@@ -31,9 +31,9 @@ export class String {
         o.kind = 1
         o.len = n
         o.data = rt_alloc(n + 1)
-        Memory.store8(o.data, n, 0)
+        rt_mem_store8(o.data, n, 0)
         /* 对象头 flags 标记"字符串"：rt_destroy 据此归还 data 缓冲 */
-        Memory.store(o, 16, 1)
+        rt_mem_store(o, 16, 1)
         return o
     }
 
@@ -73,16 +73,16 @@ export class String {
         var pos = cap
         if x == 0 {
             pos -= 1
-            Memory.store8(d, pos, 48)
+            rt_mem_store8(d, pos, 48)
         } else {
             while x > 0 {
                 pos -= 1
-                Memory.store8(d, pos, 48 + (x - (x / 10) * 10))
+                rt_mem_store8(d, pos, 48 + (x - (x / 10) * 10))
                 x = x / 10
             }
             if neg {
                 pos -= 1
-                Memory.store8(d, pos, 45)
+                rt_mem_store8(d, pos, 45)
             }
         }
         o.len = cap - pos
@@ -121,11 +121,11 @@ export class String {
             return "inf"
         }
         if neg == 1 {
-            Memory.store8(buf, o, 45)
+            rt_mem_store8(buf, o, 45)
             o += 1
         }
         if x == 0.0 {
-            Memory.store8(buf, o, 48)
+            rt_mem_store8(buf, o, 48)
             o += 1
             return String.f64Finish(buf, 0, o)
         }
@@ -152,44 +152,44 @@ export class String {
         var i = 5
         while i >= 0 {
             var d = q - (q / 10) * 10
-            Memory.store8(dig, i, 48 + d)
+            rt_mem_store8(dig, i, 48 + d)
             q = q / 10
             i -= 1
         }
         if k >= 6 || k < -4 {
             /* 科学计数法：d[.ffff]e±XX */
-            Memory.store8(buf, o, Memory.load8(dig, 0))
+            rt_mem_store8(buf, o, rt_mem_load8(dig, 0))
             o += 1
             var last = 5
             while last > 0 {
-                if Memory.load8(dig, last) != 48 {
+                if rt_mem_load8(dig, last) != 48 {
                     break
                 }
                 last -= 1
             }
             if last > 0 {
-                Memory.store8(buf, o, 46)
+                rt_mem_store8(buf, o, 46)
                 o += 1
                 i = 1
                 while i <= last {
-                    Memory.store8(buf, o, Memory.load8(dig, i))
+                    rt_mem_store8(buf, o, rt_mem_load8(dig, i))
                     o += 1
                     i += 1
                 }
             }
-            Memory.store8(buf, o, 101)
+            rt_mem_store8(buf, o, 101)
             o += 1
             if k < 0 {
-                Memory.store8(buf, o, 45)
+                rt_mem_store8(buf, o, 45)
                 o += 1
                 k = 0 - k
             } else {
-                Memory.store8(buf, o, 43)
+                rt_mem_store8(buf, o, 43)
                 o += 1
             }
             var e2 = k
             if e2 < 10 {
-                Memory.store8(buf, o, 48)
+                rt_mem_store8(buf, o, 48)
                 o += 1
             }
             o = rt_put_num(buf, o, e2, 2)
@@ -199,23 +199,23 @@ export class String {
             /* 定点：整数部分 k+1 位，其余为小数 */
             i = 0
             while i <= k {
-                Memory.store8(buf, o, Memory.load8(dig, i))
+                rt_mem_store8(buf, o, rt_mem_load8(dig, i))
                 o += 1
                 i += 1
             }
             var lastf = 5
             while lastf > k {
-                if Memory.load8(dig, lastf) != 48 {
+                if rt_mem_load8(dig, lastf) != 48 {
                     break
                 }
                 lastf -= 1
             }
             if lastf > k {
-                Memory.store8(buf, o, 46)
+                rt_mem_store8(buf, o, 46)
                 o += 1
                 i = k + 1
                 while i <= lastf {
-                    Memory.store8(buf, o, Memory.load8(dig, i))
+                    rt_mem_store8(buf, o, rt_mem_load8(dig, i))
                     o += 1
                     i += 1
                 }
@@ -223,26 +223,26 @@ export class String {
             return String.f64Finish(buf, dig, o)
         }
         /* 0.00ddd */
-        Memory.store8(buf, o, 48)
+        rt_mem_store8(buf, o, 48)
         o += 1
-        Memory.store8(buf, o, 46)
+        rt_mem_store8(buf, o, 46)
         o += 1
         var z = 0 - k - 1
         while z > 0 {
-            Memory.store8(buf, o, 48)
+            rt_mem_store8(buf, o, 48)
             o += 1
             z -= 1
         }
         var lastz = 5
         while lastz > 0 {
-            if Memory.load8(dig, lastz) != 48 {
+            if rt_mem_load8(dig, lastz) != 48 {
                 break
             }
             lastz -= 1
         }
         i = 0
         while i <= lastz {
-            Memory.store8(buf, o, Memory.load8(dig, i))
+            rt_mem_store8(buf, o, rt_mem_load8(dig, i))
             o += 1
             i += 1
         }
@@ -265,7 +265,7 @@ export class String {
         if i < 0 || i >= this.len {
             return -1
         }
-        return Memory.load8(this.data, i)
+        return rt_mem_load8(this.data, i)
     }
 
     /* 第 i 个字节构成的单字节子串（越界空串） */
@@ -473,7 +473,7 @@ export class String {
             if c >= 97 && c <= 122 {
                 c = c - 32
             }
-            Memory.store8(o.data, i, c)
+            rt_mem_store8(o.data, i, c)
             i += 1
         }
         return o
@@ -487,7 +487,7 @@ export class String {
             if c >= 65 && c <= 90 {
                 c = c + 32
             }
-            Memory.store8(o.data, i, c)
+            rt_mem_store8(o.data, i, c)
             i += 1
         }
         return o

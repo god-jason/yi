@@ -50,7 +50,7 @@ function main(): void {
     print("names " + names.join("|") + " " + names[1])
 
     // 字节缓冲与文本互换（长度不变）
-    var txt: byte[] = bytes_ofString("hello")
+    var txt: byte[] = of_string("hello")
     print("text " + txt.text() + " len " + (string)txt.length)
     print("head " + txt.textAt(0, 2))
     var empty: byte[] = new byte[](0)

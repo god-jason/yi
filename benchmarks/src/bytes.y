@@ -1,8 +1,8 @@
 // 字节缓冲：逐字节写入 + 32 位小端读取，与 bytes.c / bytes.go 算法一致
 function main(): void {
     var n = 6000000
-    if os.argc() > 1 {
-        n = os.argv(1).toInt()
+    if rt_os_argc() > 1 {
+        n = rt_os_argv(1).toInt()
     }
     var b = new Buffer()
     b.resize(n)

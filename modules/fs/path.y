@@ -1,12 +1,12 @@
 // ============================================================================
 // YI 标准库 —— fs/path
 // 路径工具：平台无关部分；分隔符与绝对路径判断由平台文件提供：
-//   path_windows.y  -> path_sep() / path_isAbs()
-//   path_linux.y    -> path_sep() / path_isAbs()
+//   path_windows.y  -> path_sep() / path_is_abs()
+//   path_linux.y    -> path_sep() / path_is_abs()
 // 编译时按目标平台自动选择（Go 风格后缀）。
 // ============================================================================
 
-export function path_lastSep(p: string): int {
+export function path_last_sep(p: string): int {
     var last = -1
     var i = 0
     while i < p.length {
@@ -41,7 +41,7 @@ export function path_join(a: string, b: string): string {
 }
 
 export function path_dir(p: string): string {
-    var last = path_lastSep(p)
+    var last = path_last_sep(p)
     if last < 0 {
         return ""
     }
@@ -49,7 +49,7 @@ export function path_dir(p: string): string {
 }
 
 export function path_base(p: string): string {
-    var last = path_lastSep(p)
+    var last = path_last_sep(p)
     return p.substring(last + 1, p.length - last - 1)
 }
 
@@ -71,12 +71,12 @@ export function path_stem(p: string): string {
     return base.substring(0, dot)
 }
 
-export function path_isRooted(p: string): bool {
-    return path_isAbs(p)
+export function path_is_rooted(p: string): bool {
+    return path_is_abs(p)
 }
 
-/* 扩展名（不含点）：path_extName("a/b.c") == "c" */
-export function path_extName(p: string): string {
+/* 扩展名（不含点）：path_ext_name("a/b.c") == "c" */
+export function path_ext_name(p: string): string {
     var e = path_ext(p)
     if e.length > 0 && e.charCodeAt(0) == 46 {
         return e.substring(1, e.length - 1)
@@ -84,8 +84,8 @@ export function path_extName(p: string): string {
     return e
 }
 
-/* 替换扩展名：path_withExt("a/b.txt", "md") == "a/b.md" */
-export function path_withExt(p: string, ext: string): string {
+/* 替换扩展名：path_with_ext("a/b.txt", "md") == "a/b.md" */
+export function path_with_ext(p: string, ext: string): string {
     var base = path_base(p)
     var dir = path_dir(p)
     var dot = base.indexOf(".")
@@ -103,9 +103,9 @@ export function path_withExt(p: string, ext: string): string {
     return path_join(dir, name)
 }
 
-/* 去掉扩展名：path_removeExt("a/b.txt") == "a/b" */
-export function path_removeExt(p: string): string {
-    return path_withExt(p, "")
+/* 去掉扩展名：path_remove_ext("a/b.txt") == "a/b" */
+export function path_remove_ext(p: string): string {
+    return path_with_ext(p, "")
 }
 
 /* 父目录（与 path_dir 同义，语义更直观） */
@@ -122,7 +122,7 @@ export function path_split(p: string): Vector<string> {
 }
 
 /* 逐级拼接（自动少一个分隔符） */
-export function path_joinAll(parts: Vector<string>): string {
+export function path_join_all(parts: Vector<string>): string {
     var out = ""
     for p in parts {
         out = path_join(out, p)

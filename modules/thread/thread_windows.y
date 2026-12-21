@@ -16,7 +16,7 @@ extern function ExitThread(code: int): void
 /* runtime/plat_windows.y 提供：闭包 env → 线程 */
 
 export function thread_start(body: function(): void): int {
-    return rt_task_start(Memory.ptr(body))
+    return rt_task_start(rt_mem_ptr(body))
 }
 
 export function thread_join(h: int): void {

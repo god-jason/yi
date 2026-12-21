@@ -41,7 +41,7 @@ export class List<T> {
         this.reserve(this.len + 1)
         rt_box_copy(this.data + this.len * 16, v)
         this.len += 1
-        rt_coll_retainBox(this.data + (this.len - 1) * 16)
+        rt_coll_retain_box(this.data + (this.len - 1) * 16)
     }
 
     get(i: int): T {
@@ -50,7 +50,7 @@ export class List<T> {
         }
         var e = this.data + i * 16
         /* 返回借用箱：补 retain，让调用方按"调用返回值自带计数"接管 */
-        rt_coll_retainBox(e)
+        rt_coll_retain_box(e)
         return e
     }
 
@@ -61,7 +61,7 @@ export class List<T> {
         var e = this.data + i * 16
         /* 覆盖旧元素只 retain 新值，不释放旧值（旧值可能已被借用逃逸） */
         rt_box_copy(e, v)
-        rt_coll_retainBox(e)
+        rt_coll_retain_box(e)
     }
 
     insert(i: int, v: T): void {
@@ -80,7 +80,7 @@ export class List<T> {
         }
         rt_box_copy(this.data + pos * 16, v)
         this.len += 1
-        rt_coll_retainBox(this.data + pos * 16)
+        rt_coll_retain_box(this.data + pos * 16)
     }
 
     remove(i: int): void {
@@ -101,7 +101,7 @@ export class List<T> {
 
     /* 装箱值相等：与其它容器共用同一份实现（见 coll_common.y） */
     sameBox(a: int, b: int): bool {
-        return rt_coll_sameBox(a, b)
+        return rt_coll_same_box(a, b)
     }
 
     indexOf(v: T): int {

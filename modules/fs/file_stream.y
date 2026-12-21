@@ -19,7 +19,7 @@ export class FileStream {
 
     init(p: string, mode: string) {
         this.path = p
-        this.h = File.open(p, mode)
+        this.h = rt_file_open(p, mode)
     }
 
     /* 只读打开 */
@@ -51,15 +51,15 @@ export class FileStream {
         if !this.isOpen() {
             return -1
         }
-        var cur = File.seek(this.h, 0, SeekWhence.CURRENT)
+        var cur = rt_file_seek(this.h, 0, SeekWhence.CURRENT)
         if cur < 0 {
             return -1
         }
-        var end = File.seek(this.h, 0, SeekWhence.END)
+        var end = rt_file_seek(this.h, 0, SeekWhence.END)
         if end < 0 {
             return -1
         }
-        File.seek(this.h, cur, SeekWhence.BEGIN)
+        rt_file_seek(this.h, cur, SeekWhence.BEGIN)
         return end - cur
     }
 
@@ -67,10 +67,10 @@ export class FileStream {
         if !this.isOpen() {
             return -1
         }
-        var cur = File.seek(this.h, 0, SeekWhence.CURRENT)
-        var end = File.seek(this.h, 0, SeekWhence.END)
+        var cur = rt_file_seek(this.h, 0, SeekWhence.CURRENT)
+        var end = rt_file_seek(this.h, 0, SeekWhence.END)
         if cur >= 0 && end >= 0 {
-            File.seek(this.h, cur, SeekWhence.BEGIN)
+            rt_file_seek(this.h, cur, SeekWhence.BEGIN)
         }
         return end
     }
@@ -90,19 +90,19 @@ export class FileStream {
         if !this.isOpen() {
             return -1
         }
-        return File.write(this.h, buf)
+        return rt_file_write(this.h, buf)
     }
 
     seek(offset: int, whence: int): int {
         if !this.isOpen() {
             return -1
         }
-        return File.seek(this.h, offset, whence)
+        return rt_file_seek(this.h, offset, whence)
     }
 
     flush(): void {
         if this.isOpen() {
-            File.flush(this.h)
+            rt_file_flush(this.h)
         }
     }
 
@@ -112,7 +112,7 @@ export class FileStream {
         }
         this.closed = true
         if this.h > 0 {
-            File.close(this.h)
+            rt_file_close(this.h)
         }
         this.h = -1
     }
@@ -125,45 +125,45 @@ export class FileStream {
 /* ------------------------------------------------------------ 便捷函数 */
 
 /* 流式读取整个文件为文本 */
-export function file_stream_readText(path: string, chunk: int): string {
+export function file_stream_read_text(path: string, chunk: int): string {
     var fs = FileStream.open(path)
     if !fs.isOpen() {
         return ""
     }
-    var text = stream_readText(fs, chunk)
+    var text = stream_read_text(fs, chunk)
     fs.close()
     return text
 }
 
 /* 流式读取整个文件为字节数组 */
-export function file_stream_readBytes(path: string, chunk: int): byte[] {
+export function file_stream_read_bytes(path: string, chunk: int): byte[] {
     var fs = FileStream.open(path)
     if !fs.isOpen() {
         return new byte[](0)
     }
-    var b = stream_readAll(fs, chunk)
+    var b = stream_read_all(fs, chunk)
     fs.close()
     return b
 }
 
 /* 一次性写出文本（内部按块写入，不拼大字符串） */
-export function file_stream_writeText(path: string, text: string): int {
+export function file_stream_write_text(path: string, text: string): int {
     var fs = FileStream.create(path)
     if !fs.isOpen() {
         return -1
     }
-    var n = stream_writeText(fs, text)
+    var n = stream_write_text(fs, text)
     fs.close()
     return n
 }
 
 /* 追加文本到文件尾 */
-export function file_stream_appendText(path: string, text: string): int {
+export function file_stream_append_text(path: string, text: string): int {
     var fs = FileStream.append(path)
     if !fs.isOpen() {
         return -1
     }
-    var n = stream_writeText(fs, text)
+    var n = stream_write_text(fs, text)
     fs.close()
     return n
 }

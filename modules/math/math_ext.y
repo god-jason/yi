@@ -3,24 +3,24 @@
 // 数学工具（平台无关），名字以 math_ 前缀，包装内建 Math。
 // ============================================================================
 
-export function math_isEven(n: int): bool {
+export function is_even(n: int): bool {
     return n % 2 == 0
 }
 
-export function math_isOdd(n: int): bool {
+export function is_odd(n: int): bool {
     return n % 2 != 0
 }
 
-export function math_absInt(n: int): int {
+export function abs_int(n: int): int {
     if n < 0 {
         return -n
     }
     return n
 }
 
-export function math_gcd(a: int, b: int): int {
-    var x = math_absInt(a)
-    var y = math_absInt(b)
+export function gcd(a: int, b: int): int {
+    var x = abs_int(a)
+    var y = abs_int(b)
     while y != 0 {
         var t = x % y
         x = y
@@ -29,15 +29,15 @@ export function math_gcd(a: int, b: int): int {
     return x
 }
 
-export function math_lcm(a: int, b: int): int {
-    var g = math_gcd(a, b)
+export function lcm(a: int, b: int): int {
+    var g = gcd(a, b)
     if g == 0 {
         return 0
     }
-    return math_absInt(a / g * b)
+    return abs_int(a / g * b)
 }
 
-export function math_ipow(base: int, exp: int): int {
+export function ipow(base: int, exp: int): int {
     var result = 1
     var i = 0
     while i < exp {
@@ -47,7 +47,7 @@ export function math_ipow(base: int, exp: int): int {
     return result
 }
 
-export function math_clampInt(v: int, lo: int, hi: int): int {
+export function clamp_int(v: int, lo: int, hi: int): int {
     if v < lo {
         return lo
     }
@@ -57,7 +57,7 @@ export function math_clampInt(v: int, lo: int, hi: int): int {
     return v
 }
 
-export function math_scale(v: int, fromLo: int, fromHi: int, toLo: int, toHi: int): int {
+export function scale(v: int, fromLo: int, fromHi: int, toLo: int, toHi: int): int {
     if fromHi == fromLo {
         return toLo
     }
@@ -65,12 +65,12 @@ export function math_scale(v: int, fromLo: int, fromHi: int, toLo: int, toHi: in
 }
 
 /* 保留 digits 位小数（四舍五入） */
-export function math_roundTo(v: float, digits: int): float {
-    var f = math_pow10(digits)
-    return Math.round(v * f) / f
+export function round_to(v: float, digits: int): float {
+    var f = pow10(digits)
+    return round(v * f) / f
 }
 
-export function math_isPrime(n: int): bool {
+export function is_prime(n: int): bool {
     if n < 2 {
         return false
     }
@@ -87,7 +87,7 @@ export function math_isPrime(n: int): bool {
     return true
 }
 
-export function math_factorial(n: int): int {
+export function factorial(n: int): int {
     var r = 1
     var i = 2
     while i <= n {
@@ -98,7 +98,7 @@ export function math_factorial(n: int): int {
 }
 
 /* 斐波那契（迭代） */
-export function math_fib(n: int): int {
+export function fib(n: int): int {
     if n <= 1 {
         return n
     }
@@ -115,7 +115,7 @@ export function math_fib(n: int): int {
 }
 
 /* 整数平方根（向下取整） */
-export function math_sqrtInt(n: int): int {
+export function sqrt_int(n: int): int {
     if n <= 0 {
         return 0
     }
@@ -128,22 +128,22 @@ export function math_sqrtInt(n: int): int {
     return x
 }
 
-export function math_isPerfectSquare(n: int): bool {
+export function is_perfect_square(n: int): bool {
     if n < 0 {
         return false
     }
-    var r = math_sqrtInt(n)
+    var r = sqrt_int(n)
     return r * r == n
 }
 
 /* 直角三角形斜边 */
-export function math_hypot(a: float, b: float): float {
-    return Math.sqrt(a * a + b * b)
+export function hypot(a: float, b: float): float {
+    return sqrt(a * a + b * b)
 }
 
 /* 整数各位之和 */
-export function math_digitSum(n: int): int {
-    var v = math_absInt(n)
+export function digit_sum(n: int): int {
+    var v = abs_int(n)
     var s = 0
     while v > 0 {
         s += v % 10
@@ -153,8 +153,8 @@ export function math_digitSum(n: int): int {
 }
 
 /* 整数位数 */
-export function math_digitCount(n: int): int {
-    var v = math_absInt(n)
+export function digit_count(n: int): int {
+    var v = abs_int(n)
     var c = 1
     while v >= 10 {
         v = v / 10
@@ -164,9 +164,9 @@ export function math_digitCount(n: int): int {
 }
 
 /* 数字反转（123 -> 321） */
-export function math_reverseInt(n: int): int {
+export function reverse_int(n: int): int {
     var neg = n < 0
-    var v = math_absInt(n)
+    var v = abs_int(n)
     var r = 0
     while v > 0 {
         r = r * 10 + v % 10
@@ -179,7 +179,7 @@ export function math_reverseInt(n: int): int {
 }
 
 /* 浮点近似相等（相对误差） */
-export function math_near(a: float, b: float, eps: float): bool {
+export function near(a: float, b: float, eps: float): bool {
     var d = a - b
     if d < 0.0 {
         d = -d
@@ -193,20 +193,20 @@ export function math_near(a: float, b: float, eps: float): bool {
  * 结果精度足够绘图/统计。
  */
 
-export function math_pi(): float {
+export function pi(): float {
     return 3.141592653589793
 }
 
-export function math_e(): float {
+export function euler(): float {
     return 2.718281828459045
 }
 
-export function math_twoPi(): float {
+export function two_pi(): float {
     return 6.283185307179586
 }
 
 /* 10 的 n 次方（浮点，n 可为负） */
-export function math_pow10(n: int): float {
+export function pow10(n: int): float {
     var v = 1.0
     var i = 0
     if n >= 0 {
@@ -224,7 +224,7 @@ export function math_pow10(n: int): float {
 }
 
 /* 反正切：|x|>1 取倒数，两次半角归约后泰勒展开 */
-export function math_atan(x: float): float {
+export function atan(x: float): float {
     var v = x
     var neg = false
     if v < 0.0 {
@@ -236,8 +236,8 @@ export function math_atan(x: float): float {
         v = 1.0 / v
         invert = true
     }
-    v = v / (1.0 + Math.sqrt(1.0 + v * v))
-    v = v / (1.0 + Math.sqrt(1.0 + v * v))
+    v = v / (1.0 + sqrt(1.0 + v * v))
+    v = v / (1.0 + sqrt(1.0 + v * v))
     var term = v
     var sum = v
     var v2 = v * v
@@ -249,7 +249,7 @@ export function math_atan(x: float): float {
     }
     var res = sum * 4.0
     if invert {
-        res = math_pi() / 2.0 - res
+        res = pi() / 2.0 - res
     }
     if neg {
         res = -res
@@ -258,16 +258,16 @@ export function math_atan(x: float): float {
 }
 
 /* 四象限反正切 */
-export function math_atan2(y: float, x: float): float {
-    var pi = math_pi()
+export function atan2(y: float, x: float): float {
+    var pi = pi()
     if x > 0.0 {
-        return math_atan(y / x)
+        return atan(y / x)
     }
     if x < 0.0 {
         if y >= 0.0 {
-            return math_atan(y / x) + pi
+            return atan(y / x) + pi
         }
-        return math_atan(y / x) - pi
+        return atan(y / x) - pi
     }
     if y > 0.0 {
         return pi / 2.0
@@ -278,7 +278,7 @@ export function math_atan2(y: float, x: float): float {
     return 0.0
 }
 
-export function math_asin(x: float): float {
+export function asin(x: float): float {
     var v = x
     if v > 1.0 {
         v = 1.0
@@ -287,27 +287,27 @@ export function math_asin(x: float): float {
         v = -1.0
     }
     if v == 1.0 {
-        return math_pi() / 2.0
+        return pi() / 2.0
     }
     if v == -1.0 {
-        return -math_pi() / 2.0
+        return -pi() / 2.0
     }
-    return math_atan(v / Math.sqrt(1.0 - v * v))
+    return atan(v / sqrt(1.0 - v * v))
 }
 
-export function math_acos(x: float): float {
-    return math_pi() / 2.0 - math_asin(x)
+export function acos(x: float): float {
+    return pi() / 2.0 - asin(x)
 }
 
 /* 立方根（牛顿迭代两次） */
-export function math_cbrt(x: float): float {
+export function cbrt(x: float): float {
     if x == 0.0 {
         return 0.0
     }
     if x < 0.0 {
-        return -math_cbrt(-x)
+        return -cbrt(-x)
     }
-    var y = Math.exp(Math.log(x) / 3.0)
+    var y = exp(log(x) / 3.0)
     var k = 0
     while k < 2 {
         y = y - (y * y * y - x) / (3.0 * y * y)
@@ -316,40 +316,31 @@ export function math_cbrt(x: float): float {
     return y
 }
 
-export function math_log2(x: float): float {
+export function log2(x: float): float {
     if x <= 0.0 {
         return 0.0
     }
-    return Math.log(x) / 0.6931471805599453
+    return log(x) / 0.6931471805599453
 }
 
 /* 弧度 / 角度互换 */
-export function math_degToRad(deg: float): float {
-    return deg * math_pi() / 180.0
+export function deg_to_rad(deg: float): float {
+    return deg * pi() / 180.0
 }
 
-export function math_radToDeg(rad: float): float {
-    return rad * 180.0 / math_pi()
+export function rad_to_deg(rad: float): float {
+    return rad * 180.0 / pi()
 }
 
 /* 线性插值 */
-export function math_lerp(a: float, b: float, t: float): float {
+export function lerp(a: float, b: float, t: float): float {
     return a + (b - a) * t
 }
 
 /* 浮点区间夹取 */
-export function math_clampF(v: float, lo: float, hi: float): float {
-    if v < lo {
-        return lo
-    }
-    if v > hi {
-        return hi
-    }
-    return v
-}
 
 /* 符号：负数 -1，零 0，正数 1 */
-export function math_sign(x: float): int {
+export function sign(x: float): int {
     if x < 0.0 {
         return -1
     }
@@ -360,7 +351,7 @@ export function math_sign(x: float): int {
 }
 
 /* 浮点幂：整数指数走快速连乘，其余走 exp(b*ln a)；负底数仅支持整数指数 */
-export function math_powF(a: float, b: float): float {
+export function pow_f(a: float, b: float): float {
     if b == 0.0 {
         return 1.0
     }
@@ -392,7 +383,7 @@ export function math_powF(a: float, b: float): float {
         }
         return p
     }
-    var v = math_expLog(base, b)
+    var v = exp_log(base, b)
     if neg {
         return -v
     }
@@ -400,7 +391,7 @@ export function math_powF(a: float, b: float): float {
 }
 
 /* exp(b * ln a)：单独成函数，避免复杂分支里直接调用内建浮点函数 */
-function math_expLog(a: float, b: float): float {
-    return Math.exp(b * Math.log(a))
+function exp_log(a: float, b: float): float {
+    return exp(b * log(a))
 }
 

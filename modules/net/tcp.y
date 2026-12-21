@@ -90,3 +90,93 @@ export async function tcp_connect(host: string, port: int): NetStream {
 export function tcp_connect_sync(host: string, port: int): NetStream {
     return NetStream.connect(host, port)
 }
+
+/* ---------------------------------------------------------------- TCPClient */
+
+/* 面向对象的 TCP 客户端：连接 + 收发 + 关闭，内部用 NetStream。
+ *   var c = new TCPClient("127.0.0.1", 8080)
+ *   if c.isOpen() { c.writeText("ping\n"); print(c.readLine()); c.close() }
+ * 每个阻塞调用都有同步语义（net 层不依赖线程）。 */
+export class TCPClient {
+    var st: NetStream
+    var host: string = ""
+    var port: int = 0
+
+    init(h: string, p: int) {
+        this.host = h
+        this.port = p
+        this.st = NetStream.connect(h, p)
+    }
+
+    /* 连接失败返回 isOpen() 为 false 的实例 */
+    static open(h: string, p: int): TCPClient {
+        return new TCPClient(h, p)
+    }
+
+    isOpen(): bool {
+        if this.st == nil {
+            return false
+        }
+        return this.st.isOpen()
+    }
+
+    /* 读至多 size 字节；0 表示对端关闭，-1 表示错误 */
+    read(buf: byte[], size: int): int {
+        if this.st == nil {
+            return -1
+        }
+        return this.st.read(buf, size)
+    }
+
+    /* 写出整个缓冲区，返回写出的字节数（失败 -1） */
+    write(buf: byte[]): int {
+        if this.st == nil {
+            return -1
+        }
+        return this.st.write(buf)
+    }
+
+    writeText(text: string): int {
+        if this.st == nil {
+            return -1
+        }
+        return this.st.write(of_string(text))
+    }
+
+    /* 读恰好 n 字节（对端提前关闭返回已读部分） */
+    readExact(n: int): string {
+        if this.st == nil {
+            return ""
+        }
+        return net_stream_read_exact(this.st, n)
+    }
+
+    /* 读一行（去掉行尾 \r）；对端关闭返回空串 */
+    readLine(): string {
+        if this.st == nil {
+            return ""
+        }
+        return net_stream_read_line(this.st)
+    }
+
+    /* 读到对端关闭，返回全部文本 */
+    readAll(chunk: int): string {
+        if this.st == nil {
+            return ""
+        }
+        return net_stream_read_text(this.st, chunk)
+    }
+
+    readByte(): int {
+        if this.st == nil {
+            return -1
+        }
+        return net_stream_read_byte(this.st)
+    }
+
+    close(): void {
+        if this.st != nil {
+            this.st.close()
+        }
+    }
+}

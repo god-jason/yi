@@ -41,7 +41,7 @@ export function rt_file_exists(path: int): int {
     return 1
 }
 
-export function rt_file_read_all_path(path: int): int {
+export function rt_file_read_all_path(path: int): string {
     var fd = rt_os_open(path, 0, 0)
     if fd < 0 {
         return ""
@@ -61,7 +61,7 @@ export function rt_file_read_all_path(path: int): int {
         got = got + k
     }
     rt_os_close(fd)
-    Memory.store8(buf, got, 0)
+    rt_mem_store8(buf, got, 0)
     return String.fromCStringN(buf, got)
 }
 
@@ -71,11 +71,11 @@ export function rt_file_write_text(path: int, text: int): void {
     if fd < 0 {
         return
     }
-    var textStr = Memory.asString(text)
+    var textStr = rt_mem_as_string(text)
     var n = textStr.length
     var done = 0
     while done < n {
-        var k = rt_os_write(fd, Memory.load(text, 48) + done, n - done)
+        var k = rt_os_write(fd, rt_mem_load(text, 48) + done, n - done)
         if k <= 0 {
             break
         }
@@ -90,11 +90,11 @@ export function rt_file_append_text(path: int, text: int): void {
     if fd < 0 {
         return
     }
-    var textStr = Memory.asString(text)
+    var textStr = rt_mem_as_string(text)
     var n = textStr.length
     var done = 0
     while done < n {
-        var k = rt_os_write(fd, Memory.load(text, 48) + done, n - done)
+        var k = rt_os_write(fd, rt_mem_load(text, 48) + done, n - done)
         if k <= 0 {
             break
         }
@@ -108,7 +108,7 @@ export function rt_file_remove(path: int): int {
 }
 
 /* 列目录：裸机无文件系统 */
-export function rt_file_list(path: int): int {
+export function rt_file_list(path: int): string {
     return ""
 }
 
@@ -122,7 +122,7 @@ export function rt_file_size(path: int): int {
     return n
 }
 
-export function rt_file_read_bytes(path: int): int {
+export function rt_file_read_bytes(path: int): Buffer {
     var b = new Buffer()
     var fd = rt_os_open(path, 0, 0)
     if fd < 0 {
@@ -152,10 +152,10 @@ export function rt_file_write_bytes(path: int, buf: int): void {
     if fd < 0 {
         return
     }
-    var n = Memory.load(buf, RtOff.Len)
+    var n = rt_mem_load(buf, RtOff.Len)
     var done = 0
     while done < n {
-        var k = rt_os_write(fd, Memory.load(buf, RtOff.Data) + done, n - done)
+        var k = rt_os_write(fd, rt_mem_load(buf, RtOff.Data) + done, n - done)
         if k <= 0 {
             break
         }
@@ -169,10 +169,10 @@ export function rt_file_append_bytes(path: int, buf: int): void {
     if fd < 0 {
         return
     }
-    var n = Memory.load(buf, RtOff.Len)
+    var n = rt_mem_load(buf, RtOff.Len)
     var done = 0
     while done < n {
-        var k = rt_os_write(fd, Memory.load(buf, RtOff.Data) + done, n - done)
+        var k = rt_os_write(fd, rt_mem_load(buf, RtOff.Data) + done, n - done)
         if k <= 0 {
             break
         }
@@ -188,11 +188,11 @@ export function rt_envp(): int {
     return 0
 }
 
-export function rt_os_getenv(name: int): int {
+export function rt_os_getenv(name: int): string {
     return ""
 }
 
-export function rt_os_getcwd(): int {
+export function rt_os_getcwd(): string {
     return ""
 }
 
@@ -250,7 +250,7 @@ export function rt_localtime(t: int): int {
     var tm = rt_alloc(48)
     var i = 0
     while i < 48 {
-        Memory.store8(tm, i, 0)
+        rt_mem_store8(tm, i, 0)
         i += 1
     }
     var days = t / 86400
@@ -259,9 +259,9 @@ export function rt_localtime(t: int): int {
         rem = rem + 86400
         days = days - 1
     }
-    Memory.store(tm, 0, rem - (rem / 60) * 60)
-    Memory.store(tm, 4, (rem / 60) - (rem / 3600) * 60)
-    Memory.store(tm, 8, rem / 3600)
+    rt_mem_store(tm, 0, rem - (rem / 60) * 60)
+    rt_mem_store(tm, 4, (rem / 60) - (rem / 3600) * 60)
+    rt_mem_store(tm, 8, rem / 3600)
     /* days → 年月日 */
     var z = days + 719468
     var era = z / 146097
@@ -278,15 +278,15 @@ export function rt_localtime(t: int): int {
     if m <= 2 {
         y = y + 1
     }
-    Memory.store(tm, 12, d)
-    Memory.store(tm, 16, m - 1)
-    Memory.store(tm, 20, y - 1900)
+    rt_mem_store(tm, 12, d)
+    rt_mem_store(tm, 16, m - 1)
+    rt_mem_store(tm, 20, y - 1900)
     var w = (days + 4) - ((days + 4) / 7) * 7
     if w < 0 {
         w = w + 7
     }
-    Memory.store(tm, 24, w)
-    Memory.store(tm, 28, days - rt_days_from_civil(y, 1, 1))
+    rt_mem_store(tm, 24, w)
+    rt_mem_store(tm, 28, days - rt_days_from_civil(y, 1, 1))
     return tm
 }
 

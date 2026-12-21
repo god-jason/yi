@@ -137,7 +137,7 @@ export function http_reason(status: int): string {
     return "Unknown"
 }
 
-export function http_hexDigit(c: int): int {
+export function http_hex_digit(c: int): int {
     if c >= 48 && c <= 57 {
         return c - 48
     }
@@ -151,14 +151,14 @@ export function http_hexDigit(c: int): int {
 }
 
 /* %XX 解码（'+' 视作空格） */
-export function http_urlDecode(s: string): string {
+export function http_url_decode(s: string): string {
     var out = new Buffer()
     var i = 0
     while i < s.length {
         var c = s.charCodeAt(i)
         if c == 37 && i + 2 < s.length {
-            var hi = http_hexDigit(s.charCodeAt(i + 1))
-            var lo = http_hexDigit(s.charCodeAt(i + 2))
+            var hi = http_hex_digit(s.charCodeAt(i + 1))
+            var lo = http_hex_digit(s.charCodeAt(i + 2))
             if hi >= 0 && lo >= 0 {
                 out.writeUint8(hi * 16 + lo)
                 i += 3
@@ -176,7 +176,7 @@ export function http_urlDecode(s: string): string {
 }
 
 /* 只转义非保留字符之外的部分（够用即可） */
-export function http_urlEncode(s: string): string {
+export function http_url_encode(s: string): string {
     var hex = "0123456789ABCDEF"
     var out = ""
     var i = 0
@@ -200,7 +200,7 @@ export function http_urlEncode(s: string): string {
 }
 
 /* 查询串 "a=1&b=2" 里取 name 的值（已解码），缺省 "" */
-export function http_queryGet(query: string, name: string): string {
+export function http_query_get(query: string, name: string): string {
     if query.length == 0 {
         return ""
     }
@@ -208,13 +208,13 @@ export function http_queryGet(query: string, name: string): string {
     for part in parts {
         var eq = part.indexOf("=")
         if eq < 0 {
-            if http_urlDecode(part) == name {
+            if http_url_decode(part) == name {
                 return ""
             }
         } else {
-            var k = http_urlDecode(part.substring(0, eq))
+            var k = http_url_decode(part.substring(0, eq))
             if k == name {
-                return http_urlDecode(part.substring(eq + 1, part.length - eq - 1))
+                return http_url_decode(part.substring(eq + 1, part.length - eq - 1))
             }
         }
     }

@@ -1,8 +1,8 @@
 // 动态数组：追加、步长遍历、按索引随机读写（与 array.c / array.go 算法一致）
 function main(): void {
     var n = 2000000
-    if os.argc() > 1 {
-        n = os.argv(1).toInt()
+    if rt_os_argc() > 1 {
+        n = rt_os_argv(1).toInt()
     }
     var a: int[] = new int[](n)
     var i = 0

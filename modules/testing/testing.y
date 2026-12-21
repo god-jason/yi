@@ -5,7 +5,7 @@
 // ============================================================================
 
 /* 整数数组 -> "a,b,c"（断言失败信息用，本模块自包含） */
-export function test_joinInts(xs: Vector<int>): string {
+export function test_join_ints(xs: Vector<int>): string {
     var out = ""
     var i = 0
     while i < xs.length {
@@ -102,8 +102,8 @@ export class TestRun {
         if same {
             this.ok(what)
         } else {
-            this.bad(what + "（期望 " + test_joinInts(expected) + "，实际 " +
-                     test_joinInts(actual) + "）")
+            this.bad(what + "（期望 " + test_join_ints(expected) + "，实际 " +
+                     test_join_ints(actual) + "）")
         }
     }
 

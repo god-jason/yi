@@ -1,8 +1,8 @@
 // 哈希表：插入 + 查找（int 键，与 map.c / map.go 算法一致）
 function main(): void {
     var n = 300000
-    if os.argc() > 1 {
-        n = os.argv(1).toInt()
+    if rt_os_argc() > 1 {
+        n = rt_os_argv(1).toInt()
     }
     var m = new Map<int, int>()
     var i = 0

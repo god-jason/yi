@@ -23,12 +23,12 @@ export class Map<K, V> {
     /* 装箱值哈希：字符串 FNV-1a，其余按载荷混合 */
     /* 装箱值哈希：与其它容器共用同一份实现（见 coll_common.y） */
     hashBox(b: K): int {
-        return rt_coll_hashBox(b)
+        return rt_coll_hash_box(b)
     }
 
     /* 装箱值相等：与其它容器共用同一份实现（见 coll_common.y） */
     sameBox(a: int, b: int): bool {
-        return rt_coll_sameBox(a, b)
+        return rt_coll_same_box(a, b)
     }
 
     /* 插入位置：空槽或同键槽；表满返回 -1
@@ -43,7 +43,7 @@ export class Map<K, V> {
         var probes = 0
         while probes < this.cap {
             var e = this.data + i * 32
-            if Memory.load(e, 0) == -1 {
+            if rt_mem_load(e, 0) == -1 {
                 return i
             }
             if this.sameBox(e, kb) {
@@ -68,7 +68,7 @@ export class Map<K, V> {
         var probes = 0
         while probes < this.cap {
             var e = this.data + i * 32
-            var tag = Memory.load(e, 0)
+            var tag = rt_mem_load(e, 0)
             if tag == -1 {
                 return -1
             }
@@ -92,17 +92,17 @@ export class Map<K, V> {
         if this.cap == 0 {
             return -1
         }
-        var kt = Memory.load(kb, 0)
-        var kv = Memory.load(kb, 8)
+        var kt = rt_mem_load(kb, 0)
+        var kv = rt_mem_load(kb, 8)
         var hv = 0
         if kt == 5 {
-            if kv != 0 && Memory.load(kv, 24) == 1 {
-                var hn = Memory.load(kv, 32)
-                var hd = Memory.load(kv, 48)
+            if kv != 0 && rt_mem_load(kv, 24) == 1 {
+                var hn = rt_mem_load(kv, 32)
+                var hd = rt_mem_load(kv, 48)
                 hv = 2166136261
                 var hi = 0
                 while hi < hn {
-                    hv = (hv * 16777619) + Memory.load8(hd, hi)
+                    hv = (hv * 16777619) + rt_mem_load8(hd, hi)
                     hi += 1
                 }
             } else {
@@ -115,18 +115,18 @@ export class Map<K, V> {
         var probes = 0
         while probes < this.cap {
             var e = this.data + i * 32
-            var tag = Memory.load(e, 0)
+            var tag = rt_mem_load(e, 0)
             if tag == -1 {
                 return i * 2
             }
             if tag == kt {
-                var ev = Memory.load(e, 8)
+                var ev = rt_mem_load(e, 8)
                 if ev == kv {
                     return i * 2 + 1
                 }
-                if kt == 5 && ev != 0 && kv != 0 && Memory.load(ev, 24) == 1 {
-                    var se = Memory.asString(ev)
-                    var sk = Memory.asString(kv)
+                if kt == 5 && ev != 0 && kv != 0 && rt_mem_load(ev, 24) == 1 {
+                    var se = rt_mem_as_string(ev)
+                    var sk = rt_mem_as_string(kv)
                     if se.equals(sk) {
                         return i * 2 + 1
                     }
@@ -151,7 +151,7 @@ export class Map<K, V> {
         var nd = rt_alloc(nc * 32)
         var i = 0
         while i < nc {
-            Memory.store(nd, i * 32, -1)
+            rt_mem_store(nd, i * 32, -1)
             i += 1
         }
         this.cap = nc
@@ -159,7 +159,7 @@ export class Map<K, V> {
         i = 0
         while i < oldCap {
             var e = old + i * 32
-            if Memory.load(e, 0) != -1 {
+            if rt_mem_load(e, 0) != -1 {
                 var slot = this.slotOf(e)
                 if slot >= 0 {
                     rt_box_copy(nd + slot * 32, e)
@@ -185,14 +185,14 @@ export class Map<K, V> {
         if pr & 1 == 1 {
             var ev = this.data + slot * 32 + 16
             rt_box_copy(ev, v)
-            rt_coll_retainBox(ev)
+            rt_coll_retain_box(ev)
             return
         }
         var e = this.data + slot * 32
         rt_box_copy(e, k)
         rt_box_copy(e + 16, v)
-        rt_coll_retainBox(e)
-        rt_coll_retainBox(e + 16)
+        rt_coll_retain_box(e)
+        rt_coll_retain_box(e + 16)
         this.len += 1
     }
 
@@ -206,7 +206,7 @@ export class Map<K, V> {
         }
         var e = this.data + (pr >> 1) * 32 + 16
         /* 返回的是借用箱：补 retain，让调用方按"调用返回值自带计数"接管 */
-        rt_coll_retainBox(e)
+        rt_coll_retain_box(e)
         return e
     }
 
@@ -227,7 +227,7 @@ export class Map<K, V> {
             return
         }
         var e2 = this.data + (pr >> 1) * 32
-        Memory.store(e2, 0, -1)
+        rt_mem_store(e2, 0, -1)
         this.len -= 1
     }
 
@@ -235,7 +235,7 @@ export class Map<K, V> {
         /* 只清空槽位，不释放元素：借出去的键/值可能仍被调用方持有 */
         var i = 0
         while i < this.cap {
-            Memory.store(this.data, i * 32, -1)
+            rt_mem_store(this.data, i * 32, -1)
             i += 1
         }
         this.len = 0
@@ -245,7 +245,7 @@ export class Map<K, V> {
         var out = new Vector<K>()
         var i = 0
         while i < this.cap {
-            if Memory.load(this.data + i * 32, 0) != -1 {
+            if rt_mem_load(this.data + i * 32, 0) != -1 {
                 out.add(this.data + i * 32)
             }
             i += 1
@@ -257,7 +257,7 @@ export class Map<K, V> {
         var out = new Vector<V>()
         var i = 0
         while i < this.cap {
-            if Memory.load(this.data + i * 32, 0) != -1 {
+            if rt_mem_load(this.data + i * 32, 0) != -1 {
                 out.add(this.data + i * 32 + 16)
             }
             i += 1

@@ -66,9 +66,9 @@ export function rt_os_argc(): int {
     return g_argc
 }
 
-export function rt_os_argv(i: int): int {
+export function rt_os_argv(i: int): string {
     if i < 0 || i >= g_argc {
         return ""
     }
-    return String.fromCString(Memory.load(g_argv, i * 8))
+    return String.fromCString(rt_mem_load(g_argv, i * 8))
 }

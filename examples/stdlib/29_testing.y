@@ -38,7 +38,7 @@ function main(): void {
     t.expectStr(str_upper("yi"), "YI", "大写转换")
     t.expectContains("hello world", "world", "包含子串")
     t.expectFloat(1.0 / 3.0, 0.333, 0.01, "浮点容差")
-    t.expectArrayInt(arr_sortedInts([3, 1, 2]), [1, 2, 3], "排序结果")
+    t.expectArrayInt(arr_sorted_ints([3, 1, 2]), [1, 2, 3], "排序结果")
 
     // 故意制造一次失败，演示失败信息格式
     t.expectInt(c.add(1, 1), 3, "故意失败")

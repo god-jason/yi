@@ -76,8 +76,10 @@ bash debugger/build.sh linux           # 另出 bin/ydb-linux + bin/ydbd-linux
 实例，构造用 `String.fromInt/fromFloat/fromCString` 等静态方法）、`Vector<T>`（装箱动态数组）、
 `Array<T>`（原生数组 `type[]` / `type[n]`，元素不装箱、长度不可变、`+` 拼接产生新数组）、`Map<K,V>`、
 `Set<T>`、`List<T>`、`Buffer`、`Error`、`Event`、字符串与打印、`panic/assert`、
+`memory.y` 的裸内存原语（`rt_mem_load/store/load8/store8/f64_bits/bits_f64/as_string/ptr`，
+由编译器直接内联成机器指令）、
 测试运行器、启动与参数解析，以及按目标系统选择的 `plat_<os>.y` / `sys_<os>.y`
-（Windows 走 msvcrt/kernel32 导入；Linux 走 `Sys.call` 系统调用；裸机为静态堆 + 内存输出）。
+（Windows 走 msvcrt/kernel32 导入；Linux 走 `rt_sys_call` 系统调用；裸机为静态堆 + 内存输出）。
 编译任何程序时都会自动并入，因此每个程序都是"自带运行时"的独立产物。
 
 `modules/` 下每个一级目录是一个**包**，符号带包名前缀（`_YI_F_<包>_<名>` 等），
@@ -88,11 +90,11 @@ bash debugger/build.sh linux           # 另出 bin/ydb-linux + bin/ydbd-linux
 | 包 | 内容 |
 | --- | --- |
 | `core` | `string_ext` / `array_ext` 字符串与数组工具 |
-| `math` / `time` | 数学工具（素数、阶乘、取整…）/ 时间与格式化 |
+| `math` / `time` | C 库风格数学接口（`math_floor/ceil/sqrt/pow/exp/log/log10/sin/cos/tan`，平台文件提供实现）+ 整数算法/取整/插值（素数、阶乘…）/ 时间与格式化 |
 | `log` | `LogLevel` + **`Logger` 接口** + `DefaultLogger`，`log_setDefault` 可替换全局默认 |
-| `fs` | `path` 路径工具、`FileStream` 文件流、`file_*` 流式文件操作 |
+| `fs` | `path` 路径工具、`FileStream` 文件流、`file_*` 流式文件操作（含 `file_readText_sync`、`file_writeText_sync`、`file_exists_sync`、`file_remove_sync`、`file_listDir_sync`） |
 | `io` | `Reader/Writer/Seeker/Flusher/Closer/Stream` 接口、`MemoryStream`、缓冲流 |
-| `os` | 平台信息、环境变量、目录、`os_info_*` 平台实现 |
+| `os` | 平台信息、`os_argc/argv/getenv/getcwd/getpid/exit/run/mkdir/setenv/sleep`、`os_info_*` 平台实现 |
 | `encoding` | **`Encoder`/`Decoder` 接口** + raw/base64/json/yaml 编解码、JSON 与 YAML 工具 |
 | `strconv` | 数字/布尔/引号转换：`sc_parseInt`（任意进制）/`sc_formatFloat`/`sc_quote`/`sc_unquote` |
 | `fmt` | 文本格式化：宽度对齐、进制、千分位、字节单位、百分比、科学计数法、时长 |

@@ -19,7 +19,7 @@ export function rt_cstr(s: int): int {
     if s == 0 {
         return rt_alloc(1)
     }
-    return Memory.load(s, 48)
+    return rt_mem_load(s, 48)
 }
 
 /* 两位/四位补零输出到缓冲 */
@@ -33,7 +33,7 @@ export function rt_put_num(buf: int, at: int, v: int, width: int): int {
     }
     while div > 0 {
         var d = v / div
-        Memory.store8(buf, p, 48 + (d - (d / 10) * 10))
+        rt_mem_store8(buf, p, 48 + (d - (d / 10) * 10))
         p += 1
         v = v - d * div
         div = div / 10
@@ -41,9 +41,9 @@ export function rt_put_num(buf: int, at: int, v: int, width: int): int {
     return p
 }
 
-/* 读 32 位有符号字段（Memory.load 是 8 字节读，C 结构体字段只占 4 字节） */
+/* 读 32 位有符号字段（rt_mem_load 是 8 字节读，C 结构体字段只占 4 字节） */
 export function rt_ld32(p: int, off: int): int {
-    var v = Memory.load(p, off) & 4294967295
+    var v = rt_mem_load(p, off) & 4294967295
     if v > 2147483647 {
         return v - 4294967296
     }
@@ -56,7 +56,7 @@ export function rt_time_now(): int {
 }
 
 /* 支持 %Y %y %m %d %H %M %S %j %e，其余原样输出 */
-export function rt_time_format(ts: int, fmt: int): int {
+export function rt_time_format(ts: int, fmt: int): string {
     var t = ts / 1000
     var tm = rt_localtime(t)
     if tm == 0 {
@@ -64,14 +64,14 @@ export function rt_time_format(ts: int, fmt: int): int {
     }
     var buf = rt_alloc(512)
     var o = 0
-    var fmtStr = Memory.asString(fmt)
+    var fmtStr = rt_mem_as_string(fmt)
     var n = fmtStr.length
-    var f = Memory.load(fmt, 48)
+    var f = rt_mem_load(fmt, 48)
     var i = 0
     while i < n && o < 500 {
-        var c = Memory.load8(f, i)
+        var c = rt_mem_load8(f, i)
         if c != 37 {
-            Memory.store8(buf, o, c)
+            rt_mem_store8(buf, o, c)
             o += 1
             i += 1
         } else {
@@ -79,7 +79,7 @@ export function rt_time_format(ts: int, fmt: int): int {
             if i >= n {
                 break
             }
-            var e = Memory.load8(f, i)
+            var e = rt_mem_load8(f, i)
             if e == 89 {
                 /* %Y：四位年 */
                 o = rt_put_num(buf, o, rt_ld32(tm, 20) + 1900, 4)
@@ -100,7 +100,7 @@ export function rt_time_format(ts: int, fmt: int): int {
             } else if e == 101 {
                 o = rt_put_num(buf, o, rt_ld32(tm, 12), 2)
             } else {
-                Memory.store8(buf, o, e)
+                rt_mem_store8(buf, o, e)
                 o += 1
             }
             i += 1
@@ -117,12 +117,12 @@ export function rt_timer_sleep(ms: int): int {
 /* ---------------------------------------------------------------- 数字 */
 
 export function rt_number_parse_int(s: int): int {
-    var st = Memory.asString(s)
+    var st = rt_mem_as_string(s)
     return st.toInt()
 }
 
 export function rt_number_parse_float(s: int): float {
-    var st = Memory.asString(s)
+    var st = rt_mem_as_string(s)
     return st.toFloat()
 }
 

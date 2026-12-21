@@ -17,7 +17,7 @@ function serverThread(): void {
     var c = Net.accept(l)
     if c >= 0 {
         var st = Net.stream(c)
-        var line = net_stream_readLine(st)
+        var line = net_stream_read_line(st)
         var big = ""
         var i = 0
         while i < 300 {
@@ -25,10 +25,10 @@ function serverThread(): void {
             i += 1
         }
         var w = new BufferedWriter(st, 64)
-        stream_writeText(w, "echo:" + line + "\n")
-        stream_writeText(w, "len:" + (string)line.length + "\n")
-        stream_writeText(w, "big:" + (string)big.length + "\n")
-        stream_writeText(w, big + "\n")
+        stream_write_text(w, "echo:" + line + "\n")
+        stream_write_text(w, "len:" + (string)line.length + "\n")
+        stream_write_text(w, "big:" + (string)big.length + "\n")
+        stream_write_text(w, big + "\n")
         w.flush()
         w.close()
     }
@@ -59,16 +59,16 @@ function main(): void {
         return
     }
     var w = new BufferedWriter(st, 8)
-    stream_writeText(w, "hello")
-    stream_writeText(w, "-stream\n")
+    stream_write_text(w, "hello")
+    stream_write_text(w, "-stream\n")
     w.flush()
     print("request sent")
 
-    print("reply1 " + net_stream_readLine(st))
-    print("reply2 " + net_stream_readLine(st))
-    var head = net_stream_readLine(st)
+    print("reply1 " + net_stream_read_line(st))
+    print("reply2 " + net_stream_read_line(st))
+    var head = net_stream_read_line(st)
     print("reply3 " + head)
-    var payload = stream_readLine(st)
+    var payload = stream_read_line(st)
     print("payload " + (string)payload.length + " " + payload.substring(0, 10))
     st.close()
     print("phase1 closed")
@@ -93,8 +93,8 @@ function main(): void {
     if c >= 0 {
         Net.send(c, "conv" + "\n")
         var rs = Net.stream(c)
-        print("conv1 " + net_stream_readLine(rs))
-        print("conv2 " + net_stream_readLine(rs))
+        print("conv1 " + net_stream_read_line(rs))
+        print("conv2 " + net_stream_read_line(rs))
         rs.close()
     }
     Thread.join(sh2)

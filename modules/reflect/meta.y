@@ -10,8 +10,8 @@
 //   class User { var id: int = 0  var name: string = "" }
 //
 //   print(meta_describe(u))   // User { id: int, name: string }
-//   print((string)meta_fieldCount(u))
-//   meta_setStr(u, "name", "YI")
+//   print((string)meta_field_count(u))
+//   meta_set_str(u, "name", "YI")
 //
 // 字段标签：0 int 1 uint 2 float 3 bool 4 string 5 array 6 map 7 set
 //          8 object（引用）9 any/其它
@@ -23,7 +23,7 @@
 
 /* 对象是否带 @meta 元数据 */
 export function meta_has(obj: any): bool {
-    var p = Memory.ptr(obj)
+    var p = rt_mem_ptr(obj)
     if p == 0 {
         return false
     }
@@ -31,34 +31,34 @@ export function meta_has(obj: any): bool {
 }
 
 /* 字段个数（无 @meta 返回 0） */
-export function meta_fieldCount(obj: any): int {
-    return rt_meta_count(rt_meta_of(Memory.ptr(obj)))
+export function meta_field_count(obj: any): int {
+    return rt_meta_count(rt_meta_of(rt_mem_ptr(obj)))
 }
 
 /* 类型名（无 @meta 返回空串） */
-export function meta_typeName(obj: any): string {
-    return rt_meta_name(rt_meta_of(Memory.ptr(obj)))
+export function meta_type_name(obj: any): string {
+    return rt_meta_name(rt_meta_of(rt_mem_ptr(obj)))
 }
 
-export function meta_fieldName(obj: any, i: int): string {
-    return rt_meta_fieldName(rt_meta_of(Memory.ptr(obj)), i)
+export function meta_field_name(obj: any, i: int): string {
+    return rt_meta_field_name(rt_meta_of(rt_mem_ptr(obj)), i)
 }
 
-export function meta_fieldTag(obj: any, i: int): int {
-    return rt_meta_fieldTag(rt_meta_of(Memory.ptr(obj)), i)
+export function meta_field_tag(obj: any, i: int): int {
+    return rt_meta_field_tag(rt_meta_of(rt_mem_ptr(obj)), i)
 }
 
-export function meta_fieldElemTag(obj: any, i: int): int {
-    return rt_meta_fieldElem(rt_meta_of(Memory.ptr(obj)), i)
+export function meta_field_elem_tag(obj: any, i: int): int {
+    return rt_meta_field_elem(rt_meta_of(rt_mem_ptr(obj)), i)
 }
 
 /* Map<K, V> 字段的值类型标签（其它字段为 9） */
-export function meta_fieldElem2Tag(obj: any, i: int): int {
-    return rt_meta_fieldElem2(rt_meta_of(Memory.ptr(obj)), i)
+export function meta_field_elem2_tag(obj: any, i: int): int {
+    return rt_meta_field_elem2(rt_meta_of(rt_mem_ptr(obj)), i)
 }
 
 /* 标签 → 类型名（生成"类型说明"用） */
-export function meta_tagName(tag: int): string {
+export function meta_tag_name(tag: int): string {
     if tag == 0 {
         return "int"
     }
@@ -91,7 +91,7 @@ export function meta_tagName(tag: int): string {
 
 /* 自动生成类型说明：User { id: int, tags: Vector<int> } */
 export function meta_describe(obj: any): string {
-    var p = Memory.ptr(obj)
+    var p = rt_mem_ptr(obj)
     if p == 0 {
         return "<nil>"
     }
@@ -106,13 +106,13 @@ export function meta_describe(obj: any): string {
         if i > 0 {
             s = s + ", "
         }
-        var tg = rt_meta_fieldTag(m, i)
-        s = s + rt_meta_fieldName(m, i) + ": " + meta_tagName(tg)
+        var tg = rt_meta_field_tag(m, i)
+        s = s + rt_meta_field_name(m, i) + ": " + meta_tag_name(tg)
         if tg == 6 {
-            s = s + "<" + meta_tagName(rt_meta_fieldElem(m, i)) + "," +
-                meta_tagName(rt_meta_fieldElem2(m, i)) + ">"
+            s = s + "<" + meta_tag_name(rt_meta_field_elem(m, i)) + "," +
+                meta_tag_name(rt_meta_field_elem2(m, i)) + ">"
         } else if tg == 5 || tg == 7 {
-            s = s + "<" + meta_tagName(rt_meta_fieldElem(m, i)) + ">"
+            s = s + "<" + meta_tag_name(rt_meta_field_elem(m, i)) + ">"
         }
         i += 1
     }
@@ -122,48 +122,48 @@ export function meta_describe(obj: any): string {
 /* ---------------------------------------------------------------- 字段读写 */
 
 function meta_find(obj: int, name: string): int {
-    return rt_meta_indexOf(rt_meta_of(obj), name)
+    return rt_meta_index_of(rt_meta_of(obj), name)
 }
 
-export function meta_getInt(obj: any, name: string): int {
-    var p = Memory.ptr(obj)
+export function meta_get_int(obj: any, name: string): int {
+    var p = rt_mem_ptr(obj)
     return rt_meta_get(p, meta_find(p, name))
 }
 
-export function meta_getFloat(obj: any, name: string): float {
-    var p = Memory.ptr(obj)
-    return Memory.bitsF64(rt_meta_get(p, meta_find(p, name)))
+export function meta_get_float(obj: any, name: string): float {
+    var p = rt_mem_ptr(obj)
+    return rt_mem_bits_f64(rt_meta_get(p, meta_find(p, name)))
 }
 
-export function meta_getBool(obj: any, name: string): bool {
-    var p = Memory.ptr(obj)
+export function meta_get_bool(obj: any, name: string): bool {
+    var p = rt_mem_ptr(obj)
     if rt_meta_get(p, meta_find(p, name)) != 0 {
         return true
     }
     return false
 }
 
-export function meta_getStr(obj: any, name: string): string {
-    var p = Memory.ptr(obj)
+export function meta_get_str(obj: any, name: string): string {
+    var p = rt_mem_ptr(obj)
     var v = rt_meta_get(p, meta_find(p, name))
     if v == 0 {
         return ""
     }
-    return Memory.asString(v)
+    return rt_mem_as_string(v)
 }
 
-export function meta_setInt(obj: any, name: string, v: int): void {
-    var p = Memory.ptr(obj)
+export function meta_set_int(obj: any, name: string, v: int): void {
+    var p = rt_mem_ptr(obj)
     rt_meta_set(p, meta_find(p, name), v)
 }
 
-export function meta_setFloat(obj: any, name: string, v: float): void {
-    var p = Memory.ptr(obj)
-    rt_meta_set(p, meta_find(p, name), Memory.f64Bits(v))
+export function meta_set_float(obj: any, name: string, v: float): void {
+    var p = rt_mem_ptr(obj)
+    rt_meta_set(p, meta_find(p, name), rt_mem_f64_bits(v))
 }
 
-export function meta_setBool(obj: any, name: string, v: bool): void {
-    var p = Memory.ptr(obj)
+export function meta_set_bool(obj: any, name: string, v: bool): void {
+    var p = rt_mem_ptr(obj)
     var b = 0
     if v {
         b = 1
@@ -171,7 +171,7 @@ export function meta_setBool(obj: any, name: string, v: bool): void {
     rt_meta_set(p, meta_find(p, name), b)
 }
 
-export function meta_setStr(obj: any, name: string, v: string): void {
-    var p = Memory.ptr(obj)
-    rt_meta_set(p, meta_find(p, name), Memory.ptr(v))
+export function meta_set_str(obj: any, name: string, v: string): void {
+    var p = rt_mem_ptr(obj)
+    rt_meta_set(p, meta_find(p, name), rt_mem_ptr(v))
 }

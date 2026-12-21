@@ -1,8 +1,8 @@
 // 整数算术循环：与 loop.c / loop.go 算法一致
 function main(): void {
     var n = 20000000
-    if os.argc() > 1 {
-        n = os.argv(1).toInt()
+    if rt_os_argc() > 1 {
+        n = rt_os_argv(1).toInt()
     }
     var i = 0
     var acc = 0

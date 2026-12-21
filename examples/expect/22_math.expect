@@ -16,7 +16,8 @@ digitCount(9875) 4
 reverseInt(1230) 321
 near(1.0001,1.0) 1
 内置 sqrt 1.41421
-内置 pow 1
+内置 pow 256
 内置 floor/ceil 2/3
 内置 abs/min/max 3 2 9
+math 包 floor/ceil 2/3 pow 256 round 3
 2..30 素数 2,3,5,7,11,13,17,19,23,29

@@ -55,10 +55,10 @@ YI 的短板明显：**无正则、无 Unicode 感知、无格式化动词**。`
 
 | 能力 | YI | Go |
 | --- | --- | --- |
-| 文件操作 | `fs` 包（`file_*_sync` + `file_*` 异步版 + `FileStream`）+ 内置 `File` 命名空间 | `os` + `path/filepath` |
+| 文件操作 | `fs` 包（`file_*_sync` + 异步版 + `FileStream` 流式接口） | `os` + `path/filepath` |
 | 路径处理 | `path_*`（join/dir/base/ext/normalize/isAbs） | `filepath` 包 |
 | 抽象流 | `io` 包（`Stream` 接口 + `MemoryStream`/`BufferedReader`/`BufferedWriter`） | `io` 接口 + `bufio` |
-| 目录遍历 | 无（只有 `File.listDir` 返回字符串） | `filepath.Walk` |
+| 目录遍历 | 无（只有 `file_listDir_sync` 返回换行分隔的字符串） | `filepath.Walk` |
 | 内存映射 | 无 | `syscall` + `x/sys` |
 
 YI 的 `io` 抽象对标 Go `io.Reader/Writer` + `bufio`，但**缺 `io` 那样的统一接口生态**
@@ -95,10 +95,10 @@ YI 有内置 MQTT 客户端（独特），但**无 TLS、无 crypto 全套**，H
 
 | 能力 | YI | Go |
 | --- | --- | --- |
-| 基础函数 | `Math` 命名空间（`abs/min/max/floor/sqrt/pow/sin/cos/tan`） | `math` 包 |
+| 基础函数 | `math` 包（`floor/ceil/sqrt/pow/exp/log/log10/sin/cos/tan/abs/min/max/round`，C 库同名语义）+ `Math` 命名空间 | `math` 包 |
 | 整数算法 | `math` 包（`gcd/lcm/ipow/isPrime/factorial/fib/sqrtInt`） | `math/bits` + 第三方 |
 | 大数 | 无 | `math/big` |
-| 随机数 | `Math.random` | `math/rand`、`crypto/rand` |
+| 随机数 | `math_random` | `math/rand`、`crypto/rand` |
 | 复数 | 无 | `math/cmplx` |
 
 ### 7. 反射
@@ -145,9 +145,9 @@ YI 的 `sync` 包在 Linux/none 平台大量退化为空壳（`mutex_lock/unlock
 
 | 能力 | YI | Go |
 | --- | --- | --- |
-| 环境变量 | `os.getenv/setenv` + `os_info_*` | `os` 包 |
-| 进程 | `os.getpid/exit/exec` | `os` + `os/exec` |
-| 系统调用 | `Sys.call`（仅 Linux） | `syscall` + `golang.org/x/sys` |
+| 环境变量 | `os_getenv/os_setenv` + `os_info_*` | `os` 包 |
+| 进程 | `os_getpid/os_exit/os_run` | `os` + `os/exec` |
+| 系统调用 | `rt_sys_call`（仅运行时平台文件内部使用，Linux/裸机） | `syscall` + `golang.org/x/sys` |
 
 ---
 
@@ -176,7 +176,7 @@ YI 的 `sync` 包在 Linux/none 平台大量退化为空壳（`mutex_lock/unlock
 4. **`Array<T>` 紧凑数组**：元素按字节宽度紧凑存储（对标 C 的紧凑结构，Go 没有等价物）
 5. **`@meta` 反射元数据**：编译器直接生成字段元数据表，比 Go 的 struct tag 更结构化
 6. **语言级 `test` 块**：测试声明进语言语法
-7. **内置命名空间**（`Math/Number/Date/Timer/os/File/Memory/Sys`）：无需 import 直接用
+7. **运行时裸内存原语**（`rt_mem_*`，编译器内联成指令）：无函数调用开销
 8. **`Memory` 裸内存原语**：`load/store/ptr`（Go 无此能力，需 `unsafe`）
 
 ---

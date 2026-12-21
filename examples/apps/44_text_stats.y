@@ -11,13 +11,13 @@ function longestLine(lines: Vector<string>): string {
 
 function main(): void {
     var dir = "examples/build/tmp"
-    file_ensureDir_sync(dir)
+    file_ensure_dir_sync(dir)
     var path = path_join(dir, "notes.txt")
     var text = "YI 是一门静态类型语言。\n它支持类与接口。\n它还支持泛型容器。\n最后一行较短\n"
-    file_writeText_sync(path, text)
+    file_write_text_sync(path, text)
 
-    var content = file_readOr_sync(path, "")
-    var lines = file_readLines_sync(path)
+    var content = file_read_or_sync(path, "")
+    var lines = file_read_lines_sync(path)
 
     print("文件大小 " + (string)file_size_sync(path))
     print("行数 " + (string)lines.length)
@@ -27,13 +27,13 @@ function main(): void {
     var longest = longestLine(lines)
     print("最长行 [" + longest + "] 长度 " + (string)longest.length)
 
-    var words = str_countWords(content)
+    var words = str_count_words(content)
     print("单词数 " + (string)words)
 
     // 逐行编号输出
     var i = 0
     while i < lines.length {
-        print(str_padLeft((string)(i + 1), 2, " ") + " | " + lines[i])
+        print(str_pad_left((string)(i + 1), 2, " ") + " | " + lines[i])
         i += 1
     }
 

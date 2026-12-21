@@ -22,7 +22,7 @@ extern function _localtime64(t: int): int
 extern function rand(): int
 extern function srand(seed: int): void
 extern function getenv(name: int): int
-/* 目录遍历（File.listDir）：kernel32 的 FindFirstFileA/FindNextFileA/FindClose */
+/* 目录遍历（rt_file_list）：kernel32 的 FindFirstFileA/FindNextFileA/FindClose */
 extern function FindFirstFileA(pattern: int, data: int): int
 extern function FindNextFileA(handle: int, data: int): int
 extern function FindClose(handle: int): int
@@ -38,7 +38,7 @@ export function rt_file_exists(path: int): int {
     return 1
 }
 
-export function rt_file_read_all_path(path: int): int {
+export function rt_file_read_all_path(path: int): string {
     var fp = fopen(rt_cstr(path), rt_cstr("rb"))
     if fp == 0 {
         return ""
@@ -55,7 +55,7 @@ export function rt_file_read_all_path(path: int): int {
         got = fread(buf, 1, n, fp)
     }
     fclose(fp)
-    Memory.store8(buf, got, 0)
+    rt_mem_store8(buf, got, 0)
     return String.fromCStringN(buf, got)
 }
 
@@ -64,10 +64,10 @@ export function rt_file_write_text(path: int, text: int): void {
     if fp == 0 {
         return
     }
-    var textStr = Memory.asString(text)
+    var textStr = rt_mem_as_string(text)
     var n = textStr.length
     if n > 0 {
-        fwrite(Memory.load(text, 48), 1, n, fp)
+        fwrite(rt_mem_load(text, 48), 1, n, fp)
     }
     fclose(fp)
 }
@@ -77,10 +77,10 @@ export function rt_file_append_text(path: int, text: int): void {
     if fp == 0 {
         return
     }
-    var textStr = Memory.asString(text)
+    var textStr = rt_mem_as_string(text)
     var n = textStr.length
     if n > 0 {
-        fwrite(Memory.load(text, 48), 1, n, fp)
+        fwrite(rt_mem_load(text, 48), 1, n, fp)
     }
     fclose(fp)
 }
@@ -94,14 +94,14 @@ export function rt_file_remove(path: int): int {
 
 /* 列目录：返回以 "\n" 分隔的文件名（跳过 "." 与 ".."）；目录不可读返回 ""
  * WIN32_FIND_DATAA 的 cFileName 在偏移 44，缓冲按 352 字节分配。 */
-export function rt_file_list(path: int): int {
+export function rt_file_list(path: int): string {
     var p = rt_cstr(path)
     var n = rt_strlen(p)
     var pat = rt_alloc(n + 3)
     rt_memcpy(pat, p, n)
-    Memory.store8(pat, n, 92)          /* '\\' */
-    Memory.store8(pat, n + 1, 42)      /* '*' */
-    Memory.store8(pat, n + 2, 0)
+    rt_mem_store8(pat, n, 92)          /* '\\' */
+    rt_mem_store8(pat, n + 1, 42)      /* '*' */
+    rt_mem_store8(pat, n + 2, 0)
     var data = rt_alloc(352)
     rt_memset(data, 0, 352)
     var h = FindFirstFileA(pat, data)
@@ -114,15 +114,15 @@ export function rt_file_list(path: int): int {
     while more != 0 {
         var np = data + 44
         var nl = rt_strlen(np)
-        var dotOne = nl == 1 && Memory.load8(np, 0) == 46
-        var dotTwo = nl == 2 && Memory.load8(np, 0) == 46 && Memory.load8(np, 1) == 46
+        var dotOne = nl == 1 && rt_mem_load8(np, 0) == 46
+        var dotTwo = nl == 2 && rt_mem_load8(np, 0) == 46 && rt_mem_load8(np, 1) == 46
         if nl > 0 && !dotOne && !dotTwo {
             if first == 0 {
                 out.writeUint8(10)
             }
             var k = 0
             while k < nl {
-                out.writeUint8(Memory.load8(np, k))
+                out.writeUint8(rt_mem_load8(np, k))
                 k += 1
             }
             first = 0
@@ -146,7 +146,7 @@ export function rt_file_size(path: int): int {
     return n
 }
 
-export function rt_file_read_bytes(path: int): int {
+export function rt_file_read_bytes(path: int): Buffer {
     var b = new Buffer()
     var fp = fopen(rt_cstr(path), rt_cstr("rb"))
     if fp == 0 {
@@ -173,9 +173,9 @@ export function rt_file_write_bytes(path: int, buf: int): void {
     if fp == 0 {
         return
     }
-    var n = Memory.load(buf, RtOff.Len)
+    var n = rt_mem_load(buf, RtOff.Len)
     if n > 0 {
-        fwrite(Memory.load(buf, RtOff.Data), 1, n, fp)
+        fwrite(rt_mem_load(buf, RtOff.Data), 1, n, fp)
     }
     fclose(fp)
 }
@@ -185,16 +185,16 @@ export function rt_file_append_bytes(path: int, buf: int): void {
     if fp == 0 {
         return
     }
-    var n = Memory.load(buf, RtOff.Len)
+    var n = rt_mem_load(buf, RtOff.Len)
     if n > 0 {
-        fwrite(Memory.load(buf, RtOff.Data), 1, n, fp)
+        fwrite(rt_mem_load(buf, RtOff.Data), 1, n, fp)
     }
     fclose(fp)
 }
 
 /* ---------------------------------------------------------------- 进程 */
 
-export function rt_os_getenv(name: int): int {
+export function rt_os_getenv(name: int): string {
     var p = getenv(rt_cstr(name))
     if p == 0 {
         return ""
@@ -202,7 +202,7 @@ export function rt_os_getenv(name: int): int {
     return String.fromCString(p)
 }
 
-export function rt_os_getcwd(): int {
+export function rt_os_getcwd(): string {
     var buf = rt_alloc(1024)
     if _getcwd(buf, 1024) == 0 {
         return ""
@@ -245,7 +245,7 @@ export function rt_time_seconds(): int {
 /* struct tm 指针（msvcrt 的 _localtime64 形参是 __time64_t*） */
 export function rt_localtime(t: int): int {
     var tv = rt_alloc(8)
-    Memory.store(tv, 0, t)
+    rt_mem_store(tv, 0, t)
     var tm = _localtime64(tv)
     rt_free(tv)
     return tm
@@ -284,11 +284,11 @@ export function rt_file_read(h: int, buf: int, n: int): int {
     if h == 0 || n <= 0 {
         return -1
     }
-    var got = fread(Memory.load(buf, RtOff.Data), 1, n, h)
+    var got = fread(rt_mem_load(buf, RtOff.Data), 1, n, h)
     if got < 0 {
         got = 0
     }
-    Memory.store(buf, RtOff.Len, got)
+    rt_mem_store(buf, RtOff.Len, got)
     return got
 }
 
@@ -297,7 +297,7 @@ export function rt_file_read_into(h: int, buf: int, n: int): int {
     if h == 0 || n <= 0 {
         return -1
     }
-    var got = fread(Memory.load(buf, RtOff.Data), 1, n, h)
+    var got = fread(rt_mem_load(buf, RtOff.Data), 1, n, h)
     if got < 0 {
         return -1
     }
@@ -308,11 +308,11 @@ export function rt_file_write(h: int, buf: int): int {
     if h == 0 {
         return -1
     }
-    var n = Memory.load(buf, RtOff.Len)
+    var n = rt_mem_load(buf, RtOff.Len)
     if n <= 0 {
         return 0
     }
-    return fwrite(Memory.load(buf, RtOff.Data), 1, n, h)
+    return fwrite(rt_mem_load(buf, RtOff.Data), 1, n, h)
 }
 
 export function rt_file_seek(h: int, off: int, whence: int): int {

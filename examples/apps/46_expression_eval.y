@@ -112,7 +112,7 @@ class Parser2 {
             this.failed = true
             return 0.0
         }
-        return Number.parseFloat(t)
+        return parse_float(t)
     }
 
     eval(text: string): float {
@@ -135,9 +135,9 @@ function main(): void {
     for e in exprs {
         var v = p.eval(e)
         if p.failed {
-            print(str_padRight(e, 14, " ") + " 解析失败")
+            print(str_pad_right(e, 14, " ") + " 解析失败")
         } else {
-            print(str_padRight(e, 14, " ") + " = " + (string)v)
+            print(str_pad_right(e, 14, " ") + " = " + (string)v)
         }
     }
 }

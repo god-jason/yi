@@ -2,36 +2,20 @@
 // YI 标准库 —— strconv
 //
 // 字符串与数字/布尔之间的转换（平台无关，纯 YI 实现）：
-//   sc_atoi / sc_itoa / sc_itoaBase   十进制与任意进制整数
-//   sc_parseInt(s, base)              带符号、0x/0b/0o 前缀的整数解析
-//   sc_parseFloat / sc_formatFloat    浮点解析与定点格式化
-//   sc_parseBool / sc_boolText        布尔文本
-//   sc_quote / sc_unquote             带转义的引号字符串
-//   sc_isInt / sc_isFloat / sc_isBool 文本判定
+//   atoi / itoa / itoa_base   十进制与任意进制整数
+//   parse_int(s, base)              带符号、0x/0b/0o 前缀的整数解析
+//   parse_float / format_float    浮点解析与定点格式化
+//   parse_bool / bool_text        布尔文本
+//   quote / unquote             带转义的引号字符串
+//   is_int / is_float / is_bool 文本判定
 //
-// 说明：所有名字以 sc_ 前缀；浮点格式化不依赖内建 Math.pow（改用整数幂）。
+// 说明：所有名字以 sc_ 前缀；浮点格式化不依赖 pow（改用整数幂）。
 // ============================================================================
 
 /* 10 的 n 次方（浮点，n 可为负） */
-export function sc_pow10(n: int): float {
-    var v = 1.0
-    var i = 0
-    if n >= 0 {
-        while i < n {
-            v = v * 10.0
-            i += 1
-        }
-    } else {
-        while i < -n {
-            v = v / 10.0
-            i += 1
-        }
-    }
-    return v
-}
 
 /* 10 的 n 次方（整数，只支持非负） */
-export function sc_pow10Int(n: int): int {
+export function pow10_int(n: int): int {
     var v = 1
     var i = 0
     while i < n {
@@ -42,7 +26,7 @@ export function sc_pow10Int(n: int): int {
 }
 
 /* 整数转任意进制文本（2..36，小写字母） */
-export function sc_itoaBase(v: int, base: int): string {
+export function itoa_base(v: int, base: int): string {
     var b = base
     if b < 2 || b > 36 {
         b = 10
@@ -68,13 +52,13 @@ export function sc_itoaBase(v: int, base: int): string {
     return out
 }
 
-export function sc_itoa(v: int): string {
+export function itoa(v: int): string {
     return (string)v
 }
 
 /* 解析整数：允许前后空白、正负号；base=0 时按 0x/0b/0o 自动判定；
  * 非法字符处停止，全无数字时返回 0。 */
-export function sc_parseInt(s: string, base: int): int {
+export function parse_int(s: string, base: int): int {
     var txt = s.trim()
     var i = 0
     var neg = false
@@ -132,12 +116,12 @@ export function sc_parseInt(s: string, base: int): int {
     return v
 }
 
-export function sc_atoi(s: string): int {
-    return sc_parseInt(s, 10)
+export function atoi(s: string): int {
+    return parse_int(s, 10)
 }
 
 /* 解析浮点：整数部分 + 小数部分 + 可选指数（e/E） */
-export function sc_parseFloat(s: string): float {
+export function parse_float(s: string): float {
     var txt = s.trim()
     var i = 0
     var neg = false
@@ -203,7 +187,7 @@ export function sc_parseFloat(s: string): float {
     }
     var v = intPart + frac / scale
     if exp != 0 {
-        v = v * sc_pow10(exp)
+        v = v * pow10(exp)
     }
     if neg {
         return -v
@@ -211,12 +195,12 @@ export function sc_parseFloat(s: string): float {
     return v
 }
 
-export function sc_atof(s: string): float {
-    return sc_parseFloat(s)
+export function atof(s: string): float {
+    return parse_float(s)
 }
 
 /* 浮点定点格式化：保留 prec 位小数（四舍五入），负数带前导 - */
-export function sc_formatFloat(v: float, prec: int): string {
+export function format_float(v: float, prec: int): string {
     var p = prec
     if p < 0 {
         p = 0
@@ -230,8 +214,8 @@ export function sc_formatFloat(v: float, prec: int): string {
         neg = true
         x = -x
     }
-    var scaleInt = sc_pow10Int(p)
-    var scaled = (int)Math.round(x * (float)scaleInt)
+    var scaleInt = pow10_int(p)
+    var scaled = (int)round(x * (float)scaleInt)
     var ipart = scaled / scaleInt
     var fpart = scaled % scaleInt
     var out = (string)ipart
@@ -249,12 +233,12 @@ export function sc_formatFloat(v: float, prec: int): string {
 }
 
 /* 默认 6 位小数 */
-export function sc_formatFloat6(v: float): string {
-    return sc_formatFloat(v, 6)
+export function format_float6(v: float): string {
+    return format_float(v, 6)
 }
 
 /* 科学计数法：mantissa e±NN */
-export function sc_formatSci(v: float, prec: int): string {
+export function format_sci(v: float, prec: int): string {
     var x = v
     var neg = false
     if x < 0.0 {
@@ -272,7 +256,7 @@ export function sc_formatSci(v: float, prec: int): string {
             e -= 1
         }
     }
-    var out = sc_formatFloat(x, prec)
+    var out = format_float(x, prec)
     var esign = "+"
     var eabs = e
     if e < 0 {
@@ -290,7 +274,7 @@ export function sc_formatSci(v: float, prec: int): string {
     return out
 }
 
-export function sc_parseBool(s: string): bool {
+export function parse_bool(s: string): bool {
     var t = s.trim().toLowerCase()
     if t == "true" || t == "1" || t == "yes" || t == "on" || t == "y" {
         return true
@@ -298,7 +282,7 @@ export function sc_parseBool(s: string): bool {
     return false
 }
 
-export function sc_boolText(b: bool): string {
+export function bool_text(b: bool): string {
     if b {
         return "true"
     }
@@ -306,7 +290,7 @@ export function sc_boolText(b: bool): string {
 }
 
 /* 文本判定：可选符号 + 十进制数字 */
-export function sc_isInt(s: string): bool {
+export function is_int(s: string): bool {
     var t = s.trim()
     if t.length == 0 {
         return false
@@ -330,7 +314,7 @@ export function sc_isInt(s: string): bool {
 }
 
 /* 文本判定：整数或小数或科学计数法 */
-export function sc_isFloat(s: string): bool {
+export function is_float(s: string): bool {
     var t = s.trim()
     if t.length == 0 {
         return false
@@ -391,13 +375,13 @@ export function sc_isFloat(s: string): bool {
     return true
 }
 
-export function sc_isBool(s: string): bool {
+export function is_bool(s: string): bool {
     var t = s.trim().toLowerCase()
     return t == "true" || t == "false" || t == "1" || t == "0"
 }
 
 /* 生成带引号、带转义的文本（"a\nb" 之类） */
-export function sc_quote(s: string): string {
+export function quote(s: string): string {
     var out = "\""
     var i = 0
     while i < s.length {
@@ -421,7 +405,7 @@ export function sc_quote(s: string): string {
 }
 
 /* 去掉首尾引号并还原转义 */
-export function sc_unquote(s: string): string {
+export function unquote(s: string): string {
     var t = s.trim()
     var start = 0
     var end = t.length
@@ -458,7 +442,7 @@ export function sc_unquote(s: string): string {
 }
 
 /* 十进制位数（0 算 1 位） */
-export function sc_intDigits(v: int): int {
+export function int_digits(v: int): int {
     var n = v
     if n < 0 {
         n = -n

@@ -1,20 +1,20 @@
 // ============================================================================
-// YI 标准库 —— os/os_info 的 macOS 实现
+// YI 标准库 —— os/info 的 macOS 实现
 // 目标为 darwin 时自动参与编译（Go 风格后缀）。
 // ============================================================================
 
-export function os_platform(): string {
+export function platform(): string {
     return "darwin"
 }
 
-export function os_arch(): string {
+export function arch(): string {
     return "arm64"
 }
 
-export function os_tempDir(): string {
+export function temp_dir(): string {
     return "/tmp"
 }
 
-export function os_homeDir(): string {
-    return os.getenv("HOME")
+export function home_dir(): string {
+    return getenv("HOME")
 }

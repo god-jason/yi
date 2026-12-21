@@ -39,19 +39,19 @@ function joinLines(lines: Vector<string>): string {
 
 /* 分块写文本文件（每块 256 行先二分拼接再追加） */
 function writeLinesBatched(path: string, lines: Vector<string>): void {
-    File.remove(path)
+    fileRemove(path)
     var batch: Vector<string> = []
     var i = 0
     while i < lines.length {
         batch.add(lines[i] + "\n")
         if batch.length >= 256 {
-            File.appendText(path, joinLines(batch))
+            fileAppendText(path, joinLines(batch))
             batch = []
         }
         i += 1
     }
     if batch.length > 0 {
-        File.appendText(path, joinLines(batch))
+        fileAppendText(path, joinLines(batch))
     }
 }
 
@@ -140,7 +140,7 @@ class Cg {
      * 其它目标仍引用 C 实现的 yi_xxx。 */
     rt(name: string): string {
         if this.selfHosted && name.startsWith("yi_math_") {
-            /* Math.* 内建：C 库风格数学接口已移到 modules/math（math_* 函数）。
+            /* 数学接口由 modules/math 包提供（math_* 函数）。
              * 包符号带包前缀，函数名本身已有 math_ 前缀：math.sqrt → math_math_sqrt */
             return this.sym("_YI_F_math_" + name.substring(3, name.length - 3))
         }
@@ -3493,7 +3493,7 @@ class Cg {
             return r1
         }
         if cname == "yi_sys_call" {
-            /* 系统调用原语：Sys.call(号, a1..a6) → 直接编码 syscall/int 0x80/svc/ecall */
+            /* 系统调用原语：rt_sys_call(号, a1..a6) → 直接编码 syscall/int 0x80/svc/ecall */
             var so: Vector<int> = []
             var si = 0
             while si < n.params.length {

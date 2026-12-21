@@ -92,13 +92,13 @@ export class NetStream {
 /* ------------------------------------------------------------ 便捷函数 */
 
 /* 一次写出文本，返回写出的字节数（失败 -1） */
-export function net_stream_writeText(st: NetStream, text: string): int {
-    var b: byte[] = bytes_ofString(text)
+export function net_stream_write_text(st: NetStream, text: string): int {
+    var b: byte[] = of_string(text)
     return st.write(b)
 }
 
 /* 读恰好 n 字节（对端提前关闭则返回已读部分）；二进制协议用 */
-export function net_stream_readExact(st: NetStream, n: int): string {
+export function net_stream_read_exact(st: NetStream, n: int): string {
     var out = new Buffer()
     var left = n
     while left > 0 {
@@ -118,7 +118,7 @@ export function net_stream_readExact(st: NetStream, n: int): string {
 }
 
 /* 读一个字节；对端关闭返回 -1 */
-export function net_stream_readByte(st: NetStream): int {
+export function net_stream_read_byte(st: NetStream): int {
     var one: byte[] = new byte[](1)
     var n = st.read(one, 1)
     if n <= 0 {
@@ -129,7 +129,7 @@ export function net_stream_readByte(st: NetStream): int {
 
 /* 读一行（\n 结束，去掉行尾 \r），适合行协议。
  * 这里自带实现，net 包因此不依赖 stream 包（NetStream 只是"结构上"满足 Stream）。 */
-export function net_stream_readLine(st: NetStream): string {
+export function net_stream_read_line(st: NetStream): string {
     var one: byte[] = new byte[](1)
     var out = new Buffer()
     var n = st.read(one, 1)
@@ -152,7 +152,7 @@ export function net_stream_readLine(st: NetStream): string {
 }
 
 /* 读到对端关闭，返回全部文本 */
-export function net_stream_readText(st: NetStream, chunk: int): string {
+export function net_stream_read_text(st: NetStream, chunk: int): string {
     var size = chunk
     if size <= 0 {
         size = 8192

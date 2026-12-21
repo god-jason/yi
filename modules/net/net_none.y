@@ -39,11 +39,11 @@ export function net_recv_bytes(s: int, buf: int, n: int): int {
 }
 
 /* 地址文本 / 本地端口：没有网络栈 */
-export function net_addrText(addr: int, buf: int): int {
+export function net_addr_text(addr: int, buf: int): int {
     return 0
 }
 
-export function net_addrPort(addr: int): int {
+export function net_addr_port(addr: int): int {
     return 0
 }
 

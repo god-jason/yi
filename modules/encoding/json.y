@@ -9,7 +9,7 @@
 //   json_number(v)        数字文本（int/float）
 //   json_bool(b)          true / false
 //   json_get(text, key)   扁平对象里取字段的原始文本（字符串已反转义）
-//   json_getInt / json_getStr / json_getBool
+//   json_get_int / json_getStr / json_get_bool
 //   json_has(text, key)   扁平对象里是否存在字段
 //   json_keys(text)       扁平对象的键列表
 //
@@ -20,7 +20,7 @@
 // 构造对象/数组文本、按键取值、判断值的类型。
 // ============================================================================
 
-/* 最近一次 json_getRaw 扫描到的值类型：0 = 未找到，1 = 字符串，2 = 原始值 */
+/* 最近一次 json_get_raw 扫描到的值类型：0 = 未找到，1 = 字符串，2 = 原始值 */
 export var g_json_lastKind: int = 0
 
 /* 字符串内容转义 */
@@ -55,7 +55,7 @@ export function json_number(v: int): string {
     return (string)v
 }
 
-export function json_numberF(v: float): string {
+export function json_number_f(v: float): string {
     return (string)v
 }
 
@@ -96,7 +96,7 @@ export function json_array(items: Vector<string>): string {
 
 /* ---------------------------------------------------------------- 解析 */
 
-export function json_skipSpace(text: string, i: int): int {
+export function json_skip_space(text: string, i: int): int {
     var k = i
     while k < text.length {
         var c = text.charCodeAt(k)
@@ -110,7 +110,7 @@ export function json_skipSpace(text: string, i: int): int {
 }
 
 /* 从 i（指向引号）读取一个 JSON 字符串，返回结束后的下标；内容写入 buf */
-export function json_readString(text: string, i: int, buf: Buffer): int {
+export function json_read_string(text: string, i: int, buf: Buffer): int {
     var k = i
     if k < text.length && text.charCodeAt(k) == 34 {
         k += 1
@@ -141,7 +141,7 @@ export function json_readString(text: string, i: int, buf: Buffer): int {
 }
 
 /* 读取一段原始值（数字/true/false/null/嵌套对象/数组），返回结束位置；文本写入 buf */
-export function json_readRaw(text: string, i: int, buf: Buffer): int {
+export function json_read_raw(text: string, i: int, buf: Buffer): int {
     var k = i
     if k < text.length {
         var c0 = text.charCodeAt(k)
@@ -194,11 +194,11 @@ export function json_readRaw(text: string, i: int, buf: Buffer): int {
 }
 
 /* 在扁平对象里查找键，返回值的原始文本；不存在返回 nil */
-export function json_getRaw(text: string, key: string): string {
+export function json_get_raw(text: string, key: string): string {
     g_json_lastKind = 0
     var i = 1
     while i < text.length {
-        i = json_skipSpace(text, i)
+        i = json_skip_space(text, i)
         if i >= text.length {
             return nil
         }
@@ -214,22 +214,22 @@ export function json_getRaw(text: string, key: string): string {
             continue
         }
         var kb = new Buffer()
-        i = json_readString(text, i, kb)
+        i = json_read_string(text, i, kb)
         var name = kb.text()
-        i = json_skipSpace(text, i)
+        i = json_skip_space(text, i)
         if i < text.length && text.charCodeAt(i) == 58 {
-            i = json_skipSpace(text, i + 1)
+            i = json_skip_space(text, i + 1)
         }
         if i < text.length && (text.charCodeAt(i) == 34) {
             var vb = new Buffer()
-            i = json_readString(text, i, vb)
+            i = json_read_string(text, i, vb)
             if name == key {
                 g_json_lastKind = 1
                 return vb.text()
             }
         } else {
             var rb = new Buffer()
-            i = json_readRaw(text, i, rb)
+            i = json_read_raw(text, i, rb)
             if name == key {
                 g_json_lastKind = 2
                 return rb.text()
@@ -240,7 +240,7 @@ export function json_getRaw(text: string, key: string): string {
 }
 
 export function json_get(text: string, key: string): string {
-    var v = json_getRaw(text, key)
+    var v = json_get_raw(text, key)
     if v == nil {
         return ""
     }
@@ -248,30 +248,30 @@ export function json_get(text: string, key: string): string {
 }
 
 export function json_has(text: string, key: string): bool {
-    return json_getRaw(text, key) != nil
+    return json_get_raw(text, key) != nil
 }
 
-export function json_getInt(text: string, key: string, fallback: int): int {
-    var v = json_getRaw(text, key)
+export function json_get_int(text: string, key: string, fallback: int): int {
+    var v = json_get_raw(text, key)
     if v == nil || v.length == 0 {
         return fallback
     }
     if v == "null" {
         return fallback
     }
-    return Number.parseInt(v)
+    return v.toInt()
 }
 
-export function json_getFloat(text: string, key: string, fallback: float): float {
-    var v = json_getRaw(text, key)
+export function json_get_float(text: string, key: string, fallback: float): float {
+    var v = json_get_raw(text, key)
     if v == nil || v.length == 0 || v == "null" {
         return fallback
     }
-    return Number.parseFloat(v)
+    return v.toFloat()
 }
 
-export function json_getBool(text: string, key: string, fallback: bool): bool {
-    var v = json_getRaw(text, key)
+export function json_get_bool(text: string, key: string, fallback: bool): bool {
+    var v = json_get_raw(text, key)
     if v == "true" {
         return true
     }
@@ -286,7 +286,7 @@ export function json_keys(text: string): Vector<string> {
     var out: Vector<string> = []
     var i = 1
     while i < text.length {
-        i = json_skipSpace(text, i)
+        i = json_skip_space(text, i)
         if i >= text.length || text.charCodeAt(i) == 125 {
             break
         }
@@ -299,33 +299,33 @@ export function json_keys(text: string): Vector<string> {
             continue
         }
         var kb = new Buffer()
-        i = json_readString(text, i, kb)
+        i = json_read_string(text, i, kb)
         out.add(kb.text())
-        i = json_skipSpace(text, i)
+        i = json_skip_space(text, i)
         if i < text.length && text.charCodeAt(i) == 58 {
-            i = json_skipSpace(text, i + 1)
+            i = json_skip_space(text, i + 1)
         }
         if i < text.length && text.charCodeAt(i) == 34 {
             var vb = new Buffer()
-            i = json_readString(text, i, vb)
+            i = json_read_string(text, i, vb)
         } else {
             var rb = new Buffer()
-            i = json_readRaw(text, i, rb)
+            i = json_read_raw(text, i, rb)
         }
     }
     return out
 }
 
 /* 键对应的值是否是 JSON 字符串字面量（"键": "值"）；用于 JSON → YAML 时决定是否加引号 */
-export function json_isString(text: string, key: string): bool {
-    json_getRaw(text, key)
+export function json_is_string(text: string, key: string): bool {
+    json_get_raw(text, key)
     return g_json_lastKind == 1
 }
 
 /* ---------------------------------------------------------------- 数组遍历 */
 
 /* 顶层数组的元素原始 token：字符串元素保留引号，其余原样（对象/数组为完整子文本） */
-export function json_arrayTokens(text: string): Vector<string> {
+export function json_array_tokens(text: string): Vector<string> {
     var out: Vector<string> = []
     var i = 0
     while i < text.length && text.charCodeAt(i) != 91 {
@@ -336,7 +336,7 @@ export function json_arrayTokens(text: string): Vector<string> {
     }
     i += 1
     while i < text.length {
-        i = json_skipSpace(text, i)
+        i = json_skip_space(text, i)
         if i >= text.length {
             break
         }
@@ -368,7 +368,7 @@ export function json_arrayTokens(text: string): Vector<string> {
         } else {
             var b = new Buffer()
             var start2 = i
-            i = json_readRaw(text, i, b)
+            i = json_read_raw(text, i, b)
             out.add(text.substring(start2, i - start2))
         }
     }
@@ -376,7 +376,7 @@ export function json_arrayTokens(text: string): Vector<string> {
 }
 
 /* token 是否是 JSON 字符串字面量（带引号） */
-export function json_tokIsStr(tok: string): bool {
+export function json_tok_is_str(tok: string): bool {
     if tok.length > 0 && tok.charCodeAt(0) == 34 {
         return true
     }
@@ -384,8 +384,8 @@ export function json_tokIsStr(tok: string): bool {
 }
 
 /* 去掉字符串 token 的引号并反转义 */
-export function json_tokString(tok: string): string {
+export function json_tok_string(tok: string): string {
     var b = new Buffer()
-    json_readString(tok, 0, b)
+    json_read_string(tok, 0, b)
     return b.text()
 }

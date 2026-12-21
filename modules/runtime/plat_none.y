@@ -106,8 +106,8 @@ export function rt_plat_getpid(): int {
 /* 入口桩先调用 rt_set_args(0, 0)，这里把它们包成 {argc, argv} 指针 */
 export function rt_args(): int {
     var pair = rt_alloc(16)
-    Memory.store(pair, 0, g_argc)
-    Memory.store(pair, 8, g_argv)
+    rt_mem_store(pair, 0, g_argc)
+    rt_mem_store(pair, 8, g_argv)
     return pair
 }
 
@@ -116,11 +116,11 @@ export function rt_args(): int {
 export function rt_memcpy(dst: int, src: int, n: int): int {
     var i = 0
     while i + 8 <= n {
-        Memory.store(dst + i, 0, Memory.load(src + i, 0))
+        rt_mem_store(dst + i, 0, rt_mem_load(src + i, 0))
         i += 8
     }
     while i < n {
-        Memory.store8(dst + i, 0, Memory.load8(src + i))
+        rt_mem_store8(dst + i, 0, rt_mem_load8(src + i))
         i += 1
     }
     return dst
@@ -138,11 +138,11 @@ export function rt_memset(dst: int, v: int, n: int): int {
     w = w | (b << 48)
     w = w | (b << 56)
     while i + 8 <= n {
-        Memory.store(dst + i, 0, w)
+        rt_mem_store(dst + i, 0, w)
         i += 8
     }
     while i < n {
-        Memory.store8(dst + i, 0, b)
+        rt_mem_store8(dst + i, 0, b)
         i += 1
     }
     return dst
@@ -151,8 +151,8 @@ export function rt_memset(dst: int, v: int, n: int): int {
 export function rt_memcmp(a: int, b: int, n: int): int {
     var i = 0
     while i < n {
-        var ca = Memory.load8(a + i)
-        var cb = Memory.load8(b + i)
+        var ca = rt_mem_load8(a + i)
+        var cb = rt_mem_load8(b + i)
         if ca < cb {
             return -1
         }
@@ -166,7 +166,7 @@ export function rt_memcmp(a: int, b: int, n: int): int {
 
 export function rt_strlen(s: int): int {
     var i = 0
-    while Memory.load8(s, i) != 0 {
+    while rt_mem_load8(s, i) != 0 {
         i += 1
     }
     return i

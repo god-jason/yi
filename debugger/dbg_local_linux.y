@@ -1,7 +1,7 @@
 // ============================================================================
 // dbg_local_linux —— Linux 本地调试后端（ptrace，x86-64）
 //
-// 全部通过 Sys.call 直接发起系统调用（不依赖 libc）：
+// 全部通过 rt_sys_call 直接发起系统调用（不依赖 libc）：
 //   fork(57) / execve(59) / wait4(61) / kill(62) / exit(60)
 //   ptrace(101): TRACEME=0 PEEKDATA=2 POKEDATA=5 CONT=7 SINGLESTEP=9
 //                GETREGS=12 SETREGS=13
@@ -39,16 +39,16 @@ function dbgReadLine(): string {
     if lbe_inbuf == nil {
         lbe_inbuf = new Buffer()
         lbe_inbuf.resize(8)
-        Memory.store(lbe_inbuf.data, 0, 0)
+        rt_mem_store(lbe_inbuf.data, 0, 0)
     }
     var out = ""
     var guard = 0
     while guard < 2000 {
-        var n = Sys.call(0, 0, lbe_inbuf.data, 1, 0, 0, 0)
+        var n = rt_sys_call(0, 0, lbe_inbuf.data, 1, 0, 0, 0)
         if n <= 0 {
             return out
         }
-        var ch = Memory.load(lbe_inbuf.data, 0) & 255
+        var ch = rt_mem_load(lbe_inbuf.data, 0) & 255
         if ch == 10 {
             return out
         }
@@ -73,25 +73,25 @@ function lbeInitBuf(): void {
     lbe_word.resize(8)
     var i = 0
     while i < 256 {
-        Memory.store(lbe_regs.data, i, 0)
+        rt_mem_store(lbe_regs.data, i, 0)
         i += 1
     }
     i = 0
     while i < 8 {
-        Memory.store(lbe_status.data, i, 0)
-        Memory.store(lbe_word.data, i, 0)
+        rt_mem_store(lbe_status.data, i, 0)
+        rt_mem_store(lbe_word.data, i, 0)
         i += 1
     }
 }
 
 function lbePtrace(req: int, addr: int, data: int): int {
-    return Sys.call(SysNo.Ptrace, req, lbe_pid, addr, data, 0, 0)
+    return rt_sys_call(SysNo.Ptrace, req, lbe_pid, addr, data, 0, 0)
 }
 
 function lbeWaitPid(): int {
-    Memory.store(lbe_status.data, 0, 0)
-    Sys.call(SysNo.Wait4, lbe_pid, lbe_status.data, 0, 0, 0, 0)
-    return Memory.load(lbe_status.data, 0)
+    rt_mem_store(lbe_status.data, 0, 0)
+    rt_sys_call(SysNo.Wait4, lbe_pid, lbe_status.data, 0, 0, 0, 0)
+    return rt_mem_load(lbe_status.data, 0)
 }
 
 function lbePeekWord(addr: int): int {
@@ -178,7 +178,7 @@ function lbeReg(name: string): int {
     if off < 0 || !lbeGetRegs() {
         return 0
     }
-    return Memory.load(lbe_regs.data, off)
+    return rt_mem_load(lbe_regs.data, off)
 }
 
 function lbeSetReg(name: string, v: int): void {
@@ -186,7 +186,7 @@ function lbeSetReg(name: string, v: int): void {
     if off < 0 || !lbeGetRegs() {
         return
     }
-    Memory.store(lbe_regs.data, off, v)
+    rt_mem_store(lbe_regs.data, off, v)
     lbeSetRegs()
 }
 
@@ -194,23 +194,23 @@ function lbeRegs(): string {
     if !lbeGetRegs() {
         return "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0"
     }
-    var out = (string)Memory.load(lbe_regs.data, 128) + " " +
-              (string)Memory.load(lbe_regs.data, 152) + " " +
-              (string)Memory.load(lbe_regs.data, 32) + " " +
-              (string)Memory.load(lbe_regs.data, 80) + " " +
-              (string)Memory.load(lbe_regs.data, 40) + " " +
-              (string)Memory.load(lbe_regs.data, 88) + " " +
-              (string)Memory.load(lbe_regs.data, 96) + " " +
-              (string)Memory.load(lbe_regs.data, 104) + " " +
-              (string)Memory.load(lbe_regs.data, 112) + " " +
-              (string)Memory.load(lbe_regs.data, 72) + " " +
-              (string)Memory.load(lbe_regs.data, 64) + " " +
-              (string)Memory.load(lbe_regs.data, 56) + " " +
-              (string)Memory.load(lbe_regs.data, 48) + " " +
-              (string)Memory.load(lbe_regs.data, 24) + " " +
-              (string)Memory.load(lbe_regs.data, 16) + " " +
-              (string)Memory.load(lbe_regs.data, 8) + " " +
-              (string)Memory.load(lbe_regs.data, 0)
+    var out = (string)rt_mem_load(lbe_regs.data, 128) + " " +
+              (string)rt_mem_load(lbe_regs.data, 152) + " " +
+              (string)rt_mem_load(lbe_regs.data, 32) + " " +
+              (string)rt_mem_load(lbe_regs.data, 80) + " " +
+              (string)rt_mem_load(lbe_regs.data, 40) + " " +
+              (string)rt_mem_load(lbe_regs.data, 88) + " " +
+              (string)rt_mem_load(lbe_regs.data, 96) + " " +
+              (string)rt_mem_load(lbe_regs.data, 104) + " " +
+              (string)rt_mem_load(lbe_regs.data, 112) + " " +
+              (string)rt_mem_load(lbe_regs.data, 72) + " " +
+              (string)rt_mem_load(lbe_regs.data, 64) + " " +
+              (string)rt_mem_load(lbe_regs.data, 56) + " " +
+              (string)rt_mem_load(lbe_regs.data, 48) + " " +
+              (string)rt_mem_load(lbe_regs.data, 24) + " " +
+              (string)rt_mem_load(lbe_regs.data, 16) + " " +
+              (string)rt_mem_load(lbe_regs.data, 8) + " " +
+              (string)rt_mem_load(lbe_regs.data, 0)
     return out
 }
 
@@ -294,7 +294,7 @@ function lbeBt(n: int): Vector<int> {
     if !lbeGetRegs() {
         return out
     }
-    var rbp = Memory.load(lbe_regs.data, 32)
+    var rbp = rt_mem_load(lbe_regs.data, 32)
     var i = 0
     while i < n && rbp > 0 {
         var next = lbePeekWord(rbp)
@@ -367,25 +367,25 @@ function lbeStart(path: string, args: string): bool {
         b.resize(s.length + 1)
         var j = 0
         while j < s.length {
-            Memory.store(b.data, j, s.charCodeAt(j))
+            rt_mem_store(b.data, j, s.charCodeAt(j))
             j += 1
         }
-        Memory.store(b.data, s.length, 0)
+        rt_mem_store(b.data, s.length, 0)
         keep.add(b)
-        Memory.store(argvBuf.data, i * 8, b.data)
+        rt_mem_store(argvBuf.data, i * 8, b.data)
         i += 1
     }
-    Memory.store(argvBuf.data, n * 8, 0)
+    rt_mem_store(argvBuf.data, n * 8, 0)
     var envBuf = new Buffer()
     envBuf.resize(8)
-    Memory.store(envBuf.data, 0, 0)
+    rt_mem_store(envBuf.data, 0, 0)
     var pathBuf = keep[0]
 
-    var child = Sys.call(SysNo.Fork, 0, 0, 0, 0, 0, 0)
+    var child = rt_sys_call(SysNo.Fork, 0, 0, 0, 0, 0, 0)
     if child == 0 {
-        Sys.call(SysNo.Ptrace, 0, 0, 0, 0, 0, 0)
-        Sys.call(SysNo.Execve, pathBuf.data, argvBuf.data, envBuf.data, 0, 0, 0)
-        Sys.call(SysNo.Exit, 127, 0, 0, 0, 0, 0)
+        rt_sys_call(SysNo.Ptrace, 0, 0, 0, 0, 0, 0)
+        rt_sys_call(SysNo.Execve, pathBuf.data, argvBuf.data, envBuf.data, 0, 0, 0)
+        rt_sys_call(SysNo.Exit, 127, 0, 0, 0, 0, 0)
     }
     lbe_pid = child
     if child < 0 {
@@ -423,7 +423,7 @@ function lbeStep(): string {
 
 function lbeKill(): void {
     if lbe_pid > 0 {
-        Sys.call(SysNo.Kill, lbe_pid, 9, 0, 0, 0, 0)
+        rt_sys_call(SysNo.Kill, lbe_pid, 9, 0, 0, 0, 0)
     }
 }
 

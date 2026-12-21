@@ -11,8 +11,8 @@ function tcpServer(): void {
     if st == nil {
         return
     }
-    var line = net_stream_readLine(st)
-    net_stream_writeText(st, "tcp:" + line + "\n")
+    var line = net_stream_read_line(st)
+    net_stream_write_text(st, "tcp:" + line + "\n")
     st.close()
 }
 
@@ -30,8 +30,8 @@ function unixServer(): void {
     if st == nil {
         return
     }
-    var line = net_stream_readLine(st)
-    net_stream_writeText(st, "unix:" + line + "\n")
+    var line = net_stream_read_line(st)
+    net_stream_write_text(st, "unix:" + line + "\n")
     st.close()
 }
 
@@ -45,8 +45,8 @@ function main(): void {
     var cli = tcp_connect_sync("127.0.0.1", tcpPort)
     print("tcp connected " + (string)(cli != nil))
     if cli != nil {
-        net_stream_writeText(cli, "ping\n")
-        print("tcp reply " + net_stream_readLine(cli))
+        net_stream_write_text(cli, "ping\n")
+        print("tcp reply " + net_stream_read_line(cli))
         cli.close()
     }
     Thread.join(th)
@@ -79,12 +79,12 @@ function main(): void {
     var us = unix_connect_sync(g_unix_path)
     print("unix connected " + (string)(us != nil))
     if us != nil {
-        net_stream_writeText(us, "ping\n")
-        print("unix reply " + net_stream_readLine(us))
+        net_stream_write_text(us, "ping\n")
+        print("unix reply " + net_stream_read_line(us))
         us.close()
     }
     Thread.join(xh)
     g_unix.close()
-    print("unix socket file removed " + (string)!File.exists(g_unix_path))
+    print("unix socket file removed " + (string)!file_exists_sync(g_unix_path))
     print("done")
 }

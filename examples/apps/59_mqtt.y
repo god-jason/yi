@@ -7,7 +7,7 @@ function brokerLoop(): void {
         return
     }
     while true {
-        var p = mqtt_nextPacket(st)
+        var p = mqtt_next_packet(st)
         if p == nil {
             break
         }

@@ -74,10 +74,10 @@ class ModFile {
     /* 读取并解析 yi.mod；文件不存在时返回 present = false 的对象 */
     static load(p: string): ModFile {
         var m = new ModFile()
-        if !File.exists(p) {
+        if !fileExists(p) {
             return m
         }
-        var txt = File.readAll(p)
+        var txt = fileReadText(p)
         if txt == nil {
             return m
         }

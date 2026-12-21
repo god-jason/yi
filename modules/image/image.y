@@ -4,11 +4,11 @@
 // 位图图像（平台无关）：内存中的 RGB 图像 + PPM / BMP / PNG 编解码。
 //   Image 类：getPixel / setPixel / getR / getG / getB / setRGB / fill / clone
 //   img_new(w, h)                     新建图像
-//   img_encodePPM / img_decodePPM     PPM（P6，二进制，无压缩）
-//   img_encodeBMP / img_decodeBMP     BMP（24 位，自底向上，4 字节行对齐）
-//   img_encodePNG / img_decodePNG     PNG（8 位 RGB，deflate 存储块）
+//   img_encode_ppm / img_decode_ppm     PPM（P6，二进制，无压缩）
+//   img_encode_bmp / img_decode_bmp     BMP（24 位，自底向上，4 字节行对齐）
+//   img_encode_png / img_decode_png     PNG（8 位 RGB，deflate 存储块）
 //   img_invert / img_grayscale        反色 / 灰度（返回新图）
-//   img_flipHorizontal / img_flipVertical   翻转（返回新图）
+//   img_flip_horizontal / img_flip_vertical   翻转（返回新图）
 //   img_crop(img, x, y, w, h)         裁剪（返回新图）
 //   img_rgb(r, g, b)                  组装 0xRRGGBB
 //
@@ -161,13 +161,13 @@ function img_appendBytes(buf: Buffer, b: byte[], off: int, cnt: int): void {
 
 /* ---------------------------------------------------------------- PPM */
 
-export function img_encodePPM(img: Image): byte[] {
+export function img_encode_ppm(img: Image): byte[] {
     var buf = new Buffer()
     buf.writeUint8(80)
     buf.writeUint8(54)
     buf.writeUint8(10)
     var header = (string)img.w + " " + (string)img.h + "\n255\n"
-    var hb = bytes_ofString(header)
+    var hb = of_string(header)
     img_appendBytes(buf, hb, 0, hb.length)
     var i = 0
     while i < img.pix.length {
@@ -211,7 +211,7 @@ function img_ppmInt(b: byte[], i: int, out: Vector<int>): int {
     return k
 }
 
-export function img_decodePPM(b: byte[]): Image {
+export function img_decode_ppm(b: byte[]): Image {
     if b == nil || b.length < 2 {
         return new Image(0, 0)
     }
@@ -248,7 +248,7 @@ function img_bmpRowSize(w: int): int {
     return ((w * 3 + 3) / 4) * 4
 }
 
-export function img_encodeBMP(img: Image): byte[] {
+export function img_encode_bmp(img: Image): byte[] {
     var w = img.w
     var h = img.h
     var rowSize = img_bmpRowSize(w)
@@ -295,7 +295,7 @@ export function img_encodeBMP(img: Image): byte[] {
     return buf.toArray()
 }
 
-export function img_decodeBMP(b: byte[]): Image {
+export function img_decode_bmp(b: byte[]): Image {
     if b == nil || b.length < 54 {
         return new Image(0, 0)
     }
@@ -346,16 +346,16 @@ export function img_decodeBMP(b: byte[]): Image {
 
 function img_pngChunk(buf: Buffer, type: string, data: byte[]): void {
     img_writeU32BE(buf, data.length)
-    var t = bytes_ofString(type)
+    var t = of_string(type)
     var crcBuf = new Buffer()
     img_appendBytes(crcBuf, t, 0, t.length)
     img_appendBytes(crcBuf, data, 0, data.length)
     img_appendBytes(buf, t, 0, t.length)
     img_appendBytes(buf, data, 0, data.length)
-    img_writeU32BE(buf, crypto_crc32Bytes(crcBuf.toArray()))
+    img_writeU32BE(buf, crc32_bytes(crcBuf.toArray()))
 }
 
-export function img_encodePNG(img: Image): byte[] {
+export function img_encode_png(img: Image): byte[] {
     var w = img.w
     var h = img.h
     var buf = new Buffer()
@@ -393,12 +393,12 @@ export function img_encodePNG(img: Image): byte[] {
         }
         y += 1
     }
-    img_pngChunk(buf, "IDAT", comp_deflateStore(raw.toArray()))
+    img_pngChunk(buf, "IDAT", deflate(raw.toArray()))
     img_pngChunk(buf, "IEND", new byte[](0))
     return buf.toArray()
 }
 
-export function img_decodePNG(b: byte[]): Image {
+export function img_decode_png(b: byte[]): Image {
     if b == nil || b.length < 8 {
         return new Image(0, 0)
     }
@@ -410,7 +410,7 @@ export function img_decodePNG(b: byte[]): Image {
     var done = false
     while !done && i + 8 <= b.length {
         var len = img_readU32BE(b, i)
-        var typ = bytes_toString(bytes_slice(b, i + 4, 4))
+        var typ = to_string(slice(b, i + 4, 4))
         var dataOff = i + 8
         if typ == "IHDR" {
             w = img_readU32BE(b, dataOff)
@@ -436,7 +436,7 @@ export function img_decodePNG(b: byte[]): Image {
     } else if colorType == 0 {
         bytesPerPixel = 1
     }
-    var raw = comp_zlibDecode(idat.toArray())
+    var raw = inflate(idat.toArray())
     var img = new Image(w, h)
     var stride = w * bytesPerPixel + 1
     var y = 0
@@ -499,7 +499,7 @@ export function img_grayscale(img: Image): Image {
     return out
 }
 
-export function img_flipHorizontal(img: Image): Image {
+export function img_flip_horizontal(img: Image): Image {
     var out = new Image(img.w, img.h)
     var y = 0
     while y < img.h {
@@ -513,7 +513,7 @@ export function img_flipHorizontal(img: Image): Image {
     return out
 }
 
-export function img_flipVertical(img: Image): Image {
+export function img_flip_vertical(img: Image): Image {
     var out = new Image(img.w, img.h)
     var y = 0
     while y < img.h {
@@ -543,5 +543,5 @@ export function img_crop(img: Image, sx: int, sy: int, cw: int, ch: int): Image 
 
 /* 图像指纹（用于测试/校验）：FNV-1a over 像素 */
 export function img_checksum(img: Image): int {
-    return crypto_fnv1aBytes(img.pix)
+    return fnv1a_bytes(img.pix)
 }

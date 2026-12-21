@@ -1,14 +1,15 @@
 // ============================================================================
 // YI 标准库 —— fmt
 //
-// 文本格式化（平台无关）：整数宽度对齐、任意进制、浮点、千分位、字节单位、
-// 百分号、科学计数法、时长与人眼可读的数量。
+// 文本格式化（平台无关）：printf / sprintf、整数宽度对齐、任意进制、浮点、
+// 千分位、字节单位、百分号、科学计数法、时长与人眼可读的数量。
 //
-// 所有名字以 fmt_ 前缀；浮点格式化复用 strconv 的 sc_formatFloat。
+// 名字不带包名前缀：printf / sprintf / num_hex / int_right …
+// 浮点格式化复用 strconv 的 format_float。
 // ============================================================================
 
 /* 右对齐（左侧补空格） */
-export function fmt_intRight(v: int, width: int): string {
+export function int_right(v: int, width: int): string {
     var out = (string)v
     while out.length < width {
         out = " " + out
@@ -17,7 +18,7 @@ export function fmt_intRight(v: int, width: int): string {
 }
 
 /* 左对齐（右侧补空格） */
-export function fmt_intLeft(v: int, width: int): string {
+export function int_left(v: int, width: int): string {
     var out = (string)v
     while out.length < width {
         out = out + " "
@@ -26,7 +27,7 @@ export function fmt_intLeft(v: int, width: int): string {
 }
 
 /* 右侧补 0 到指定宽度 */
-export function fmt_intZero(v: int, width: int): string {
+export function int_zero(v: int, width: int): string {
     var txt = (string)v
     var neg = false
     if txt.startsWith("-") {
@@ -43,8 +44,8 @@ export function fmt_intZero(v: int, width: int): string {
 }
 
 /* 任意进制 + 宽度补 0（前缀 0x/0b/0o 单独由调用方加） */
-export function fmt_intBase(v: int, base: int, width: int): string {
-    var txt = sc_itoaBase(v, base)
+export function int_base(v: int, base: int, width: int): string {
+    var txt = itoa_base(v, base)
     var neg = false
     if txt.startsWith("-") {
         neg = true
@@ -59,30 +60,30 @@ export function fmt_intBase(v: int, base: int, width: int): string {
     return txt
 }
 
-export function fmt_bin(v: int, width: int): string {
-    return fmt_intBase(v, 2, width)
+export function num_bin(v: int, width: int): string {
+    return int_base(v, 2, width)
 }
 
-export function fmt_oct(v: int, width: int): string {
-    return fmt_intBase(v, 8, width)
+export function num_oct(v: int, width: int): string {
+    return int_base(v, 8, width)
 }
 
-export function fmt_hex(v: int, width: int): string {
-    return fmt_intBase(v, 16, width)
+export function num_hex(v: int, width: int): string {
+    return int_base(v, 16, width)
 }
 
 /* 浮点定点 */
-export function fmt_float(v: float, prec: int): string {
-    return sc_formatFloat(v, prec)
+export function num_float(v: float, prec: int): string {
+    return format_float(v, prec)
 }
 
 /* 科学计数法 */
-export function fmt_sci(v: float, prec: int): string {
-    return sc_formatSci(v, prec)
+export function num_sci(v: float, prec: int): string {
+    return format_sci(v, prec)
 }
 
 /* 千分位整数：1234567 -> 1,234,567 */
-export function fmt_thousands(v: int): string {
+export function num_thousands(v: int): string {
     var neg = v < 0
     var n = v
     if neg {
@@ -107,17 +108,17 @@ export function fmt_thousands(v: int): string {
 }
 
 /* 千分位浮点 */
-export function fmt_floatThousands(v: float, prec: int): string {
+export function num_float_thousands(v: float, prec: int): string {
     var neg = v < 0.0
     var x = v
     if neg {
         x = -x
     }
-    var scaleInt = sc_pow10Int(prec)
-    var scaled = (int)Math.round(x * (float)scaleInt)
+    var scaleInt = pow10_int(prec)
+    var scaled = (int)round(x * (float)scaleInt)
     var ipart = scaled / scaleInt
     var fpart = scaled % scaleInt
-    var out = fmt_thousands(ipart)
+    var out = num_thousands(ipart)
     if prec > 0 {
         var fs = (string)fpart
         while fs.length < prec {
@@ -132,9 +133,9 @@ export function fmt_floatThousands(v: float, prec: int): string {
 }
 
 /* 字节数 -> 人类可读单位（B / KB / MB / GB / TB，1024 进制） */
-export function fmt_bytes(n: int): string {
+export function num_bytes(n: int): string {
     if n < 0 {
-        return "-" + fmt_bytes(-n)
+        return "-" + num_bytes(-n)
     }
     if n < 1024 {
         return (string)n + " B"
@@ -146,16 +147,16 @@ export function fmt_bytes(n: int): string {
         v = v / 1024.0
         u += 1
     }
-    return sc_formatFloat(v, 2) + " " + units[u - 1]
+    return format_float(v, 2) + " " + units[u - 1]
 }
 
 /* 比例（0..1）-> 百分号文本 */
-export function fmt_percent(ratio: float, prec: int): string {
-    return sc_formatFloat(ratio * 100.0, prec) + "%"
+export function num_percent(ratio: float, prec: int): string {
+    return format_float(ratio * 100.0, prec) + "%"
 }
 
 /* 秒数 -> 1h02m03s / 2m03s / 45s */
-export function fmt_duration(sec: int): string {
+export function duration_text(sec: int): string {
     var s = sec
     if s < 0 {
         s = 0
@@ -164,16 +165,16 @@ export function fmt_duration(sec: int): string {
     var m = (s % 3600) / 60
     var ss = s % 60
     if h > 0 {
-        return (string)h + "h" + fmt_intZero(m, 2) + "m" + fmt_intZero(ss, 2) + "s"
+        return (string)h + "h" + int_zero(m, 2) + "m" + int_zero(ss, 2) + "s"
     }
     if m > 0 {
-        return (string)m + "m" + fmt_intZero(ss, 2) + "s"
+        return (string)m + "m" + int_zero(ss, 2) + "s"
     }
     return (string)ss + "s"
 }
 
 /* 字符串补位：左侧 / 右侧 / 居中 */
-export function fmt_leftAlign(s: string, width: int): string {
+export function left_align(s: string, width: int): string {
     var out = s
     while out.length < width {
         out = out + " "
@@ -181,7 +182,7 @@ export function fmt_leftAlign(s: string, width: int): string {
     return out
 }
 
-export function fmt_rightAlign(s: string, width: int): string {
+export function right_align(s: string, width: int): string {
     var out = s
     while out.length < width {
         out = " " + out
@@ -189,7 +190,7 @@ export function fmt_rightAlign(s: string, width: int): string {
     return out
 }
 
-export function fmt_center(s: string, width: int): string {
+export function center(s: string, width: int): string {
     var out = s
     var left = true
     while out.length < width {
@@ -204,15 +205,9 @@ export function fmt_center(s: string, width: int): string {
 }
 
 /* 布尔文本 */
-export function fmt_bool(b: bool): string {
-    if b {
-        return "true"
-    }
-    return "false"
-}
 
 /* 固定两列的简单表格行（左列左对齐、右列右对齐） */
-export function fmt_row2(left: string, right: string, total: int): string {
+export function row2(left: string, right: string, total: int): string {
     var gap = total - left.length - right.length
     if gap < 0 {
         gap = 0
@@ -224,4 +219,201 @@ export function fmt_row2(left: string, right: string, total: int): string {
         i += 1
     }
     return out + right
+}
+
+/* ---------------------------------------------------------------- printf */
+
+/* 按宽度补位：left 右补空格，zero 在符号后补 0 */
+function pad_text(text: string, width: int, left: bool, zero: bool): string {
+    if width <= text.length {
+        return text
+    }
+    var pad = width - text.length
+    var out = text
+    var k = 0
+    if left {
+        while k < pad {
+            out = out + " "
+            k += 1
+        }
+        return out
+    }
+    if zero && text.length > 0 {
+        var c0 = text.charCodeAt(0)
+        var sign = ""
+        var rest = text
+        if c0 == 45 || c0 == 43 {
+            sign = text.substring(0, 1)
+            rest = text.substring(1, text.length - 1)
+        }
+        while k < pad {
+            rest = "0" + rest
+            k += 1
+        }
+        return sign + rest
+    }
+    while k < pad {
+        out = " " + out
+        k += 1
+    }
+    return out
+}
+
+/* 单个 %x 的编码（转义成 JSON/YAML 友好的双引号文本） */
+function quote_text(s: string): string {
+    var out = "\""
+    var i = 0
+    while i < s.length {
+        var c = s.charCodeAt(i)
+        if c == 34 {
+            out = out + "\\\""
+        } else if c == 92 {
+            out = out + "\\\\"
+        } else if c == 10 {
+            out = out + "\\n"
+        } else if c == 13 {
+            out = out + "\\r"
+        } else if c == 9 {
+            out = out + "\\t"
+        } else {
+            out = out + s.substring(i, 1)
+        }
+        i += 1
+    }
+    return out + "\""
+}
+
+/* printf 风格格式化：
+ *   %d %i 整数、%x %X %o %b 进制、%f %e %g 浮点、%s 字符串、%q 引号转义、%c 字符、%% 百分号
+ *   支持 - 左对齐、0 补零、+ 正号、宽度、.精度 */
+export function sprintf_va(format: string, args: Vector<any>): string {
+    var out = ""
+    var ai = 0
+    var i = 0
+    while i < format.length {
+        var c = format.charCodeAt(i)
+        if c != 37 {
+            out = out + format.substring(i, 1)
+            i += 1
+            continue
+        }
+        i += 1
+        if i >= format.length {
+            out = out + "%"
+            break
+        }
+        var left = false
+        var zero = false
+        var plus = false
+        var width = 0
+        var prec = -1
+        var ch = format.charCodeAt(i)
+        while ch == 45 || ch == 48 || ch == 43 || ch == 32 {
+            if ch == 45 {
+                left = true
+            } else if ch == 48 {
+                zero = true
+            } else if ch == 43 {
+                plus = true
+            }
+            i += 1
+            if i >= format.length {
+                break
+            }
+            ch = format.charCodeAt(i)
+        }
+        while ch >= 48 && ch <= 57 {
+            width = width * 10 + (ch - 48)
+            i += 1
+            if i >= format.length {
+                break
+            }
+            ch = format.charCodeAt(i)
+        }
+        if ch == 46 {
+            i += 1
+            prec = 0
+            if i < format.length {
+                ch = format.charCodeAt(i)
+            }
+            while ch >= 48 && ch <= 57 {
+                prec = prec * 10 + (ch - 48)
+                i += 1
+                if i >= format.length {
+                    break
+                }
+                ch = format.charCodeAt(i)
+            }
+        }
+        if i >= format.length {
+            break
+        }
+        ch = format.charCodeAt(i)
+        if ch == 37 {
+            out = out + pad_text("%", width, left, zero)
+            i += 1
+            continue
+        }
+        var arg: any = nil
+        if ai < args.length {
+            arg = args[ai]
+        }
+        ai += 1
+        var text = ""
+        if ch == 100 || ch == 105 {
+            var iv = arg as int
+            if plus && iv >= 0 {
+                text = "+" + (string)iv
+            } else {
+                text = (string)iv
+            }
+        } else if ch == 120 {
+            text = num_hex(arg as int, 0)
+        } else if ch == 88 {
+            text = num_hex(arg as int, 0).toUpperCase()
+        } else if ch == 111 {
+            text = num_oct(arg as int, 0)
+        } else if ch == 98 {
+            text = num_bin(arg as int, 0)
+        } else if ch == 102 || ch == 70 {
+            var pf = prec
+            if pf < 0 {
+                pf = 6
+            }
+            text = num_float(arg as float, pf)
+        } else if ch == 101 || ch == 69 {
+            var pe = prec
+            if pe < 0 {
+                pe = 6
+            }
+            text = num_sci(arg as float, pe)
+        } else if ch == 103 || ch == 71 {
+            var pg = prec
+            if pg < 0 {
+                pg = 6
+            }
+            text = num_float(arg as float, pg)
+        } else if ch == 113 {
+            text = quote_text(arg as string)
+        } else if ch == 99 {
+            text = arg as string
+        } else if ch == 115 {
+            text = arg as string
+        } else {
+            text = "%" + format.substring(i, 1)
+        }
+        out = out + pad_text(text, width, left, zero)
+        i += 1
+    }
+    return out
+}
+
+/* 变参版本：把实参当作 Vector<any> 传入（便于转发） */
+export function sprintf(format: string, ...args: any): string {
+    return sprintf_va(format, args)
+}
+
+/* 格式化并输出到标准输出（不带换行，与 C 的 printf 一致） */
+export function printf(format: string, ...args: any): void {
+    rt_write_out(sprintf_va(format, args))
 }

@@ -2,7 +2,7 @@
 // YI 运行时 —— 平台层（Linux / 原始系统调用）
 //
 // 不链接 libc：核心只通过本节的 rt_plat_* / rt_mem* 与内核交互，
-// 全部经由 Sys.call（codegen 直接编码 syscall 指令）完成：
+// 全部经由 rt_sys_call（codegen 直接编码 syscall 指令）完成：
 //     1   write(fd, buf, n)            35  nanosleep(req, rem)
 //     9   mmap(...)                    39  getpid
 //     231 exit_group(code)
@@ -27,7 +27,7 @@ export function rt_linux_mmap(n: int): int {
         len = 4096
     }
     /* mmap(addr=0, len, prot=RW, flags=MAP_PRIVATE|MAP_ANONYMOUS, fd=-1, off=0) */
-    var p = Sys.call(9, 0, len, 3, 34, 0 - 1, 0)
+    var p = rt_sys_call(9, 0, len, 3, 34, 0 - 1, 0)
     if p < 0 {
         return 0
     }
@@ -72,7 +72,7 @@ export function rt_plat_write(fd: int, buf: int, n: int): void {
     var left = n
     var p = buf
     while left > 0 {
-        var w = Sys.call(1, f, p, left, 0, 0, 0)
+        var w = rt_sys_call(1, f, p, left, 0, 0, 0)
         if w <= 0 {
             return
         }
@@ -82,29 +82,29 @@ export function rt_plat_write(fd: int, buf: int, n: int): void {
 }
 
 export function rt_plat_exit(code: int): void {
-    Sys.call(231, code, 0, 0, 0, 0, 0)
+    rt_sys_call(231, code, 0, 0, 0, 0, 0)
     /* exit_group 不返回；兜底死循环 */
     while 1 == 1 {
-        Sys.call(231, code, 0, 0, 0, 0, 0)
+        rt_sys_call(231, code, 0, 0, 0, 0, 0)
     }
 }
 
 export function rt_plat_sleep(ms: int): void {
     var ts = rt_alloc(16)
-    Memory.store(ts, 0, ms / 1000)
-    Memory.store(ts, 8, (ms - (ms / 1000) * 1000) * 1000000)
-    Sys.call(35, ts, 0, 0, 0, 0, 0)
+    rt_mem_store(ts, 0, ms / 1000)
+    rt_mem_store(ts, 8, (ms - (ms / 1000) * 1000) * 1000000)
+    rt_sys_call(35, ts, 0, 0, 0, 0, 0)
 }
 
 export function rt_plat_getpid(): int {
-    return Sys.call(39, 0, 0, 0, 0, 0, 0)
+    return rt_sys_call(39, 0, 0, 0, 0, 0, 0)
 }
 
 /* 入口桩先调用 rt_set_args(argc, argv)，这里把它们包成 {argc, argv} 指针 */
 export function rt_args(): int {
     var pair = rt_alloc(16)
-    Memory.store(pair, 0, g_argc)
-    Memory.store(pair, 8, g_argv)
+    rt_mem_store(pair, 0, g_argc)
+    rt_mem_store(pair, 8, g_argv)
     return pair
 }
 
@@ -113,11 +113,11 @@ export function rt_args(): int {
 export function rt_memcpy(dst: int, src: int, n: int): int {
     var i = 0
     while i + 8 <= n {
-        Memory.store(dst + i, 0, Memory.load(src + i, 0))
+        rt_mem_store(dst + i, 0, rt_mem_load(src + i, 0))
         i += 8
     }
     while i < n {
-        Memory.store8(dst + i, 0, Memory.load8(src + i))
+        rt_mem_store8(dst + i, 0, rt_mem_load8(src + i))
         i += 1
     }
     return dst
@@ -135,11 +135,11 @@ export function rt_memset(dst: int, v: int, n: int): int {
     w = w | (b << 48)
     w = w | (b << 56)
     while i + 8 <= n {
-        Memory.store(dst + i, 0, w)
+        rt_mem_store(dst + i, 0, w)
         i += 8
     }
     while i < n {
-        Memory.store8(dst + i, 0, b)
+        rt_mem_store8(dst + i, 0, b)
         i += 1
     }
     return dst
@@ -148,8 +148,8 @@ export function rt_memset(dst: int, v: int, n: int): int {
 export function rt_memcmp(a: int, b: int, n: int): int {
     var i = 0
     while i < n {
-        var ca = Memory.load8(a + i)
-        var cb = Memory.load8(b + i)
+        var ca = rt_mem_load8(a + i)
+        var cb = rt_mem_load8(b + i)
         if ca < cb {
             return -1
         }
@@ -163,7 +163,7 @@ export function rt_memcmp(a: int, b: int, n: int): int {
 
 export function rt_strlen(s: int): int {
     var i = 0
-    while Memory.load8(s, i) != 0 {
+    while rt_mem_load8(s, i) != 0 {
         i += 1
     }
     return i

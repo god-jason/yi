@@ -187,9 +187,9 @@ function evaluate(text: string): float {
 }
 
 function main(): void {
-    var args = os.argc()
+    var args = argc()
     if args > 1 {
-        var text = os.argv(1)
+        var text = argv(1)
         print(text + " = " + (string)evaluate(text))
         return
     }

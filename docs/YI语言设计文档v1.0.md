@@ -391,20 +391,11 @@ export function pubFn(): void { }   // 导出符号
 
 ---
 
-## 11. 内置命名空间
+## 11. 全局函数与模块包
 
-无需 import，直接 `模块.函数(...)`：
-
-| 命名空间 | 常用函数 |
-| --- | --- |
-| `Math` | `abs min max floor ceil round sqrt pow log exp sin cos tan clamp random` |
-| `Number` | `parseInt parseFloat toString isNaN toInt toFloat` |
-| `Date` | `now timestamp format` |
-| `Timer` | `sleep` |
-| `os` | `argc argv getenv setenv getcwd getpid exit exec mkdir` |
-| `File` | `exists readAll readBytes writeText appendText remove listDir size open read write seek close flush` |
-| `Memory` | `load load8 store store8 ptr frame` |
-| `Sys` | `call`（仅 Linux 系统调用） |
+语言层不再保留"内置命名空间"：`Math` / `Number` / `Date` / `Timer` / `os` / `File` /
+`Memory` / `Sys` 全部删除，对应功能由模块包提供（见 11.4）。无需声明即可使用的只剩
+全局函数（11.1）、`string` 的方法（11.2）与容器类的方法（11.3）。
 
 ### 11.1 全局函数
 
@@ -454,6 +445,26 @@ buf.writeUint32(123)
 buf.writeString("ab")
 buf.length()
 ```
+
+### 11.4 原内置命名空间 → 模块包
+
+| 原命名空间 | 现在使用 | 所在包 |
+| --- | --- | --- |
+| `Math.abs/min/max/floor/ceil/round/sqrt/pow/log/log10/exp/sin/cos/tan/random` | `math_abs` / `math_sqrt` / `math_pow` … | `math` |
+| `Math.f64Bits` / `bitsF64` | `rt_mem_f64_bits` / `rt_mem_bits_f64` | `runtime`（`memory.y`） |
+| `Number.parseInt/parseFloat` | `sc_parseInt` / `sc_parseFloat`，或 `s.toInt()` / `s.toFloat()` | `strconv` |
+| `Number.toString` | `(string)v` 或 `sc_itoa` | `strconv` / 语言强转 |
+| `Date.now` / `Date.format` | `time_now` / `time_formatMs` | `time` |
+| `Timer.sleep` | `os_sleep` | `os` |
+| `os.argc/argv/getenv/getcwd/getpid/exit/exec/mkdir/setenv` | `os_argc` / `os_argv` / `os_getenv` / `os_getcwd` / `os_getpid` / `os_exit` / `os_run` / `os_mkdir` / `os_setenv` | `os` |
+| `File.exists/readAll/writeText/appendText/remove/size/listDir` | `file_exists_sync` / `file_readText_sync` / `file_writeText_sync` / `file_appendText_sync` / `file_remove_sync` / `file_size_sync` / `file_listDir_sync` | `fs` |
+| `File.open/read/write/seek/close/flush`（句柄式） | `FileStream.open/create/append/readWrite` + `read/write/seek/flush/close` | `fs` |
+| `File.readBytes/writeBytes` | `file_stream_readBytes` / 流的 `write` | `fs` |
+| `Memory.load/load8/store/store8/ptr/frame/asString` | `rt_mem_load` / `rt_mem_load8` / `rt_mem_store` / `rt_mem_store8` / `rt_mem_ptr` / `rt_mem_frame` / `rt_mem_as_string` | `runtime`（`memory.y`） |
+| `Sys.call` | `rt_sys_call`（平台文件内部使用） | `runtime`（`sys.y`） |
+
+`Vector.from` / `Set.from` 也改为运行时类的**静态方法**（`Vector.from(src: Vector<any>)`），
+不再是编译器内建。
 
 `Array<T>`（紧凑数组）通过 `new T[n]` / `a + b` 拼接构造，元素按宽度紧凑存放，长度不可变。
 

@@ -24,8 +24,8 @@ class Config {
     static parse(text: string): Config {
         var c = new Config("", 0, false)
         c.host = json_get(text, "host")
-        c.port = json_getInt(text, "port", 80)
-        c.debug = json_getBool(text, "debug", false)
+        c.port = json_get_int(text, "port", 80)
+        c.debug = json_get_bool(text, "debug", false)
         return c
     }
 
@@ -48,7 +48,7 @@ function main(): void {
     print("parsed " + back.show())
     print("has port " + (string)json_has(text, "port"))
     print("missing key " + (string)json_has(text, "timeout"))
-    print("default fallback " + (string)json_getInt(text, "timeout", 30))
+    print("default fallback " + (string)json_get_int(text, "timeout", 30))
 
     print("keys " + str_join(json_keys(text), ","))
 
@@ -59,5 +59,5 @@ function main(): void {
     print("nested " + nested)
 
     print("escape " + json_quote("a\"b\nc"))
-    print("float " + json_numberF(1.5))
+    print("float " + json_number_f(1.5))
 }

@@ -197,6 +197,7 @@ codegen.y（AST → 抽象操作）
 | `core.y` | 堆分配、输出、任务上下文、启动 |
 | `object.y` | 对象基类 `Object`（所有类隐式继承：`toString/typeName/equals`） |
 | `string.y` | 字符串类 `String`（构造/比较/拼接/查找/解析/格式化，原 `rt_string_*` 已并入） |
+| `memory.y` | 裸内存原语 `rt_mem_load/load8/store/store8/f64_bits/bits_f64/as_string/ptr/frame`（编译器直接内联成指令；原 `Memory` 内建已删除） |
 | `rt_box.y` | 装箱/拆箱、装箱值转文本 |
 | `rt_obj.y` | 对象模型、反射、接口表 |
 | `rt_print.y` | 值格式化/打印 |
@@ -204,7 +205,7 @@ codegen.y（AST → 抽象操作）
 | `layout.y` | 对象布局常量 |
 | `coll_common.y` | 集合公共逻辑（sameBox/hashBox 等） |
 | `vector.y` `array.y` `list.y` `map.y` `set.y` `buffer.y` `bytes.y` `error.y` `event.y` | 各容器/类型 |
-| `sys.y` `sys_*.y` | 平台系统封装 |
+| `sys.y` `sys_*.y` | 平台系统封装（文件 `rt_file_*`、进程 `rt_os_*`、时间 `rt_time_*`、随机数、`rt_sys_call` 系统调用原语；原 `os`/`File`/`Sys` 内建已删除） |
 | `plat_*.y` | 平台层（分配/任务/内存原语） |
 
 内存：bump 分配器（1MiB 整块申请），无 GC，对象退出进程时由 OS 回收。

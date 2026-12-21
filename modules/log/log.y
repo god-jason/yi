@@ -6,12 +6,12 @@
 //
 //   interface Logger
 //   class DefaultLogger implements Logger   // 分级过滤 + 历史记录（默认实现）
-//   log_setDefault(l) / log_default()       // 替换 / 读取全局默认日志
+//   log_set_default(l) / log_default()       // 替换 / 读取全局默认日志
 //   log_debug/log_info/log_warn/log_error   // 便捷入口（走全局默认日志）
 //
 // 用户可替换默认日志：
-//   log_setDefault(new FileLogger(...))     // 自定义实现
-//   log_setDefault(nil)                     // 复位为默认实现
+//   log_set_default(new FileLogger(...))     // 自定义实现
+//   log_set_default(nil)                     // 复位为默认实现
 // ============================================================================
 
 export enum LogLevel: int {
@@ -21,7 +21,7 @@ export enum LogLevel: int {
     ERROR = 3
 }
 
-export function log_levelName(lv: LogLevel): string {
+export function log_level_name(lv: LogLevel): string {
     var v = (int)lv
     if v == 0 {
         return "DEBUG"
@@ -35,7 +35,7 @@ export function log_levelName(lv: LogLevel): string {
     return "ERROR"
 }
 
-/* 日志器接口：实现这些方法即可被 log_setDefault 接受 */
+/* 日志器接口：实现这些方法即可被 log_set_default 接受 */
 export interface Logger {
     debug(msg: string): void
     info(msg: string): void
@@ -73,7 +73,7 @@ export class DefaultLogger {
         if !this.enabled(level) {
             return
         }
-        var line = "[" + log_levelName(level) + "] " + this.tag + ": " + msg
+        var line = "[" + log_level_name(level) + "] " + this.tag + ": " + msg
         print(line)
         if this.entries.length >= this.history_limit {
             this.entries.remove(0)
@@ -123,7 +123,7 @@ export function log_default(): Logger {
 }
 
 /* 替换全局默认日志；传 nil 复位为内置 DefaultLogger */
-export function log_setDefault(l: Logger): void {
+export function log_set_default(l: Logger): void {
     g_log_default = l
 }
 
@@ -144,6 +144,6 @@ export function log_error(msg: string): void {
     log_default().error(msg)
 }
 
-export function log_setLevel(level: LogLevel): void {
+export function log_set_level(level: LogLevel): void {
     log_default().setLevel(level)
 }

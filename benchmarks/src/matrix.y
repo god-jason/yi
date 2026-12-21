@@ -1,8 +1,8 @@
 // 矩阵乘法 N×N（扁平一维数组），与 matrix.c / matrix.go 算法一致
 function main(): void {
     var n = 180
-    if os.argc() > 1 {
-        n = os.argv(1).toInt()
+    if rt_os_argc() > 1 {
+        n = rt_os_argv(1).toInt()
     }
     var total = n * n
     var a: Vector<int> = []

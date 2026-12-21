@@ -241,7 +241,7 @@ class PeLinker {
                /* 运行时堆分配锁（plat_windows.y 的 CreateMutexA/ReleaseMutex） */
                name == "CreateMutexA" || name == "ReleaseMutex" ||
                name == "OpenMutexA" || name == "GetLastError" ||
-               /* 目录遍历（File.listDir） */
+               /* 目录遍历（rt_file_list） */
                name == "FindFirstFileA" || name == "FindNextFileA" || name == "FindClose" ||
                /* 调试器（debugger/yidbg.y）所需的调试与进程 API */
                name == "CreateProcessA" || name == "WaitForDebugEvent" ||
@@ -1079,7 +1079,7 @@ class PeLinker {
 
     link(exePath: string): bool {
         for p in this.objs {
-            var bytes: Buffer = File.readBytes(p)
+            var bytes: Buffer = fileReadBytes(p)
             var img = new CoffImage()
             if !img.parse(bytes) {
                 this.err("无法解析目标文件 " + p)
@@ -1113,7 +1113,7 @@ class PeLinker {
             return false
         }
         var pe = this.buildPe()
-        File.writeBytes(exePath, pe)
+        fileWriteBytes(exePath, pe)
         if this.verbose {
             print("yi: PE 映像 " + (string)pe.length() + " 字节，" +
                   (string)this.imports.length + " 个导入，" + (string)this.ctors.length + " 个构造")

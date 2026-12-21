@@ -57,7 +57,7 @@ export function rt_plat_write(fd: int, buf: int, n: int): void {
      * 每次输出都会漏一个堆块（--memleak 能直接看到）。 */
     if g_write_done == 0 {
         g_write_done = rt_plat_alloc(8)
-        Memory.store(g_write_done, 0, 0)
+        rt_mem_store(g_write_done, 0, 0)
     }
     WriteFile(h, buf, n, g_write_done, 0)
 }
@@ -93,41 +93,44 @@ export function rt_strlen(s: int): int {
 
 /* 入口桩调用：解析命令行并返回 {argc, argv} 指针 */
 export function rt_args(): int {
-    var buf = rt_alloc(4096)
-    var argv = rt_alloc(512)
+    /* 缓冲区按"超长命令行"预留：编译器一次会收到几十个源文件路径，
+     * 以前 4096/512/62 的上限会截断参数（表现为 "-o 需要文件名"）。 */
+    var cap = 65536
+    var buf = rt_alloc(cap)
+    var argv = rt_alloc(8192)
     var cmd = GetCommandLineA()
     var i = 0
     var k = 0
-    while k < 4095 {
-        var c = Memory.load8(cmd, i)
+    while k < cap - 1 {
+        var c = rt_mem_load8(cmd, i)
         if c == 0 {
             break
         }
-        Memory.store8(buf, k, c)
+        rt_mem_store8(buf, k, c)
         i += 1
         k += 1
     }
-    Memory.store8(buf, k, 0)
+    rt_mem_store8(buf, k, 0)
     var n = 0
     i = 0
-    while n < 62 {
+    while n < 1024 {
         while 1 == 1 {
-            var cc = Memory.load8(buf, i)
+            var cc = rt_mem_load8(buf, i)
             if cc == 32 || cc == 9 {
                 i += 1
             } else {
                 break
             }
         }
-        if Memory.load8(buf, i) == 0 {
+        if rt_mem_load8(buf, i) == 0 {
             break
         }
         var start = i
-        if Memory.load8(buf, i) == 34 {
+        if rt_mem_load8(buf, i) == 34 {
             i += 1
             start = i
             while 1 == 1 {
-                var cq = Memory.load8(buf, i)
+                var cq = rt_mem_load8(buf, i)
                 if cq == 0 || cq == 34 {
                     break
                 }
@@ -135,26 +138,26 @@ export function rt_args(): int {
             }
         } else {
             while 1 == 1 {
-                var cs = Memory.load8(buf, i)
+                var cs = rt_mem_load8(buf, i)
                 if cs == 0 || cs == 32 || cs == 9 {
                     break
                 }
                 i += 1
             }
         }
-        Memory.store(argv, n * 8, buf + start)
+        rt_mem_store(argv, n * 8, buf + start)
         n += 1
-        if Memory.load8(buf, i) != 0 {
-            Memory.store8(buf, i, 0)
+        if rt_mem_load8(buf, i) != 0 {
+            rt_mem_store8(buf, i, 0)
             i += 1
         }
     }
-    Memory.store(argv, n * 8, 0)
+    rt_mem_store(argv, n * 8, 0)
     g_argc = n
     g_argv = argv
     var pair = rt_alloc(16)
-    Memory.store(pair, 0, n)
-    Memory.store(pair, 8, argv)
+    rt_mem_store(pair, 0, n)
+    rt_mem_store(pair, 8, argv)
     return pair
 }
 
@@ -186,7 +189,7 @@ export function rt_task_start(env: int): int {
         return 0
     }
     rt_heap_mutex_init()
-    return CreateThread(0, 0, Memory.fnAddr(rt_task_entry), env, 0, 0)
+    return CreateThread(0, 0, rt_mem_fnaddr(rt_task_entry), env, 0, 0)
 }
 
 export function rt_task_join(h: int): void {

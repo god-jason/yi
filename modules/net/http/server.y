@@ -46,7 +46,7 @@ export class HttpRequest {
 
     /* 查询串参数（已做 %XX 解码） */
     param(name: string): string {
-        return http_queryGet(this.query, name)
+        return http_query_get(this.query, name)
     }
 
     text(): string {
@@ -100,7 +100,7 @@ export class HttpServer {
     }
 
     dispatch(st: NetStream, handler: HttpHandler): void {
-        var req = http_readRequest(st)
+        var req = http_read_request(st)
         var resp: HttpResponse = nil
         if req == nil {
             resp = http_text(400, "Bad Request")
@@ -112,7 +112,7 @@ export class HttpServer {
         if resp == nil {
             resp = http_text(500, "Internal Server Error")
         }
-        http_sendResponse(st, resp)
+        http_send_response(st, resp)
     }
 
     close(): void {
@@ -127,8 +127,8 @@ export class HttpServer {
 }
 
 /* 从流里读一个请求；连接已断/格式不对返回 nil */
-export function http_readRequest(st: NetStream): HttpRequest {
-    var line = net_stream_readLine(st)
+export function http_read_request(st: NetStream): HttpRequest {
+    var line = net_stream_read_line(st)
     if line.length == 0 {
         return nil
     }
@@ -153,21 +153,21 @@ export function http_readRequest(st: NetStream): HttpRequest {
         req.path = target
     }
     var headText = ""
-    var ln = net_stream_readLine(st)
+    var ln = net_stream_read_line(st)
     while ln.length > 0 {
         headText = headText + ln + "\r\n"
-        ln = net_stream_readLine(st)
+        ln = net_stream_read_line(st)
     }
     req.headers = HttpHeaders.parse(headText)
     var cl = req.headers.get("Content-Length")
     if cl.length > 0 {
-        req.body = net_stream_readExact(st, cl.toInt())
+        req.body = net_stream_read_exact(st, cl.toInt())
     }
     return req
 }
 
 /* 写响应（自动补 Content-Type / Content-Length，末尾关闭连接） */
-export function http_sendResponse(st: NetStream, resp: HttpResponse): void {
+export function http_send_response(st: NetStream, resp: HttpResponse): void {
     var head = "HTTP/1.1 " + (string)resp.status + " " + http_reason(resp.status) + "\r\n"
     if !resp.headers.has("Content-Type") {
         head = head + "Content-Type: text/plain; charset=utf-8\r\n"
@@ -177,7 +177,7 @@ export function http_sendResponse(st: NetStream, resp: HttpResponse): void {
     }
     head = head + resp.headers.text()
     head = head + "Connection: close\r\n\r\n"
-    net_stream_writeText(st, head + resp.body)
+    net_stream_write_text(st, head + resp.body)
 }
 
 /* 构造响应 */

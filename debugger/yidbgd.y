@@ -167,11 +167,11 @@ function ydHandle(req: string): bool {
 }
 
 function main(): void {
-    if os.argc() < 2 {
+    if rt_os_argc() < 2 {
         print("用法: yidbgd <端口>")
         return
     }
-    var port = dbgParseInt(os.argv(1))
+    var port = dbgParseInt(rt_os_argv(1))
     Net.startup()
     g_sock = Net.listen(port, 4)
     if g_sock < 0 {

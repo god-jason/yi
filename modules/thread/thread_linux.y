@@ -20,15 +20,15 @@ export function thread_sleep(ms: int): void {
         return
     }
     var ts = rt_alloc(16)
-    Memory.store(ts, 0, ms / 1000)
-    Memory.store(ts, 8, (ms - (ms / 1000) * 1000) * 1000000)
-    Sys.call(35, ts, 0, 0, 0, 0, 0)
+    rt_mem_store(ts, 0, ms / 1000)
+    rt_mem_store(ts, 8, (ms - (ms / 1000) * 1000) * 1000000)
+    rt_sys_call(35, ts, 0, 0, 0, 0, 0)
 }
 
 export function thread_current_id(): int {
-    return Sys.call(186, 0, 0, 0, 0, 0, 0)
+    return rt_sys_call(186, 0, 0, 0, 0, 0, 0)
 }
 
 export function thread_exit(code: int): void {
-    Sys.call(231, code, 0, 0, 0, 0, 0)
+    rt_sys_call(231, code, 0, 0, 0, 0, 0)
 }

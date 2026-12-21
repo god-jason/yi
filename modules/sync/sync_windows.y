@@ -21,7 +21,7 @@ extern function CloseHandle(h: int): int
 
 export function sync_mutex_new(): int {
     var p = rt_alloc(64)
-    Memory.store(p, 0, 0)
+    rt_mem_store(p, 0, 0)
     InitializeCriticalSection(p)
     return p
 }

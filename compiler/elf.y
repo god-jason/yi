@@ -493,7 +493,7 @@ class ElfLinker {
 
     link(exePath: string): bool {
         for p in this.objs {
-            var bytes: Buffer = File.readBytes(p)
+            var bytes: Buffer = fileReadBytes(p)
             var img = new CoffImage()
             if !img.parse(bytes) {
                 this.err("无法解析目标文件 " + p)
@@ -521,7 +521,7 @@ class ElfLinker {
             return false
         }
         var img = this.buildElf()
-        File.writeBytes(exePath, img)
+        fileWriteBytes(exePath, img)
         if this.verbose {
             print("yi: ELF 映像 " + (string)img.length() + " 字节，" +
                   (string)this.nphdr + " 个段，入口 0x" + (string)this.entry)
