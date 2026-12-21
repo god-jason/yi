@@ -55,7 +55,7 @@ YI 的短板明显：**无正则、无 Unicode 感知、无格式化动词**。`
 
 | 能力 | YI | Go |
 | --- | --- | --- |
-| 文件操作 | `fs` 包（`file_*` + `File` 流式接口 + `fs_*` 平台原始操作） | `os` + `path/filepath` |
+| 文件操作 | `fs` 包（`exists/size/list` 等元信息 + `read_text/write_text` 文本 + `File` 流式接口，平台实现直接在 `fs_<os>.y`） | `os` + `path/filepath` |
 | 路径处理 | `path_*`（join/dir/base/ext/normalize/isAbs） | `filepath` 包 |
 | 抽象流 | `io` 包（`Stream` 接口 + `MemoryStream`/`BufferedReader`/`BufferedWriter`） | `io` 接口 + `bufio` |
 | 目录遍历 | 无（只有 `file_listDir_sync` 返回换行分隔的字符串） | `filepath.Walk` |

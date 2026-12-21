@@ -4,28 +4,28 @@
 import "fs"
 
 async function writeText(path: string, text: string): void {
-    fs.file_write_text(path, text)
+    fs.write_text(path, text)
 }
 
 async function readText(path: string): string {
-    return fs.file_read_text(path)
+    return fs.read_text(path)
 }
 
 async function lineCount(path: string): int {
-    return fs.file_line_count_sync(path)
+    return fs.line_count_sync(path)
 }
 
 async function readLines(path: string): Vector<string> {
-    return fs.file_read_lines_sync(path)
+    return fs.read_lines_sync(path)
 }
 
 async function main(): int {
     var dir = "examples/build/tmp"
-    fs.file_ensure_dir_sync(dir)
+    fs.ensure_dir_sync(dir)
     var path = fs.path_join(dir, "async_io.txt")
 
     await writeText(path, "第一行\n第二行\n第三行\n")
-    print("size " + (string)fs.file_size(path))
+    print("size " + (string)fs.size(path))
     print("lines " + (string)await lineCount(path))
 
     var text = await readText(path)
@@ -44,7 +44,7 @@ async function main(): int {
     print("t2 " + (string)n2)
 
     /* 同步接口：不产生任务，直接返回结果 */
-    print("sync size " + (string)fs.file_size_sync(path))
-    print("sync lines " + (string)fs.file_line_count_sync(path))
+    print("sync size " + (string)fs.size_sync(path))
+    print("sync lines " + (string)fs.line_count_sync(path))
     return 0
 }

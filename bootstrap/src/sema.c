@@ -918,20 +918,21 @@ Sema *sema_new(Arena *a, SourceFile *sf, bool color) {
         def_builtin_fn(S, "rt_file_append_bytes", "yi_file_append_bytes", S->t_void,
                        (const char *[]){"s", "R"}, 2);
         /* fs / os 包的正式接口名（modules/fs/fs.y、modules/os/sys_<os>.y）：
-         * 编译器源码直接调用这些名字，stage-0 把它们映射到同一套 C 运行时。 */
-        def_builtin_fn(S, "file_exists", "yi_file_exists", S->t_bool, anps, 1);
-        def_builtin_fn(S, "file_read_text", "yi_file_read_all_path", S->t_string, anps, 1);
-        def_builtin_fn(S, "file_read_bytes", "yi_file_read_bytes", type_from_code(S, "R"), anps, 1);
-        def_builtin_fn(S, "file_write_text", "yi_file_write_text", S->t_void, anpss, 2);
-        def_builtin_fn(S, "file_append_text", "yi_file_append_text", S->t_void, anpss, 2);
-        def_builtin_fn(S, "file_write_bytes", "yi_file_write_bytes", S->t_void,
+         * 编译器源码直接调用这些名字，stage-0 把它们映射到同一套 C 运行时。
+         * fs 包的函数名不带 file_ / fs_ 前缀（调用方写 fs.exists、fs.read_text）。 */
+        def_builtin_fn(S, "exists", "yi_file_exists", S->t_bool, anps, 1);
+        def_builtin_fn(S, "read_text", "yi_file_read_all_path", S->t_string, anps, 1);
+        def_builtin_fn(S, "read_bytes", "yi_file_read_bytes", type_from_code(S, "R"), anps, 1);
+        def_builtin_fn(S, "write_text", "yi_file_write_text", S->t_void, anpss, 2);
+        def_builtin_fn(S, "append_text", "yi_file_append_text", S->t_void, anpss, 2);
+        def_builtin_fn(S, "write_bytes", "yi_file_write_bytes", S->t_void,
                        (const char *[]){"s", "R"}, 2);
-        def_builtin_fn(S, "file_append_bytes", "yi_file_append_bytes", S->t_void,
+        def_builtin_fn(S, "append_bytes", "yi_file_append_bytes", S->t_void,
                        (const char *[]){"s", "R"}, 2);
-        def_builtin_fn(S, "file_remove", "yi_file_remove", S->t_bool, anps, 1);
-        def_builtin_fn(S, "file_size", "yi_file_size", S->t_i64, anps, 1);
-        def_builtin_fn(S, "file_list", "yi_file_list", S->t_string, anps, 1);
-        def_builtin_fn(S, "file_mkdir", "yi_os_mkdir", S->t_bool, anps, 1);
+        def_builtin_fn(S, "remove", "yi_file_remove", S->t_bool, anps, 1);
+        def_builtin_fn(S, "size", "yi_file_size", S->t_i64, anps, 1);
+        def_builtin_fn(S, "list", "yi_file_list", S->t_string, anps, 1);
+        def_builtin_fn(S, "mkdir", "yi_os_mkdir", S->t_bool, anps, 1);
         def_builtin_fn(S, "os_getenv", "yi_os_getenv", S->t_string, anps, 1);
         def_builtin_fn(S, "os_run", "yi_os_run", S->t_i64, anps, 1);
         def_builtin_fn(S, "exit", "yi_os_exit", S->t_void, anpi, 1);

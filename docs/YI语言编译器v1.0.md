@@ -215,7 +215,7 @@ codegen.y（AST → 抽象操作）
 | `modules/os/env_<os>.y`（基础库） | 环境：`getenv/setenv/tempdir/homedir`，公共部分 `env.y`（`env_or`） |
 | `modules/os/io.y`（基础库） | 标准输入/输出/错误：`Stdio`（`read(byte[])` / `write(byte[])` / `writeString(string)`）+ `stdin/stdout/stderr` 常量，以及运行时统一入口 `write_stdout/write_stderr`；底层是平台层字节读写 `read/write(fd,…)` |
 | `modules/runtime/crt_<os>.y` | `memcpy`/`memset`/`memcmp`/`strlen`（Windows 转发 msvcrt，Linux/裸机为纯 YI 循环） |
-| `modules/fs/fs.y` + `fs_<os>.y`（基础库） | 文件系统：`file_*` 封装 + 平台原始操作 `fs_*` |
+| `modules/fs/fs.y` + `fs_<os>.y`（基础库） | 文件系统：`fs_<os>.y` 直接实现 `open/read/write/seek/close/flush/exists/remove/rename/mkdir/size/list`，`fs.y` 提供 `read_text/write_text/read_bytes/...` 文本与二进制封装 |
 | `modules/io/io.y`（基础库） | 字节流接口 `Stream`（`Reader/Writer/Seeker/Flusher/Closer` 聚合）与 `stream_*` 工具 |
 
 内存：size class 空闲链表分配器（1MiB 整块申请、释放复用）+ 引用计数（`gc.y`）；

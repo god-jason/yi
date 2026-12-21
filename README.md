@@ -76,8 +76,8 @@ bash debugger/build.sh linux           # 另出 bin/ydb-linux + bin/ydbd-linux
 `import` 引入：
 
 ```yi
-import "fs"                   // 整包导入：fs.file_exists(...)
-import "fs" as fs2            // 模块别名：fs2.file_exists(...)
+import "fs"                   // 整包导入：fs.exists(...)
+import "fs" as fs2            // 模块别名：fs2.exists(...)
 import "net/http"             // 子包导入（整个子目录）：http.http_reason(...)
 import "lib/util.y"           // 相对文件：并入该源文件
 ```
@@ -94,7 +94,7 @@ import "fs"
 import "log"
 
 var f: fs.File = fs.File.open("a.txt")   // fs.File：模块里的类
-print(fs.file_exists("a.txt"))           // fs.file_exists：模块里的函数
+print(fs.exists("a.txt"))           // fs.exists：模块里的函数
 print((int)log.LogLevel.WARN)            // log.LogLevel.WARN：模块里的枚举
 ```
 
@@ -134,7 +134,7 @@ print((int)log.LogLevel.WARN)            // log.LogLevel.WARN：模块里的枚�
 | `core` | `string_ext` / `array_ext` / `sort_ext`：字符串、数组与排序（`arr_sort/arr_binary_search/arr_is_sorted`）工具 |
 | `math` | 纯 YI 数学库（不依赖 libm）：`floor/ceil/round/sqrt/pow/exp/log/log10/sin/cos/tan/atan/atan2/cbrt/log2`、整数工具（`gcd/lcm/ipow/fib/factorial/is_prime`）、插值与常量（`lerp/clamp/pi/euler`） |
 | `log` | `LogLevel` + **`Logger` 接口** + `DefaultLogger`；变参入口 `debug/info/warn/error("格式串", ...)`（any 实参），`set_default`/`set_level` 管理全局日志 |
-| `fs` | `fs.y`（`file_exists/read_text/write_text/read_bytes/...`）+ 平台实现 `fs_<os>.y`（`fs_open/fs_read/...` 原始操作）；`file.y`（`File` 文件流：`readText/readAll/writeText/appendText/pipe/lines`）、`ops.y`（`file_*_sync` 高层接口）、`path` 路径工具（`PATH_SEP`） |
+| `fs` | `fs.y`（`exists/read_text/write_text/read_bytes/...`）+ 平台实现 `fs_<os>.y`（`sys_open/sys_read/...` 原始操作）；`file.y`（`File` 文件流：`readText/readAll/writeText/appendText/pipe/lines`）、`ops.y`（`file_*_sync` 高层接口）、`path` 路径工具（`PATH_SEP`） |
 | `io` | `Reader/Writer/Seeker/Flusher/Closer/Stream` 接口、`MemoryStream`、缓冲流 |
 | `os` | `env`（`getenv/setenv/tempdir/homedir/env_or`）、`prog`（`argc/argv/args`）、`sys`（`exec/cwd/pid/now/sleep/rand_*`）、`io`（`write_stdout/write_stderr` + `Stdio` 封装与 `stdin/stdout/stderr`）、`plat`（分配/读写/退出），每个都有 `_<os>` 平台实现 |
 | `encoding` | 子包：`codec.y`（**`Encoder`/`Decoder` 接口** + 注册表 `formats/encoder_for/transcode`）、`util.y`、`json` / `yaml` / `xml` |
@@ -152,7 +152,7 @@ print((int)log.LogLevel.WARN)            // log.LogLevel.WARN：模块里的枚�
 | `net` | `NetStream` 字节流、TCP（`TcpListener` / **`TCPClient`** / `tcp_connect`）、UDP（`UdpSocket`）、Unix 域（`UnixListener`）、HTTP（客户端 + 服务器）、MQTT 3.1.1 客户端 |
 
 **命名约定**：包内全局函数一律 snake_case 且尽量不带包名前缀（`sqrt`、`parse_int`、
-`file_read_text_sync`）；成员方法一律 camelCase（`st.readLine()`、`zw.bytes()`）。
+`read_text_sync`）；成员方法一律 camelCase（`st.readLine()`、`zw.bytes()`）。
 
 所有文件与网络 IO 都收敛到统一的**字节流**抽象（`io` 包的 `io.y`），`File`、`MemoryStream`、
 `NetStream` 可互相复制（`stream_copy`）。

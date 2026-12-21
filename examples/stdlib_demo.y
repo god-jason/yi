@@ -46,12 +46,12 @@ function main(): void {
 
     // 文件
     var dir = "build/tmp"
-    fs.file_ensure_dir_sync(dir)
+    fs.ensure_dir_sync(dir)
     var p = fs.path_join(dir, "demo.txt")
-    fs.file_write_text_sync(p, "第一行\n第二行\n第三行")
-    print("lines      " + (string)fs.file_line_count_sync(p))
-    print("first      " + fs.file_read_lines_sync(p)[0])
-    fs.file_remove_sync(p)
+    fs.write_text_sync(p, "第一行\n第二行\n第三行")
+    print("lines      " + (string)fs.line_count_sync(p))
+    print("first      " + fs.read_lines_sync(p)[0])
+    fs.remove_sync(p)
 
     // 时间
     print("now        " + time.format_now("%Y-%m-%d %H:%M:%S"))

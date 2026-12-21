@@ -34,43 +34,43 @@ var g_prog: Node = nil
  * 内建 File 命名空间已删除：编译器内部直接调用 fs 包的文件接口
  * （modules/fs/fs.y），这里只做调用点的统一收口。 */
 function fileExists(p: string): bool {
-    return fs.file_exists(p)
+    return fs.exists(p)
 }
 
 function fileReadText(p: string): string {
-    return fs.file_read_text(p)
+    return fs.read_text(p)
 }
 
 function fileReadBytes(p: string): Buffer {
-    return fs.file_read_bytes(p)
+    return fs.read_bytes(p)
 }
 
 function fileWriteBytes(p: string, data: Buffer): void {
-    fs.file_write_bytes(p, data)
+    fs.write_bytes(p, data)
 }
 
 function fileAppendBytes(p: string, data: Buffer): void {
-    fs.file_append_bytes(p, data)
+    fs.append_bytes(p, data)
 }
 
 function fileWriteText(p: string, text: string): void {
-    fs.file_write_text(p, text)
+    fs.write_text(p, text)
 }
 
 function fileAppendText(p: string, text: string): void {
-    fs.file_append_text(p, text)
+    fs.append_text(p, text)
 }
 
 function fileRemove(p: string): bool {
-    return fs.file_remove(p)
+    return fs.remove(p)
 }
 
 function fileSize(p: string): int {
-    return fs.file_size(p)
+    return fs.size(p)
 }
 
 function fileListDir(p: string): string {
-    return fs.file_list(p)
+    return fs.list(p)
 }
 
 class Options {
@@ -1130,11 +1130,11 @@ function buildUnits(sema: Sema, bag: DiagBag, o: Options, target: Target, selfHo
     var rtRoot = findRtRoot()
     var bdir = rtRoot + "compiler/build"
     if !fileExists(bdir) {
-        fs.file_mkdir(bdir)
+        fs.mkdir(bdir)
     }
     var tdir = bdir + "/tmp"
     if !fileExists(tdir) {
-        fs.file_mkdir(tdir)
+        fs.mkdir(tdir)
     }
     var tagBase = tdir + "/" + fileOf(replaceExt(outBase, ""))
 
@@ -1830,7 +1830,7 @@ function runMain(): void {
         }
         var runDir = findRtRoot() + "compiler/build/tmp"
         if !fileExists(runDir) {
-            fs.file_mkdir(runDir)
+            fs.mkdir(runDir)
         }
         o.output = runDir + "/run_" + stemOf(fileOf(o.inputs[0])) + target.exeSuffix()
     }

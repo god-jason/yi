@@ -179,7 +179,7 @@ function main(): void {
         print("[yidbg] 连接远程调试服务失败：" + remote)
         return
     }
-    if !beIsRemote() && !file_exists(target) {
+    if !beIsRemote() && !exists(target) {
         print("[yidbg] 目标不存在：" + target)
         return
     }

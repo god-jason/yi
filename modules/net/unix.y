@@ -27,8 +27,8 @@ export class UnixListener {
     init(path: string, backlog: int) {
         this.path = path
         /* 上次异常退出可能留下孤立的套接字文件，先尝试删掉 */
-        if fs.file_exists(path) != 0 {
-            fs.file_remove(path)
+        if fs.exists(path) != 0 {
+            fs.remove(path)
         }
         this.s = net_unix_listen(path, backlog)
     }
@@ -63,8 +63,8 @@ export class UnixListener {
             net_close(this.s)
         }
         this.s = -1
-        if this.path.length > 0 && fs.file_exists(this.path) != 0 {
-            fs.file_remove(this.path)
+        if this.path.length > 0 && fs.exists(this.path) != 0 {
+            fs.remove(this.path)
         }
     }
 }

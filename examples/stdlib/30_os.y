@@ -15,13 +15,13 @@ function main(): void {
     os.setenv("YI_DEMO_HOME", "examples/build/tmp/home")
     print("env after set " + os.env_or("YI_DEMO_HOME", "(未设置)"))
 
-    fs.file_mkdir("examples/build/tmp")
+    fs.mkdir("examples/build/tmp")
     var dir = "examples/build/tmp/osdir"
-    fs.file_mkdir(dir)
+    fs.mkdir(dir)
     var probe = fs.path_join(dir, "probe.txt")
-    fs.file_write_text(probe, "ok")
-    print("file exists " + (string)fs.file_exists_sync(probe))
-    fs.file_remove_sync(probe)
+    fs.write_text(probe, "ok")
+    print("file exists " + (string)fs.exists_sync(probe))
+    fs.remove_sync(probe)
 
     var extra = os.args()
     print("额外参数 " + (string)extra.length)

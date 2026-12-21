@@ -62,13 +62,13 @@ function main(): void {
     print("导出 " + text)
 
     var dir = "examples/build/tmp"
-    fs.file_ensure_dir_sync(dir)
+    fs.ensure_dir_sync(dir)
     var path = fs.path_join(dir, "app.json")
-    fs.file_write_text_sync(path, text)
-    print("写入长度 " + (string)fs.file_size_sync(path))
+    fs.write_text_sync(path, text)
+    print("写入长度 " + (string)fs.size_sync(path))
 
     var loaded = new AppConfig("空")
-    loaded.merge(fs.file_read_or_sync(path, "{}"))
+    loaded.merge(fs.read_or_sync(path, "{}"))
     print("重新加载 " + loaded.show())
 
     print("键 " + core.str_join(encoding.json_keys(text), "/"))

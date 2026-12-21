@@ -393,7 +393,7 @@ export function pubFn(): void { }   // 导出符号
 
 其中 `runtime` 是**基础库**（含容器）：编译任何程序都会自动并入，**不需要 import**；
 其余包一律用 `import` 引入（上例，支持整包与 `as` 别名两种形式，**不支持选择性导入**）。
-**成员必须用「模块名.」做前缀**（`"fs"` → `fs.file_exists(...)`，`"net/http"` → `http.http_reason(...)`，
+**成员必须用「模块名.」做前缀**（`"fs"` → `fs.exists(...)`，`"net/http"` → `http.http_reason(...)`，
 用 `as` 时用别名），裸写模块符号报 `S0068`/`S0069`；该规则对 `modules/` 下的库代码同样适用
 （只有本包内可裸写，runtime 例外）。前缀后可以取包里的函数、变量和类（类也能出现
 在类型位置和 `new` 里），枚举写成 `包名.枚举名.成员`（`log.LogLevel.WARN`）。
@@ -408,7 +408,7 @@ runtime 编进同一个单元、符号不加包前缀，提供 `Object`/`String`
 拼接工具）、容器 `Vector<T>` / `Set<T>` / `Map<K,V>` / `List<T>`、裸内存原语与启动代码。
 
 **命名约定**：包内**全局函数**一律 snake_case 且尽量不带包名前缀（如 `sqrt`、`parse_int`、
-`file_read_text_sync`）；**成员方法**一律 camelCase（如 `st.readLine()`、`zw.bytes()`）。
+`read_text_sync`）；**成员方法**一律 camelCase（如 `st.readLine()`、`zw.bytes()`）。
 同一包里的多份文件（如 `compress/zip.y`、`crypto/sha256.y`、`encoding/json.y`）共享包级
 命名空间，因此用 `zip_*`、`sha256*`、`json_*` 前缀区分来源。
 
@@ -481,7 +481,7 @@ buf.length()
 | `Timer.sleep` | `sleep` | `os`（`env.y`） |
 | `os.argc/argv/getenv/getcwd/getpid/exit/exec/mkdir/setenv` | `argc` / `argv` / `getenv` / `getcwd` / `getpid` / `exit` / `exec` / `mkdir` / `setenv` | `os`（`env.y`） |
 | `os.平台信息相关` | `PLATFORM` / `ARCH`（编译器生成的常量）、`tempdir` / `homedir` / `args` | `runtime/const.y` + `os`（`env_<os>.y` / `prog.y`） |
-| `File.exists/readAll/writeText/appendText/remove/size/listDir` | `file_exists_sync` / `file_read_text_sync` / `file_write_text_sync` / `file_append_text_sync` / `file_remove_sync` / `file_size_sync` / `file_list_dir_sync` | `fs` |
+| `File.exists/readAll/writeText/appendText/remove/size/listDir` | `exists_sync` / `read_text_sync` / `write_text_sync` / `append_text_sync` / `remove_sync` / `size_sync` / `list_dir_sync` | `fs` |
 | `File.open/read/write/seek/close/flush`（句柄式） | `File.open/create/append/readWrite` + `read/write/seek/flush/close` | `fs` |
 | `File.readBytes/writeBytes` | `File.readAll()` / `File.write()` | `fs` |
 | `Memory.load/load8/store/store8/ptr/frame/asString` | `rt_mem_load` / `rt_mem_load8` / `rt_mem_store` / `rt_mem_store8` / `rt_mem_ptr` / `rt_mem_frame` / `rt_mem_as_string` | `runtime`（`mem.y`） |

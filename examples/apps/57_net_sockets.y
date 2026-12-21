@@ -113,6 +113,6 @@ function main(): void {
     }
     thread.Thread.join(xh)
     g_unix.close()
-    print("unix socket file removed " + (string)!fs.file_exists_sync(g_unix_path))
+    print("unix socket file removed " + (string)!fs.exists_sync(g_unix_path))
     print("done")
 }

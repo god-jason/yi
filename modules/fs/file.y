@@ -27,7 +27,7 @@ export class File {
 
     init(p: string, mode: string) {
         this.path = p
-        this.h = fs_open(p, mode)
+        this.h = open(p, mode)
     }
 
     /* 只读打开 */
@@ -59,15 +59,15 @@ export class File {
         if !this.isOpen() {
             return -1
         }
-        var cur = fs_seek(this.h, 0, io.SeekWhence.CURRENT)
+        var cur = seek(this.h, 0, io.SeekWhence.CURRENT)
         if cur < 0 {
             return -1
         }
-        var end = fs_seek(this.h, 0, io.SeekWhence.END)
+        var end = seek(this.h, 0, io.SeekWhence.END)
         if end < 0 {
             return -1
         }
-        fs_seek(this.h, cur, io.SeekWhence.BEGIN)
+        seek(this.h, cur, io.SeekWhence.BEGIN)
         return end - cur
     }
 
@@ -75,10 +75,10 @@ export class File {
         if !this.isOpen() {
             return -1
         }
-        var cur = fs_seek(this.h, 0, io.SeekWhence.CURRENT)
-        var end = fs_seek(this.h, 0, io.SeekWhence.END)
+        var cur = seek(this.h, 0, io.SeekWhence.CURRENT)
+        var end = seek(this.h, 0, io.SeekWhence.END)
         if cur >= 0 && end >= 0 {
-            fs_seek(this.h, cur, io.SeekWhence.BEGIN)
+            seek(this.h, cur, io.SeekWhence.BEGIN)
         }
         return end
     }
@@ -91,7 +91,7 @@ export class File {
         if buf.length <= 0 {
             return 0
         }
-        return fs_read(this.h, buf.data, buf.length)
+        return read(this.h, buf.data, buf.length)
     }
 
     /* 写出 buf 的全部字节，返回实际写入字节数 */
@@ -99,19 +99,19 @@ export class File {
         if !this.isOpen() || buf == nil {
             return -1
         }
-        return fs_write(this.h, buf.data, buf.length)
+        return write(this.h, buf.data, buf.length)
     }
 
     seek(offset: int, whence: int): int {
         if !this.isOpen() {
             return -1
         }
-        return fs_seek(this.h, offset, whence)
+        return seek(this.h, offset, whence)
     }
 
     flush(): void {
         if this.isOpen() {
-            fs_flush(this.h)
+            flush(this.h)
         }
     }
 
@@ -121,7 +121,7 @@ export class File {
         }
         this.closed = true
         if this.h > 0 {
-            fs_close(this.h)
+            close(this.h)
         }
         this.h = -1
     }

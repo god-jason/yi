@@ -1,15 +1,15 @@
 // ============================================================================
 // YI 标准库 —— fs/fs_linux
 //
-// 原始文件操作（Linux / 原始系统调用，不链接 libc），供 fs.y 封装：
-//   fs_open/fs_close/fs_read/fs_write/fs_seek/fs_flush
-//   fs_exists/fs_remove/fs_rename/fs_size/fs_list/fs_mkdir
+// 文件系统平台实现（Linux / 原始系统调用，不链接 libc），对外直接导出 fs 包的函数：
+//   open/close/read/write/seek/flush
+//   exists/remove/rename/size/list/mkdir
 // 句柄是内核 fd（< 0 表示无效）；目录遍历用 getdents64（217），
 // linux_dirent64 的 d_reclen 在偏移 16、d_name 在偏移 19。
 // ============================================================================
 
 /* 打开模式串 → open flags（按首字符与是否含 '+'）：w/a 默认带 O_CREAT */
-function fs_mode_flags(mode: string): int {
+function mode_flags(mode: string): int {
     var n = mode.length
     var d = mode.cstr()
     var c = 0
@@ -45,25 +45,25 @@ function fs_mode_flags(mode: string): int {
 }
 
 /* 打开：失败返回 -1 */
-export function fs_open(path: string, mode: string): int {
-    return rt_sys_call(2, path.cstr(), fs_mode_flags(mode), 420, 0, 0, 0)
+export function open(path: string, mode: string): int {
+    return rt_sys_call(2, path.cstr(), mode_flags(mode), 420, 0, 0, 0)
 }
 
-export function fs_close(h: int): int {
+export function close(h: int): int {
     if h < 0 {
         return -1
     }
     return rt_sys_call(3, h, 0, 0, 0, 0, 0)
 }
 
-export function fs_read(h: int, buf: int, n: int): int {
+export function read(h: int, buf: int, n: int): int {
     if h < 0 || n <= 0 {
         return -1
     }
     return rt_sys_call(0, h, buf, n, 0, 0, 0)
 }
 
-export function fs_write(h: int, buf: int, n: int): int {
+export function write(h: int, buf: int, n: int): int {
     if h < 0 || n <= 0 {
         return -1
     }
@@ -78,53 +78,53 @@ export function fs_write(h: int, buf: int, n: int): int {
     return done
 }
 
-export function fs_seek(h: int, off: int, whence: int): int {
+export function seek(h: int, off: int, whence: int): int {
     if h < 0 {
         return -1
     }
     return rt_sys_call(8, h, off, whence, 0, 0, 0)
 }
 
-export function fs_flush(h: int): int {
+export function flush(h: int): int {
     /* 系统调用直接写内核，没有用户态缓冲 */
     return 0
 }
 
-export function fs_exists(path: string): int {
-    var fd = fs_open(path, "rb")
+export function exists(path: string): int {
+    var fd = open(path, "rb")
     if fd < 0 {
         return 0
     }
-    fs_close(fd)
+    close(fd)
     return 1
 }
 
-export function fs_remove(path: string): int {
+export function remove(path: string): int {
     if rt_sys_call(87, path.cstr(), 0, 0, 0, 0, 0) == 0 {
         return 1
     }
     return 0
 }
 
-export function fs_rename(src: string, dst: string): int {
+export function rename(src: string, dst: string): int {
     if rt_sys_call(82, src.cstr(), dst.cstr(), 0, 0, 0, 0) == 0 {
         return 1
     }
     return 0
 }
 
-export function fs_size(path: string): int {
-    var fd = fs_open(path, "rb")
+export function size(path: string): int {
+    var fd = open(path, "rb")
     if fd < 0 {
         return -1
     }
     var n = rt_sys_call(8, fd, 0, 2, 0, 0, 0)
-    fs_close(fd)
+    close(fd)
     return n
 }
 
 /* 列目录：返回以 "\n" 分隔的文件名（跳过 "." 与 ".."）；不可读返回 "" */
-export function fs_list(path: string): string {
+export function list(path: string): string {
     var fd = rt_sys_call(2, path.cstr(), 65536, 0, 0, 0, 0)   /* O_RDONLY|O_DIRECTORY */
     if fd < 0 {
         return ""
@@ -164,13 +164,16 @@ export function fs_list(path: string): string {
             }
         }
     }
-    fs_close(fd)
+    close(fd)
     return out.text()
 }
 
 /* 创建目录（不递归），成功返回 1 */
-export function fs_mkdir(path: string): int {
+export function mkdir(path: string): int {
     if rt_sys_call(83, path.cstr(), 493, 0, 0, 0, 0) == 0 {
+        return 1
+    }
+    if exists(path) {
         return 1
     }
     return 0
