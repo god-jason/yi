@@ -2,7 +2,7 @@
 // YI 标准库 —— time/datetime
 //
 // 日期与时刻：Date（年/月/日）与 Time（时/分/秒/毫秒）的解析、格式化与计算。
-// 纯 YI 实现，不依赖平台层（now/today 走运行时的 rt_time_now / localtime）。
+// 纯 YI 实现，不依赖平台层（now/today 走 time_ext 的 now_ms / localtime）。
 //
 //   var d = Date.parse("2024-02-29")      // 解析（非法日期返回 nil）
 //   var t = Time.parse("23:59:58.250")
@@ -228,12 +228,12 @@ export class Date {
     /* 时间戳（毫秒）→ 本地日期 */
     static function fromMillis(ms: int): Date {
         var tm = localtime(ms / 1000)
-        return new Date(rt_ld32(tm, 20) + 1900, rt_ld32(tm, 16) + 1, rt_ld32(tm, 12))
+        return new Date(mem_ld32(tm, 20) + 1900, mem_ld32(tm, 16) + 1, mem_ld32(tm, 12))
     }
 
     /* 今天（本地时区） */
     static function today(): Date {
-        return Date.fromMillis(rt_time_now())
+        return Date.fromMillis(now_ms())
     }
 
     /* -------------------------------------------------------------- 查询 */
@@ -501,12 +501,12 @@ export class Time {
         if frac < 0 {
             frac += 1000
         }
-        return new Time(rt_ld32(tm, 8), rt_ld32(tm, 4), rt_ld32(tm, 0), frac)
+        return new Time(mem_ld32(tm, 8), mem_ld32(tm, 4), mem_ld32(tm, 0), frac)
     }
 
     /* 现在（本地时区） */
     static function now(): Time {
-        return Time.fromMillis(rt_time_now())
+        return Time.fromMillis(now_ms())
     }
 
     /* -------------------------------------------------------------- 查询 */

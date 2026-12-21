@@ -15,7 +15,10 @@
 // 2) 内存原语 memcpy / memset / memcmp / strlen：纯 YI 实现（不依赖 C 库），
 //    与 C 库同名同签名，8 字节一块搬运、尾字节逐字节。
 //
-// 3) 分配器：16 字节对齐 + size class 空闲链表复用。
+// 3) 小工具：mem_put_num（十进制补零写进缓冲）、mem_ld32（读 C 结构体的
+//    32 位有符号字段，localtime 等返回值解析用）。
+//
+// 4) 分配器：16 字节对齐 + size class 空闲链表复用。
 //    每块布局：[16 字节头 base][payload]，返回 payload。
 //      头 +0：size class 下标（-1 表示超大块，不回收）
 //      头 +8：块标记（空闲时指向同类下一块）
@@ -118,6 +121,36 @@ export function strlen(s: int): int {
         c = rt_mem_load8(s, i)
     }
     return i
+}
+
+/* ---------------------------------------------------------------- 小工具 */
+
+/* 两位/四位补零输出到缓冲：把 v 按 width 位十进制写进 buf[at..]，返回新位置 */
+export function mem_put_num(buf: int, at: int, v: int, width: int): int {
+    var p = at
+    var div = 1
+    var i = 1
+    while i < width {
+        div = div * 10
+        i += 1
+    }
+    while div > 0 {
+        var d = v / div
+        rt_mem_store8(buf, p, 48 + (d - (d / 10) * 10))
+        p += 1
+        v = v - d * div
+        div = div / 10
+    }
+    return p
+}
+
+/* 读 32 位有符号字段（rt_mem_load 是 8 字节读，C 结构体字段只占 4 字节） */
+export function mem_ld32(p: int, off: int): int {
+    var v = rt_mem_load(p, off) & 4294967295
+    if v > 2147483647 {
+        return v - 4294967296
+    }
+    return v
 }
 
 /* ---------------------------------------------------------------- 堆状态 */

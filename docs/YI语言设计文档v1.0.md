@@ -473,7 +473,7 @@ buf.length()
 | `File.open/read/write/seek/close/flush`（句柄式） | `File.open/create/append/readWrite` + `read/write/seek/flush/close` | `fs` |
 | `File.readBytes/writeBytes` | `File.readAll()` / `File.write()` | `fs` |
 | `Memory.load/load8/store/store8/ptr/frame/asString` | `rt_mem_load` / `rt_mem_load8` / `rt_mem_store` / `rt_mem_store8` / `rt_mem_ptr` / `rt_mem_frame` / `rt_mem_as_string` | `runtime`（`mem.y`） |
-| `Sys.call` | `rt_sys_call`（平台文件内部使用） | `runtime`（`sys.y`） |
+| `Sys.call` | `rt_sys_call`（平台文件内部使用） | `runtime`（编译器内建） |
 
 `Vector.from` / `Set.from` 也改为运行时类的**静态方法**（`Vector.from(src: Vector<any>)`），
 不再是编译器内建。

@@ -1247,7 +1247,7 @@ class Sema {
                     fs.varargs = true
                 }
                 this.cur_tparams = savedFt
-                /* 运行时内建指令函数（mem.y 的 rt_mem_* / sys.y 的 rt_sys_call）：
+                /* 运行时内建指令函数（mem.y 的 rt_mem_* / 系统调用原语 rt_sys_call）：
                  * 由编译器直接内联成机器指令，不生成函数体。 */
                 if d.pkg == "runtime" {
                     var icn = this.intrinsicCname(d.name)

@@ -1,38 +1,95 @@
 // ============================================================================
 // YI 标准库 —— time/time_ext
-// 时间工具（平台无关）。原 Date 内建命名空间已删除，改由本包提供
-// （now_ms / format_ms 等，底层是运行时的 rt_time_*）。
+// 时间工具（平台无关）。原 Date 内建命名空间已删除，改由本包提供：
+//   now / now_ms / elapsed_ms    当前时间与耗时（毫秒，走 os.now()）
+//   format_ms / format_now       按 "%Y-%m-%d %H:%M:%S" 等格式输出
+//   sleep_ms                     休眠（走 os.sleep）
 // ============================================================================
+
+import os
 
 /* 当前时间戳（毫秒） */
 export function now(): int {
-    return rt_time_now()
+    return os.now() * 1000
 }
 
 export function now_ms(): int {
-    return rt_time_now()
+    return now()
 }
 
 export function elapsed_ms(startMs: int): int {
-    return rt_time_now() - startMs
+    return now() - startMs
 }
 
-/* 按格式输出当前时间，fmt 形如 "%Y-%m-%d %H:%M:%S"（由运行时实现） */
+/* 按格式输出时间戳（毫秒）；支持 %Y %y %m %d %H %M %S %j %e，其余原样输出 */
+function fmt_time(ms: int, fmt: string): string {
+    var tm = localtime(ms / 1000)
+    if tm == 0 {
+        return ""
+    }
+    var buf = rt_alloc(512)
+    var o = 0
+    var n = fmt.length
+    var i = 0
+    while i < n && o < 500 {
+        var c = fmt.charCodeAt(i)
+        if c != '%' {
+            rt_mem_store8(buf, o, c)
+            o += 1
+            i += 1
+        } else {
+            i += 1
+            if i >= n {
+                break
+            }
+            var e = fmt.charCodeAt(i)
+            if e == 'Y' {
+                /* %Y：四位年 */
+                o = mem_put_num(buf, o, mem_ld32(tm, 20) + 1900, 4)
+            } else if e == 'y' {
+                o = mem_put_num(buf, o, (mem_ld32(tm, 20) + 1900) - ((mem_ld32(tm, 20) + 1900) / 100) * 100, 2)
+            } else if e == 'm' {
+                o = mem_put_num(buf, o, mem_ld32(tm, 16) + 1, 2)
+            } else if e == 'd' {
+                o = mem_put_num(buf, o, mem_ld32(tm, 12), 2)
+            } else if e == 'H' {
+                o = mem_put_num(buf, o, mem_ld32(tm, 8), 2)
+            } else if e == 'M' {
+                o = mem_put_num(buf, o, mem_ld32(tm, 4), 2)
+            } else if e == 'S' {
+                o = mem_put_num(buf, o, mem_ld32(tm, 0), 2)
+            } else if e == 'j' {
+                o = mem_put_num(buf, o, mem_ld32(tm, 28) + 1, 3)
+            } else if e == 'e' {
+                o = mem_put_num(buf, o, mem_ld32(tm, 12), 2)
+            } else {
+                rt_mem_store8(buf, o, e)
+                o += 1
+            }
+            i += 1
+        }
+    }
+    var s = String.fromCStringN(buf, o)
+    rt_free(buf)
+    return s
+}
+
+/* 按格式输出当前时间，fmt 形如 "%Y-%m-%d %H:%M:%S" */
 export function format_now(fmt: string): string {
-    return rt_time_format(rt_time_now(), fmt)
+    return fmt_time(now(), fmt)
 }
 
 export function format_ms(ms: int, fmt: string): string {
-    return rt_time_format(ms, fmt)
+    return fmt_time(ms, fmt)
 }
 
 /* 格式化时间戳（毫秒），原 Date.format */
 export function time_format(ms: int, fmt: string): string {
-    return rt_time_format(ms, fmt)
+    return fmt_time(ms, fmt)
 }
 
 export function sleep_ms(ms: int): void {
-    rt_timer_sleep(ms)
+    sleep(ms)
 }
 
 /* 毫秒 -> "Xh Ym Zs" 形式 */

@@ -3013,7 +3013,9 @@ class Cg {
         for e in n.kids {
             var v = this.genExpr(e)
             var vt = e.ty
-            if elemT != nil {
+            /* 元素类型是 any 时保留元素自身的静态类型装箱：float/bool 才能拿到
+             * 正确的装箱标签（否则会按 setAuto 猜测成整数/引用）。 */
+            if elemT != nil && elemT.kind != "any" {
                 v = this.convert(v, vt, elemT)
                 vt = elemT
             }

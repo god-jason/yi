@@ -193,7 +193,7 @@ interface Platform {              // 目标文件格式与工具链
   `new`、字面量、字符串 `+`、`(string)` 转换、**返回引用类型的调用**都由使用方接管，
   返回本作用域局部变量走移动语义（不 retain、也不再在作用域末尾 release）；
   容器 `get`/`last` 返回借用值时由容器侧补一次 retain，让调用方可以安全接管。
-  循环引用不回收（需 `weak` 或追踪式 GC）。详见 [modules/runtime/rt_obj.y](../modules/runtime/rt_obj.y)。
+  循环引用不回收（需 `weak` 或追踪式 GC）。详见 [modules/runtime/core.y](../modules/runtime/core.y)。
 
 #### 容器元素访问（`elemAddr`）
 

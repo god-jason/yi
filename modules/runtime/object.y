@@ -1,5 +1,5 @@
 // ============================================================================
-// YI 运行时（YI 语言实现）—— 对象基类 Object
+// YI 运行时（YI 语言实现）—— 对象基类 Object 与对象分配
 //
 // 所有类（String / Vector / Map / Buffer / Error 以及用户类）在类本身没有
 // 显式父类时，由编译器隐式继承 Object。Object 不带字段，只提供默认方法，
@@ -9,6 +9,8 @@
 //   equals()    相等判定（默认引用相等，子类可覆盖）
 //
 // 运行时对象头的 [16] 是父类型描述符指针，"x is Object" 对任何类实例为真。
+//
+// rt_new_object(desc) 按类型描述符里的 size 分配并清零字段，是 new 的落点。
 // ============================================================================
 
 export class Object {
@@ -30,4 +32,32 @@ export class Object {
     equals(other: Object): bool {
         return this == other
     }
+}
+
+/* ---------------------------------------------------------------- 对象分配 */
+
+export function rt_new_object(desc: int): int {
+    var sz = 32
+    if desc != 0 {
+        sz = rt_mem_load(desc, 24)
+    }
+    if sz < 24 {
+        sz = 32
+    }
+    var p = rt_alloc(sz)
+    rt_mem_store(p, 0, desc)
+    rt_mem_store(p, 8, 1)
+    rt_mem_store(p, 16, 0)
+    /* 字段清零：块可能来自空闲链表（里面有上一个对象的残值），
+     * 字段赋值会"释放旧值"，残值被当成对象指针释放就会误杀别的对象。 */
+    if sz > 24 {
+        memset(p + 24, 0, sz - 24)
+    }
+    /* 标记为"对象块"：rt_retain/rt_release 只认这个标记 */
+    rt_mem_store(p - 16, 8, RT_OBJ_MAGIC)
+    /* --memleak：登记描述符，泄漏报告据此安全打印类名 */
+    if g_memleak != 0 && desc != 0 {
+        rt_desc_add(desc)
+    }
+    return p
 }

@@ -230,7 +230,7 @@ export function format_float_g(v: float): string {
             rt_mem_store8(buf, o, '0')
             o += 1
         }
-        o = rt_put_num(buf, o, e2, 2)
+        o = mem_put_num(buf, o, e2, 2)
         return fmt_finish(buf, dig, o)
     }
     if k >= 0 {

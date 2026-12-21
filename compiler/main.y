@@ -1299,7 +1299,7 @@ function releaseCompileState(): void {
     }
     /* 从这里开始整个编译期状态都要拆掉了，不会再有"借用"：打开引用计数回收，
      * 让 release 真正归还对象块、data 缓冲与容器元素（运行期默认关闭的原因
-     * 见 modules/runtime/rt_obj.y 的 g_arc_free 注释）。 */
+     * 见 modules/runtime/core.y 的 g_arc_free 注释）。 */
     var prog = g_prog
     if prog != nil {
         var top = prog.kids
@@ -1587,12 +1587,10 @@ function runMain(): void {
                                           rtRoot + "modules/runtime/memleak.y",
                                           rtRoot + "modules/runtime/gc.y",
                                           rtRoot + "modules/runtime/any.y",
-                                          rtRoot + "modules/runtime/rt_obj.y",
                                           rtRoot + "modules/runtime/print.y",
                                           rtRoot + "modules/runtime/array.y",
                                           rtRoot + "modules/runtime/error.y",
-                                          rtRoot + "modules/runtime/event.y",
-                                          rtRoot + "modules/runtime/sys.y"]
+                                          rtRoot + "modules/runtime/event.y"]
             for rf in rtFiles {
                 if fileExists(rf) && !containsStr(files, rf) {
                     files.add(rf)

@@ -30,6 +30,17 @@ export var g_rand_seeded: int = 0
 export var g_exc_top: int = 0
 export var g_exc_val: int = 0
 
+/* 内置错误类的类型描述符登记：入口桩把各错误类的描述符写进来
+ * （顺序：RuntimeError/RangeError/TypeError/AssertionError/IOError/OverflowError） */
+export function rt_set_error_descs(a: int, b: int, c: int, d: int, e: int, f: int): void {
+    g_err_runtime = a
+    g_err_range = b
+    g_err_type = c
+    g_err_assert = d
+    g_err_io = e
+    g_err_overflow = f
+}
+
 /* ---------------------------------------------------------------- 启动 */
 
 /* 启动初始化：由 codegen 生成的入口桩调用一次。
