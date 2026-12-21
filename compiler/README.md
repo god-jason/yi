@@ -303,7 +303,7 @@ interface Platform {              // 目标文件格式与工具链
 Set/Map/string）、`break/continue/return`、`switch`（整数/字符串/枚举、多值 `case`、
 `default`、不贯穿）、`test "..."`、`print/assert/panic`、`Buffer`、`extern function`、
 运行时裸内存原语 `rt_mem_load/store/load8/store8/f64_bits/bits_f64/as_string/ptr`
-（由 `memory.y` 声明、编译器内联）、`rt_sys_call`（Linux 系统调用）、顶层 `var` 全局、
+（由 `mem.y` 声明、编译器内联）、`rt_sys_call`（Linux 系统调用）、顶层 `var` 全局、
 `class X<T>` 泛型类（擦除）、`List<T>`。
 
 原内建命名空间（`Math` / `Number` / `Date` / `Timer` / `os` / `File` / `Memory` / `Sys`）

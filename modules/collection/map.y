@@ -164,8 +164,8 @@ export class Map<K, V> {
             if rt_mem_load(e, 0) != -1 {
                 var slot = this.slotOf(e)
                 if slot >= 0 {
-                    rt_box_copy(nd + slot * 32, e)
-                    rt_box_copy(nd + slot * 32 + 16, e + 16)
+                    coll_box_copy(nd + slot * 32, e)
+                    coll_box_copy(nd + slot * 32 + 16, e + 16)
                 }
             }
             i += 1
@@ -186,13 +186,13 @@ export class Map<K, V> {
         var slot = pr >> 1
         if pr & 1 == 1 {
             var ev = this.data + slot * 32 + 16
-            rt_box_copy(ev, v)
+            coll_box_copy(ev, v)
             rt_coll_retain_box(ev)
             return
         }
         var e = this.data + slot * 32
-        rt_box_copy(e, k)
-        rt_box_copy(e + 16, v)
+        coll_box_copy(e, k)
+        coll_box_copy(e + 16, v)
         rt_coll_retain_box(e)
         rt_coll_retain_box(e + 16)
         this.len += 1

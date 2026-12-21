@@ -1,12 +1,13 @@
 // ============================================================================
-// YI 标准库 —— compress/compress
+// YI 标准库 —— compress/rle
 //
-// 轻量工具（平台无关，纯 YI 实现）：
-//   rle_encode / rle_decode    游程编码（字节对：计数, 值）
-//   ratio_text                 压缩率文本
+// 游程编码（纯 YI 实现，字节对：计数 1..255 + 值）：
+//   rle_encode(data)   编码
+//   rle_decode(data)   解码
 //
-// deflate / zip / gzip / tar 见同目录的 deflate.y / zip.y / gzip.y / tar.y。
+// 适合连续重复字节较多的数据；其余场景用 deflate / gzip / zip / tar 子包。
 // ============================================================================
+
 
 /* 游程编码：每段输出 (count 1..255, value) 两个字节 */
 export function rle_encode(b: byte[]): byte[] {
@@ -48,9 +49,3 @@ export function rle_decode(b: byte[]): byte[] {
 }
 
 /* 压缩率辅助：返回百分比文本 */
-export function ratio_text(original: int, packed: int): string {
-    if original <= 0 {
-        return "0.00%"
-    }
-    return num_percent((float)packed / (float)original, 2)
-}

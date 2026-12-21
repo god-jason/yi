@@ -93,3 +93,10 @@ export function rt_coll_release_range(base: int, n: int): void {
         i += 1
     }
 }
+
+/* ---------------------------------------------------- 裸装箱复制（16 字节）
+ * 容器内部的元素槽是裸指针，直接按两字复制，不经过 Any 方法调用。 */
+export function coll_box_copy(dst: int, src: int): void {
+    rt_mem_store(dst, 0, rt_mem_load(src, 0))
+    rt_mem_store(dst, 8, rt_mem_load(src, 8))
+}

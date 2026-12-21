@@ -1,5 +1,5 @@
 // ============================================================================
-// YI 标准库 —— encoding/encoding
+// YI 标准库 —— encoding/codec
 //
 // 统一的**编解码器**抽象（文本 ↔ 文本）：
 //
@@ -7,18 +7,19 @@
 //   interface Decoder { name(): string   decode(text: string): string }
 //
 // 具体实现（结构匹配，无需显式 implements）：
+//   RawCodec         恒等（"raw" 或空名字：原样直通）
 //   Base64Codec      文本 ↔ Base64 文本（可逆，任意字节）
 //   JsonStringCodec  文本 ↔ JSON 字符串字面量（引号 + 转义，含 \uXXXX）
 //   YamlScalarCodec  文本 ↔ YAML 标量（必要时加引号，多行用 | 块）
-//   RawCodec         恒等（"raw" 或空名字：原样直通）
 //
 // 注册表与转码：
+//   formats()                已注册的格式名
 //   encoder_for(name) / decoder_for(name)
 //   transcode(from, to, text)   例如 base64 → raw、json → yaml
-//   formats()                   已注册的格式名
 //
-// 结构化（对象/数组）的 JSON 与 YAML 工具分别在 json.y / yaml.y 中。
+// 结构化（对象/数组）的 JSON / YAML / XML 工具分别在 json.y / yaml.y / xml.y。
 // ============================================================================
+
 
 export interface Encoder {
     name(): string
@@ -33,65 +34,6 @@ export interface Decoder {
 /* ------------------------------------------------------------ 工具 */
 
 /* 追加一个 Unicode 码点的 UTF-8 编码 */
-export function write_utf8(buf: Buffer, cp: int): void {
-    if cp < 128 {
-        buf.writeUint8(cp)
-    } else if cp < 2048 {
-        buf.writeUint8(192 + (cp >> 6))
-        buf.writeUint8(128 + (cp & 63))
-    } else if cp < 65536 {
-        buf.writeUint8(224 + (cp >> 12))
-        buf.writeUint8(128 + ((cp >> 6) & 63))
-        buf.writeUint8(128 + (cp & 63))
-    } else {
-        buf.writeUint8(240 + (cp >> 18))
-        buf.writeUint8(128 + ((cp >> 12) & 63))
-        buf.writeUint8(128 + ((cp >> 6) & 63))
-        buf.writeUint8(128 + (cp & 63))
-    }
-}
-
-export function hex_val(c: int): int {
-    if c >= 48 && c <= 57 {
-        return c - 48
-    }
-    if c >= 97 && c <= 102 {
-        return c - 87
-    }
-    if c >= 65 && c <= 70 {
-        return c - 55
-    }
-    return -1
-}
-
-/* 去掉首尾空白（空格/制表/回车/换行） */
-export function trim_text(s: string): string {
-    var a = 0
-    var b = s.length
-    while a < b {
-        var c = s.charCodeAt(a)
-        if c == 32 || c == 9 || c == 13 || c == 10 {
-            a += 1
-        } else {
-            break
-        }
-    }
-    while b > a {
-        var c2 = s.charCodeAt(b - 1)
-        if c2 == 32 || c2 == 9 || c2 == 13 || c2 == 10 {
-            b -= 1
-        } else {
-            break
-        }
-    }
-    if b <= a {
-        return ""
-    }
-    return s.substring(a, b - a)
-}
-
-/* ------------------------------------------------------------ 恒等编解码 */
-
 export class RawCodec {
     name(): string {
         return "raw"

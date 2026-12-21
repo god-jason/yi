@@ -126,3 +126,31 @@ export class TestRun {
         return this.failed == 0
     }
 }
+
+/* ---------------------------------------------------- 运行器入口
+ * 原 runtime/rt_test.y 的测试运行器并入本包（runtime 不再带测试框架）。 */
+
+export var g_test_total: int = 0
+export var g_test_done: int = 0
+
+export function test_begin(total: int): void {
+    g_test_total = total
+    g_test_done = 0
+    rt_write_out("运行测试 ")
+    rt_write_out(String.fromInt(total))
+    rt_write_out(" 个")
+    rt_print_nl()
+}
+
+export function test_step(): void {
+    g_test_done += 1
+    rt_write_out(".")
+}
+
+export function test_end(): void {
+    rt_print_nl()
+    rt_write_out("通过 ")
+    rt_write_out(String.fromInt(g_test_done))
+    rt_write_out(" 个测试")
+    rt_print_nl()
+}

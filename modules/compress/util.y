@@ -1,0 +1,14 @@
+// ============================================================================
+// YI 标准库 —— compress/util
+//
+// 压缩辅助：
+//   ratio_text(original, packed)   压缩率文本（如 "35.00%"）
+// ============================================================================
+
+
+export function ratio_text(original: int, packed: int): string {
+    if original <= 0 {
+        return "0.00%"
+    }
+    return num_percent((float)packed / (float)original, 2)
+}

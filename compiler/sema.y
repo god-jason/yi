@@ -1222,6 +1222,11 @@ class Sema {
         if this.class_map.has("String") {
             this.t_string.cls = this.class_map["String"]
         }
+        /* any 的运行时类：运行时提供 class Any 时，基础类型 any 绑定到它
+         * （any 的表示是 16 字节装箱值，Any 的静态方法即装箱原语）。 */
+        if this.class_map.has("Any") {
+            this.t_any.cls = this.class_map["Any"]
+        }
         /* 第二遍：函数与全局变量。包内名字同时登记为 "包名.名字"，
          * 裸名字只在该名字尚未被占用时登记（工程自身代码优先解析裸名字）。 */
         for d in this.prog.kids {
@@ -1242,7 +1247,7 @@ class Sema {
                     fs.varargs = true
                 }
                 this.cur_tparams = savedFt
-                /* 运行时内建指令函数（memory.y 的 rt_mem_* / sys.y 的 rt_sys_call）：
+                /* 运行时内建指令函数（mem.y 的 rt_mem_* / sys.y 的 rt_sys_call）：
                  * 由编译器直接内联成机器指令，不生成函数体。 */
                 if d.pkg == "runtime" {
                     var icn = this.intrinsicCname(d.name)
@@ -2944,7 +2949,7 @@ class Sema {
                 return this.t_err
             }
             this.checkPrivate(callee, s)
-            /* 运行时指令内建（memory.y 的 rt_mem_* 等）：登记时已标成 builtin，
+            /* 运行时指令内建（mem.y 的 rt_mem_* 等）：登记时已标成 builtin，
              * 直接按签名调用，由代码生成内联成机器指令。 */
             if s.kind == "builtin" {
                 callee.sym = s
@@ -3727,7 +3732,7 @@ class Sema {
         return tt
     }
 
-    /* 合成 AST：运行时内存原语调用（memory.y 的 rt_mem_*）
+    /* 合成 AST：运行时内存原语调用（mem.y 的 rt_mem_*）
      * 上下文里的实参/结果都是裸 8 字节槽，需要按类型读/写。 */
     memCall(name: string, args: Vector<Node>): Node {
         var callN = new Node("call", 0, 0)

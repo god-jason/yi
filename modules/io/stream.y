@@ -18,7 +18,7 @@
 // 具体实现：
 //   modules/io/memory_stream.y        MemoryStream（内存流，可 seek）
 //   modules/io/buffered_stream.y      BufferedReader / BufferedWriter（装饰流）
-//   modules/fs/file_stream.y          FileStream（文件流，可 seek）
+//   modules/fs/file.y                  FileStream（文件流，可 seek）
 //   modules/net/net_stream.y          NetStream（TCP 流，不可 seek）
 // ============================================================================
 

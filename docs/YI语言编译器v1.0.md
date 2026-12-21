@@ -160,7 +160,7 @@ codegen.y（AST → 抽象操作）
 
 ## 7. 对象布局与装箱
 
-运行时对象统一 24 字节对象头（`modules/runtime/layout.y` + `compiler/consts.y`）：
+运行时对象统一 24 字节对象头（`modules/runtime/type.y` + `compiler/consts.y`）：
 
 ```
 偏移  字段
@@ -197,19 +197,20 @@ codegen.y（AST → 抽象操作）
 | `core.y` | 堆分配、输出、任务上下文、启动 |
 | `object.y` | 对象基类 `Object`（所有类隐式继承：`toString/typeName/equals`） |
 | `string.y` | 字符串类 `String`（构造/比较/拼接/查找/解析/格式化，原 `rt_string_*` 已并入） |
-| `memory.y` | 裸内存原语 `rt_mem_load/load8/store/store8/f64_bits/bits_f64/as_string/ptr/frame`（编译器直接内联成指令；原 `Memory` 内建已删除） |
-| `rt_box.y` | 装箱/拆箱、装箱值转文本 |
-| `rt_obj.y` | 对象模型、反射、接口表 |
+| `mem.y` | 裸内存原语 `rt_mem_load/load8/store/store8/f64_bits/bits_f64/as_string/ptr/frame`（编译器直接内联成指令；原 `Memory` 内建已删除） |
+| `any.y` | `any` 的装箱值类 `Any`（实例方法：`tag/value/set/copy/setAuto/text/isNil`）+ 全局 `rt_nil_box` |
+| `type.y` | 类型与标签：`RtKind`/`RtOff`/`RtTag`/`RtMetaTag` 枚举、`rt_kind_name`、类型/接口判定（`rt_itab`/`rt_is_instance`/`rt_box_*`/`rt_any_*`/`rt_type_name`） |
+| `rt_obj.y` | 对象创建（`rt_new_object`）、C 字符串转 YI 字符串、错误类型描述符 |
+| `gc.y` | 引用计数回收（ARC）：`rt_retain`/`rt_release`/`rt_destroy`、自检统计 `g_arc_*`、控制入口 `Arc.beginTeardown()/destroyed()` |
 | `rt_print.y` | 值格式化/打印 |
-| `rt_test.y` | 断言/panic/测试运行器 |
-| `layout.y` | 对象布局常量 |
+| `memleak.y` | `--memleak` 泄漏跟踪与报告（原 core.y 内） |
 | `modules/collection/common.y` | 容器公共逻辑（装箱值相等/哈希/引用计数） |
 | `array.y` `error.y` `event.y` | 原生数组 / 错误 / 事件 |
 | `modules/collection/*.y`（同属基础库） | `Vector` `Set` `Map` `List` `Buffer` 容器类 |
 | `sys.y` `sys_*.y` | 平台系统封装（文件 `rt_file_*`、进程 `rt_os_*`、时间 `rt_time_*`、随机数、`rt_sys_call` 系统调用原语；原 `os`/`File`/`Sys` 内建已删除） |
 | `plat_*.y` | 平台层（分配/任务/内存原语） |
 
-内存：bump 分配器（1MiB 整块申请），无 GC，对象退出进程时由 OS 回收。
+内存：size class 空闲链表分配器（1MiB 整块申请、释放复用）+ 引用计数（`gc.y`）；
 
 ---
 

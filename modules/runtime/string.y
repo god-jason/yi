@@ -534,7 +534,7 @@ export class String {
             m = sep.length
         }
         if m == 0 {
-            out.add(rt_box_str(this))
+            out.add(str_box(this))
             return out
         }
         var i = 0
@@ -550,14 +550,14 @@ export class String {
                 k += 1
             }
             if hit {
-                out.add(rt_box_str(this.substring(last, i - last)))
+                out.add(str_box(this.substring(last, i - last)))
                 i += m
                 last = i
             } else {
                 i += 1
             }
         }
-        out.add(rt_box_str(this.substring(last, this.len - last)))
+        out.add(str_box(this.substring(last, this.len - last)))
         return out
     }
 
@@ -701,4 +701,13 @@ export class String {
         }
         return o
     }
+}
+
+/* 把一个字符串引用打包成 16 字节装箱值（{tag=Ref, payload}），
+ * 供 split() 之类的接口返回 Vector<any> 元素时使用。 */
+function str_box(s: int): int {
+    var b = rt_alloc(16)
+    rt_mem_store(b, 0, RtTag.Ref)
+    rt_mem_store(b, 8, rt_mem_ptr(s))
+    return b
 }

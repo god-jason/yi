@@ -267,18 +267,14 @@ class Cg {
         if t != nil && (t.kind == "gen" || t.kind == "tparam") {
             var gb = this.allocTemp()
             this.be.addrOf(gb, boxOff)
-            this.be.placeArgs([gb, off], [false, false])
-            this.be.call(this.rt("yi_box_copy"))
-            this.be.endArgs()
+            this.callMethodDirect(gb, "Any", "copy", [off])
             return
         }
         /* 静态类型未知（any）：由运行时按指针范围判定标签 */
         if t != nil && t.kind == "any" {
             var bp = this.allocTemp()
             this.be.addrOf(bp, boxOff)
-            this.be.placeArgs([bp, off], [false, false])
-            this.be.call(this.rt("yi_box_auto"))
-            this.be.endArgs()
+            this.callMethodDirect(bp, "Any", "setAuto", [off])
             return
         }
         var tag = BoxTag.Ref
@@ -334,12 +330,7 @@ class Cg {
              * 目标是对象类（字符串除外）时取载荷；
              * 目标是整数/浮点时保持恒等——运行时代码常把裸指针当泛型值传给 int 形参。 */
             if to.kind == "string" {
-                var ts = this.allocTemp()
-                this.be.placeArgs([off], [false])
-                this.be.call(this.rt("yi_box_text"))
-                this.be.endArgs()
-                this.be.takeRet(ts, false)
-                return ts
+                return this.callMethodDirect(off, "Any", "text", [])
             }
             if to.isInt() || to.kind == "bool" || to.kind == "float" || to.kind == "enum" {
                 return off
@@ -1622,9 +1613,7 @@ class Cg {
                     this.be.addrOf(baddr2, bpay2)
                     src = baddr2
                 }
-                this.be.placeArgs([addr, src], [false, false])
-                this.be.call(this.rt("yi_box_copy"))
-                this.be.endArgs()
+                this.callMethodDirect(addr, "Any", "copy", [src])
                 return
             }
             /* 字段是持有者：以"字段声明类型"为准判断是否引用类型并 retain 新值。
@@ -2571,9 +2560,7 @@ class Cg {
                 var fo = this.allocTemp()
                 this.be.immW(fo, f.off)
                 this.be.arithW("+", obj, fo, fa)
-                this.be.placeArgs([fa, bxt], [false, false])
-                this.be.call(this.rt("yi_box_copy"))
-                this.be.endArgs()
+                this.callMethodDirect(fa, "Any", "copy", [bxt])
             } else {
                 v = this.convert(v, f.defNode.ty, f.ty)
                 this.be.storeFld(obj, f.off, v)

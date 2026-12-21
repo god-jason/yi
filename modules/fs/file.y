@@ -1,5 +1,5 @@
 // ============================================================================
-// YI 标准库 —— fs/file_stream
+// YI 标准库 —— fs/file
 //
 // FileStream：文件字节流（实现 stream 包的 Stream 接口方法集）。
 //   var fs = FileStream.open("a.txt")        // 只读（"rb"）
@@ -197,4 +197,4 @@ export function file_stream_lines(path: string, chunk: int): Vector<string> {
     return lines
 }
 
-/* 读取文件前 n 行写回同一个文件：见 file_ext.y 的 file_head / file_head_sync */
+/* 读取文件前 n 行写回同一个文件：见 ops.y 的 file_head_sync */

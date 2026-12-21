@@ -52,7 +52,7 @@ export class Vector<T> {
         if this.len == this.cap {
             this.reserve(this.len + 1)
         }
-        /* 元素就是 16 字节装箱值：直接搬两个 8 字节字，省掉 rt_box_copy 调用 */
+        /* 元素就是 16 字节装箱值：直接搬两个 8 字节字，省掉一次函数调用 */
         var e = this.data + this.len * 16
         rt_mem_store(e, 0, rt_mem_load(v, 0))
         rt_mem_store(e, 8, rt_mem_load(v, 8))
@@ -77,7 +77,7 @@ export class Vector<T> {
         }
         var e = this.data + i * 16
         /* 覆盖旧元素只 retain 新值，不释放旧值（旧值可能已被借用逃逸） */
-        rt_box_copy(e, v)
+        coll_box_copy(e, v)
         rt_coll_retain_box(e)
     }
 
@@ -113,7 +113,7 @@ export class Vector<T> {
         }
         var k = i
         while k + 1 < this.len {
-            rt_box_copy(this.data + k * 16, this.data + (k + 1) * 16)
+            coll_box_copy(this.data + k * 16, this.data + (k + 1) * 16)
             k += 1
         }
         this.len -= 1

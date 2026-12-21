@@ -1,0 +1,91 @@
+// ============================================================================
+// YI 运行时（YI 语言实现）—— any / 装箱值
+//
+// `any` 的运行时表示是 16 字节装箱值 {tag, payload}（tag：0 nil、1 bool、2 int、
+// 3 uint、4 float、5 ref）。基础类型 any 绑定到本文件的 class Any：装箱原语
+// 就是 Any 的**实例方法**（this 即装箱值地址）。
+//
+// 编译器（codegen）在表达式/赋值处直接调用这些方法（Any.copy / setAuto / text），
+// 运行期的容器则用 collection/common.y 的 coll_box_copy 做裸 16 字节复制。
+// ============================================================================
+
+/* 全局共享的 nil 箱（首次使用时分配） */
+export function rt_nil_box(): int {
+    if g_nilbox == 0 {
+        g_nilbox = rt_alloc(16)
+        rt_mem_store(g_nilbox, 0, RtTag.Nil)
+        rt_mem_store(g_nilbox, 8, 0)
+    }
+    return g_nilbox
+}
+
+/* ---------------------------------------------------------------- class Any
+ * 装箱值的成员方法：this 指向 16 字节装箱值。 */
+
+export class Any {
+    /* 标签：0 nil、1 bool、2 int、3 uint、4 float、5 ref */
+    tag(): int {
+        return rt_mem_load(rt_mem_ptr(this), 0)
+    }
+
+    /* 载荷（整数/浮点位模式/对象指针） */
+    value(): int {
+        return rt_mem_load(rt_mem_ptr(this), 8)
+    }
+
+    /* 直接写入标签与载荷 */
+    set(tag: int, v: int): void {
+        var p = rt_mem_ptr(this)
+        rt_mem_store(p, 0, tag)
+        rt_mem_store(p, 8, v)
+    }
+
+    /* 从另一个装箱值（地址 src）整箱复制 */
+    copy(src: int): void {
+        var p = rt_mem_ptr(this)
+        rt_mem_store(p, 0, rt_mem_load(src, 0))
+        rt_mem_store(p, 8, rt_mem_load(src, 8))
+    }
+
+    /* 静态类型未知（any）时的装箱：按堆区间判断是否为对象指针 */
+    setAuto(payload: int): void {
+        var p = rt_mem_ptr(this)
+        if payload == 0 {
+            rt_mem_store(p, 0, RtTag.Nil)
+            rt_mem_store(p, 8, 0)
+            return
+        }
+        if payload >= g_heap_lo && payload < g_heap_hi && (payload - (payload / 8) * 8) == 0 {
+            rt_mem_store(p, 0, RtTag.Ref)
+            rt_mem_store(p, 8, payload)
+            return
+        }
+        rt_mem_store(p, 0, RtTag.Int)
+        rt_mem_store(p, 8, payload)
+    }
+
+    /* 转文本：按标签分派（泛型值拼接/打印用） */
+    text(): string {
+        var p = rt_mem_ptr(this)
+        var tag = rt_mem_load(p, 0)
+        var v = rt_mem_load(p, 8)
+        if tag == RtTag.Ref {
+            /* 载荷就是对象指针：按位直通，不做数值格式化 */
+            return rt_mem_as_string(v)
+        }
+        if tag == RtTag.Nil {
+            return "nil"
+        }
+        if tag == RtTag.Bool {
+            return String.fromBool(v != 0)
+        }
+        if tag == RtTag.Float {
+            return String.fromFloat(rt_mem_bits_f64(v))
+        }
+        return String.fromInt(v)
+    }
+
+    isNil(): bool {
+        return rt_mem_load(rt_mem_ptr(this), 0) == RtTag.Nil
+    }
+}

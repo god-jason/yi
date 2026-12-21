@@ -108,7 +108,7 @@ export class Set<T> {
             if rt_mem_load(e, 0) != -1 {
                 var slot = this.slotOf(e)
                 if slot >= 0 {
-                    rt_box_copy(nd + slot * 32, e)
+                    coll_box_copy(nd + slot * 32, e)
                 }
             }
             i += 1
@@ -129,7 +129,7 @@ export class Set<T> {
         if slot < 0 {
             return
         }
-        rt_box_copy(this.data + slot * 32, v)
+        coll_box_copy(this.data + slot * 32, v)
         rt_coll_retain_box(this.data + slot * 32)
         this.len += 1
     }

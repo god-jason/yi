@@ -75,8 +75,9 @@ bash debugger/build.sh linux           # 另出 bin/ydb-linux + bin/ydbd-linux
 `modules/runtime/` 与 `modules/collection/` 是**基础库**，编译任何程序时都自动并入
 （**不需要 import**）：`runtime` 提供 `Object`（所有类的隐式基类）、`String`（基础类型
 `string` 的运行时类，构造用 `String.fromInt/fromFloat/fromCString` 等静态方法）、
-`Array<T>`（原生数组 `type[]` / `type[n]`）、`Error`、`Event`、裸内存原语（`memory.y` 的
-`rt_mem_*`，由编译器直接内联成机器指令）、打印、测试运行器、启动与参数解析，以及按目标
+`Array<T>`（原生数组 `type[]` / `type[n]`）、`Error`、`Event`、`Any`（`any` 的装箱值类，实例方法 `tag/value/set/copy/setAuto/text`）、裸内存原语（`mem.y` 的 `rt_mem_*`，由编译器直接内联成机器
+指令）、`panic/assert`、打印、`--memleak` 泄漏检测（`memleak.y`）、引用计数回收
+（`gc.y` 的 `rt_retain/rt_release/rt_destroy` 与 `Arc` 控制入口）、启动与参数解析，以及按目标
 系统选择的 `plat_<os>.y` / `sys_<os>.y`（Windows 走 msvcrt/kernel32 导入；Linux 走
 `rt_sys_call` 系统调用；裸机为静态堆 + 内存输出）；`collection` 提供容器类 `Vector<T>`
 （装箱动态数组）、`Set<T>`、`Map<K,V>`、`List<T>`、`Buffer`。两个包编进同一个单元、符号
@@ -93,16 +94,16 @@ bash debugger/build.sh linux           # 另出 bin/ydb-linux + bin/ydbd-linux
 | `core` | `string_ext` / `array_ext` / `sort_ext`：字符串、数组与排序（`arr_sort/arr_binary_search/arr_is_sorted`）工具 |
 | `math` | 纯 YI 数学库（不依赖 libm）：`floor/ceil/round/sqrt/pow/exp/log/log10/sin/cos/tan/atan/atan2/cbrt/log2`、整数工具（`gcd/lcm/ipow/fib/factorial/is_prime`）、插值与常量（`lerp/clamp/pi/euler`） |
 | `log` | `LogLevel` + **`Logger` 接口** + `DefaultLogger`；变参入口 `debug/info/warn/error("格式串", ...)`（any 实参），`set_default`/`set_level` 管理全局日志 |
-| `fs` | `path` 路径工具、`FileStream` 文件流、`file_*` 流式文件操作（含 `file_read_text_sync`、`file_write_text_sync`、`file_exists_sync`、`file_remove_sync`、`file_list_dir_sync`） |
+| `fs` | 子包：`file.y`（`FileStream` + `file_stream_*` 流式原语）、`ops.y`（`file_*_sync` / `file_*` 高层接口）、`path` 路径工具 |
 | `io` | `Reader/Writer/Seeker/Flusher/Closer/Stream` 接口、`MemoryStream`、缓冲流 |
 | `os` | `env.y`（`argc/argv/getenv/getcwd/getpid/exit/exec/mkdir/setenv/sleep`）+ `info.y`（`platform/arch/temp_dir/home_dir/summary/args`） |
-| `encoding` | **`Encoder`/`Decoder` 接口** + 子包 `json` / `yaml` / `xml`（`json_get`、`yaml_get`、`xml_get` 等） |
-| `strconv` | 数字/布尔/引号转换：`parse_int`（任意进制）/`parse_float`/`format_float`/`quote`/`unquote` |
+| `encoding` | 子包：`codec.y`（**`Encoder`/`Decoder` 接口** + 注册表 `formats/encoder_for/transcode`）、`util.y`、`json` / `yaml` / `xml` |
+| `strconv` | 子包：`int.y`（`parse_int/atoi/itoa/itoa_base/is_int`）、`float.y`（`parse_float/format_float/format_float6/format_sci/is_float`）、`bool.y`、`quote.y`（`quote/unquote`） |
 | `fmt` | `printf` / `sprintf` + 宽度对齐、进制、千分位、字节单位、百分比、科学计数法、时长 |
 | `bytes` | `byte[]` 工具：查找/比较/切片/拼接/反转/十六进制编解码 |
 | `unicode` | 码点分类与大小写、UTF-8 编解码（`uni_utf8_encode`/`uni_utf8_decode`） |
 | `crypto` | 子包：`crc`（CRC-32/Adler-32/FNV-1a）、`sha256`（含 HMAC）、`md5`、`base64`（Base64 与十六进制）、`tls`（记录层/握手消息编解码）+ 字节异或 |
-| `compress` | 子包：`deflate`（zlib 存储块，PNG 复用）、`gzip`、`zip`、`tar`（产物可被标准 gzip/unzip/tar 解开）+ 游程编码 |
+| `compress` | 子包：`deflate`（zlib 存储块，PNG 复用）、`gzip`、`zip`、`tar`（产物可被标准 gzip/unzip/tar 解开）、`rle`（游程编码）、`util` |
 | `html` | HTML 转义/还原/去标签/空白折叠/元素与属性构造（`escape/unescape/strip_tags/element/attr`） |
 | `image` | `Image` 位图 + PPM/BMP/PNG 编解码、反色/灰度/翻转/裁剪 |
 | `reflect` | **`@meta` 注解 + 反射**：元数据/字段读写（`meta_*`）、反射版 JSON/YAML 编解码（`json_encode_any`/`json_decode_into`） |

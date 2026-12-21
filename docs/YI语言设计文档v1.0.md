@@ -461,7 +461,7 @@ buf.length()
 | 原命名空间 | 现在使用 | 所在包 |
 | --- | --- | --- |
 | `Math.abs/min/max/floor/ceil/round/sqrt/pow/log/log10/exp/sin/cos/tan/random` | `abs` / `sqrt` / `pow` / `random` … | `math` |
-| `Math.f64Bits` / `bitsF64` | `rt_mem_f64_bits` / `rt_mem_bits_f64` | `runtime`（`memory.y`） |
+| `Math.f64Bits` / `bitsF64` | `rt_mem_f64_bits` / `rt_mem_bits_f64` | `runtime`（`mem.y`） |
 | `Number.parseInt/parseFloat` | `parse_int` / `parse_float`，或 `s.toInt()` / `s.toFloat()` | `strconv` |
 | `Number.toString` | `(string)v` 或 `itoa` | `strconv` / 语言强转 |
 | `Date.now` / `Date.format` | `now` / `format_ms` | `time` |
@@ -471,7 +471,7 @@ buf.length()
 | `File.exists/readAll/writeText/appendText/remove/size/listDir` | `file_exists_sync` / `file_read_text_sync` / `file_write_text_sync` / `file_append_text_sync` / `file_remove_sync` / `file_size_sync` / `file_list_dir_sync` | `fs` |
 | `File.open/read/write/seek/close/flush`（句柄式） | `FileStream.open/create/append/readWrite` + `read/write/seek/flush/close` | `fs` |
 | `File.readBytes/writeBytes` | `file_stream_read_bytes` / 流的 `write` | `fs` |
-| `Memory.load/load8/store/store8/ptr/frame/asString` | `rt_mem_load` / `rt_mem_load8` / `rt_mem_store` / `rt_mem_store8` / `rt_mem_ptr` / `rt_mem_frame` / `rt_mem_as_string` | `runtime`（`memory.y`） |
+| `Memory.load/load8/store/store8/ptr/frame/asString` | `rt_mem_load` / `rt_mem_load8` / `rt_mem_store` / `rt_mem_store8` / `rt_mem_ptr` / `rt_mem_frame` / `rt_mem_as_string` | `runtime`（`mem.y`） |
 | `Sys.call` | `rt_sys_call`（平台文件内部使用） | `runtime`（`sys.y`） |
 
 `Vector.from` / `Set.from` 也改为运行时类的**静态方法**（`Vector.from(src: Vector<any>)`），

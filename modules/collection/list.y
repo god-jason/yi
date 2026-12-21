@@ -41,7 +41,7 @@ export class List<T> {
 
     add(v: T): void {
         this.reserve(this.len + 1)
-        rt_box_copy(this.data + this.len * 16, v)
+        coll_box_copy(this.data + this.len * 16, v)
         this.len += 1
         rt_coll_retain_box(this.data + (this.len - 1) * 16)
     }
@@ -62,7 +62,7 @@ export class List<T> {
         }
         var e = this.data + i * 16
         /* 覆盖旧元素只 retain 新值，不释放旧值（旧值可能已被借用逃逸） */
-        rt_box_copy(e, v)
+        coll_box_copy(e, v)
         rt_coll_retain_box(e)
     }
 
@@ -77,10 +77,10 @@ export class List<T> {
         this.reserve(this.len + 1)
         var k = this.len
         while k > pos {
-            rt_box_copy(this.data + k * 16, this.data + (k - 1) * 16)
+            coll_box_copy(this.data + k * 16, this.data + (k - 1) * 16)
             k -= 1
         }
-        rt_box_copy(this.data + pos * 16, v)
+        coll_box_copy(this.data + pos * 16, v)
         this.len += 1
         rt_coll_retain_box(this.data + pos * 16)
     }
@@ -91,7 +91,7 @@ export class List<T> {
         }
         var k = i
         while k + 1 < this.len {
-            rt_box_copy(this.data + k * 16, this.data + (k + 1) * 16)
+            coll_box_copy(this.data + k * 16, this.data + (k + 1) * 16)
             k += 1
         }
         this.len -= 1
