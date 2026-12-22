@@ -93,6 +93,8 @@ class Cg {
     var leakCheck: bool = false
     /* --memleak：启动时打开运行时存活块跟踪（退出时打印泄漏报告） */
     var memLeak: bool = false
+    /* --arc-off：入口桩里把运行时的逐点回收关掉（编译器自身构建用） */
+    var arcOff: bool = false
     /* 窥孔优化：禁止递归处理 + 删除行数统计 */
     var ph_off: bool = false
     var ph_removed: int = 0
@@ -637,10 +639,12 @@ class Cg {
         }
         var k = t.kind
         /* "buffer" 是 sema 给 Buffer 的类型 kind（另有历史名 "buf"/"bytes"/"event"）；
-         * 漏掉它会让 Buffer 字段赋值不 retain，右值临时量一归还对象就被回收。 */
+         * 漏掉它会让 Buffer 字段赋值不 retain，右值临时量一归还对象就被回收。
+         * 接口值（"iface"）同样是对象指针：接口全局/字段/局部都是持有者，
+         * 漏掉它会让 `g = new X()` 存进去后立刻被临时量归还而销毁。 */
         return k == "class" || k == "string" || k == "array" || k == "narr" ||
                k == "map" || k == "set" || k == "buffer" || k == "buf" ||
-               k == "bytes" || k == "event"
+               k == "bytes" || k == "event" || k == "iface"
     }
 
     /* 表达式是否"自带一个计数"（调用方无需 retain，用完需 release） */
@@ -1643,13 +1647,19 @@ class Cg {
             }
             return
         }
-        /* *p = v：按地址写入 */
+        /* *p = v：按地址写入（宽度由 Ptr<T> 的 T 决定） */
         if target.kind == "deref" {
             if this.isArcTy(tt) {
                 this.emitRetain(v)
             }
             var dp = this.genExpr(target.a)
-            this.be.storeFld(dp, 0, v)
+            if this.ptrElemSize(target.a.ty) == 1 {
+                var dz = this.allocTemp()
+                this.be.immW(dz, 0)
+                this.be.storeIdx(dp, dz, v, true)
+            } else {
+                this.be.storeFld(dp, 0, v)
+            }
             if ownsNew {
                 this.relTemp(vraw)
             }
@@ -1705,7 +1715,7 @@ class Cg {
                     this.be.addrOf(baddr2, bpay2)
                     src = baddr2
                 }
-                this.callMethodDirect(addr, "Any", "copy", [src])
+                this.callMethodDirect(addr, "Any", "copyHold", [src])
                 return
             }
             /* 字段是持有者：以"字段声明类型"为准判断是否引用类型并 retain 新值。
@@ -1751,6 +1761,25 @@ class Cg {
             var boxK = this.allocTemp()
             var boxV = this.allocTemp()
             var useClass = ct != nil && ct.cls != nil
+            /* 指针下标写入 p[i] = v：地址 = p + sizeof(T)*i，按 T 的宽度写 */
+            if ct != nil && ct.kind == "ptr" {
+                var pesz2 = this.ptrElemSize(ct)
+                var paddr2 = this.ptrIndexAddr(coll, idx, pesz2)
+                if this.isArcTy(tt) {
+                    this.emitRetain(v)
+                }
+                if pesz2 == 1 {
+                    var pz2 = this.allocTemp()
+                    this.be.immW(pz2, 0)
+                    this.be.storeIdx(paddr2, pz2, v, true)
+                } else {
+                    this.be.storeFld(paddr2, 0, v)
+                }
+                if ownsNew {
+                    this.relTemp(vraw)
+                }
+                return
+            }
             /* 原生数组：按下标直接写元素值（越界忽略） */
             if ct != nil && ct.kind == "narr" {
                 var skip0 = this.newLabel()
@@ -1911,13 +1940,26 @@ class Cg {
         if k == "super" {
             return this.localOff(1)
         }
+        if k == "sizeof" {
+            /* sizeof(T)：语义阶段已算成常量 */
+            var dsz = this.allocTemp()
+            this.be.immW(dsz, n.ival)
+            return dsz
+        }
         if k == "addrof" {
             return this.genAddrOf(n.a)
         }
         if k == "deref" {
             var dp = this.genExpr(n.a)
             var dv = this.allocTemp()
-            this.be.loadFld(dp, 0, dv)
+            if this.ptrElemSize(n.a.ty) == 1 {
+                /* Ptr<byte>：按 1 字节读取 */
+                var dz = this.allocTemp()
+                this.be.immW(dz, 0)
+                this.be.loadIdx(dp, dz, dv, true)
+            } else {
+                this.be.loadFld(dp, 0, dv)
+            }
             return dv
         }
         if k == "lambda" {
@@ -2154,6 +2196,25 @@ class Cg {
         return this.zero
     }
 
+    /* 指针元素宽度（Ptr<T> 的 T：byte/bool 等 1 字节，其余 8 字节） */
+    ptrElemSize(t: T): int {
+        if t != nil && t.kind == "ptr" && t.esz == 1 {
+            return 1
+        }
+        return 8
+    }
+
+    /* 指针下标地址：base + sizeof(T) * idx（不做越界检查） */
+    ptrIndexAddr(base: int, idx: int, esz: int): int {
+        var step = this.allocTemp()
+        this.be.immW(step, esz)
+        var off = this.allocTemp()
+        this.be.arithW("*", idx, step, off)
+        var addr = this.allocTemp()
+        this.be.arithW("+", base, off, addr)
+        return addr
+    }
+
     genIndex(n: Node): int {
         var ct = n.a.ty
         var coll = this.genExpr(n.a)
@@ -2168,6 +2229,19 @@ class Cg {
             ct = ct.elem
         }
         var dst = this.allocTemp()
+        /* 指针下标 p[i]：地址 = p + sizeof(T)*i，按 T 的宽度读取 */
+        if ct != nil && ct.kind == "ptr" {
+            var pesz = this.ptrElemSize(ct)
+            var paddr = this.ptrIndexAddr(coll, idx, pesz)
+            if pesz == 1 {
+                var pz = this.allocTemp()
+                this.be.immW(pz, 0)
+                this.be.loadIdx(paddr, pz, dst, true)
+            } else {
+                this.be.loadFld(paddr, 0, dst)
+            }
+            return dst
+        }
         /* 原生数组：按下标直接取元素值（越界得 0），元素宽度取自对象头 esz */
         if ct != nil && ct.kind == "narr" {
             var bad0 = this.newLabel()
@@ -2418,6 +2492,19 @@ class Cg {
     }
 
     /* 取左值地址：&x / &obj.f / &arr[i] / &*p */
+    /* 原生数组变量的取址：&arr 给出元素 0 的地址（数组退化），指针才能下标遍历。
+     * addr 是"变量槽的地址"，先取出数组对象，再取它的 data 缓冲。 */
+    decayArrAddr(addr: int, t: T): int {
+        if t != nil && t.kind == "narr" {
+            var obj = this.allocTemp()
+            this.be.loadFld(addr, 0, obj)
+            var dp = this.allocTemp()
+            this.be.loadFld(obj, Off.Data, dp)
+            return dp
+        }
+        return addr
+    }
+
     genAddrOf(t: Node): int {
         var a = this.allocTemp()
         if t == nil {
@@ -2427,15 +2514,20 @@ class Cg {
         if t.kind == "ident" && t.sym != nil {
             if t.sym.kind == "global" {
                 this.be.addrSym(a, this.sym(this.globSym(t.sym)))
-                return a
+                return this.decayArrAddr(a, t.ty)
             }
             if t.sym.kind == "capture" {
                 var base = this.allocTemp()
                 this.be.loadFld(this.localOff(1), t.sym.off, base)
+                if t.ty != nil && t.ty.kind == "narr" {
+                    var cdp = this.allocTemp()
+                    this.be.loadFld(base, Off.Data, cdp)
+                    return cdp
+                }
                 return base
             }
             this.be.addrOf(a, this.localOff(t.sym.slot))
-            return a
+            return this.decayArrAddr(a, t.ty)
         }
         if t.kind == "member" && t.sym != nil && t.sym.kind == "field" {
             var base2 = this.genExpr(t.a)
@@ -2450,10 +2542,15 @@ class Cg {
         if t.kind == "index" {
             var coll3 = this.genExpr(t.a)
             var idx3 = this.genExpr(t.b)
+            var ct3 = t.a.ty
+            /* &p[i]：地址 = p + sizeof(T)*i */
+            if ct3 != nil && ct3.kind == "ptr" {
+                var pe = this.ptrElemSize(ct3)
+                return this.ptrIndexAddr(coll3, idx3, pe)
+            }
             var data = this.allocTemp()
             this.be.loadFld(coll3, Off.Data, data)
             var s16 = this.allocTemp()
-            var ct3 = t.a.ty
             if ct3 != nil && ct3.kind == "narr" {
                 this.be.loadFld(coll3, Off.ESz, s16)
             } else {
@@ -2640,7 +2737,7 @@ class Cg {
                 var fo = this.allocTemp()
                 this.be.immW(fo, f.off)
                 this.be.arithW("+", obj, fo, fa)
-                this.callMethodDirect(fa, "Any", "copy", [bxt])
+                this.callMethodDirect(fa, "Any", "copyHold", [bxt])
             } else {
                 v = this.convert(v, f.defNode.ty, f.ty)
                 this.be.storeFld(obj, f.off, v)
@@ -2820,6 +2917,23 @@ class Cg {
         var b = this.genExpr(n.b)
         if n.b.ty != nil && n.b.ty.kind == "gen" && rt != nil {
             b = this.convert(b, n.b.ty, rt)
+        }
+        /* 指针算术：p ± n / n + p 按元素宽度步进（结果仍是 Ptr<T>） */
+        if op == "+" || op == "-" {
+            if lt != nil && lt.kind == "ptr" {
+                var stp = this.allocTemp()
+                this.be.immW(stp, this.ptrElemSize(lt))
+                var sco = this.allocTemp()
+                this.be.arithW("*", b, stp, sco)
+                return this.genArith(op, a, this.sema.t_int, sco, this.sema.t_int)
+            }
+            if op == "+" && rt != nil && rt.kind == "ptr" {
+                var stp2 = this.allocTemp()
+                this.be.immW(stp2, this.ptrElemSize(rt))
+                var sco2 = this.allocTemp()
+                this.be.arithW("*", a, stp2, sco2)
+                return this.genArith(op, sco2, this.sema.t_int, b, this.sema.t_int)
+            }
         }
         if op == "+" || op == "-" || op == "*" || op == "/" || op == "%" || op == "&" ||
            op == "|" || op == "^" || op == "<<" || op == ">>" {
@@ -4013,6 +4127,13 @@ class Cg {
         if this.selfHosted {
             this.be.call(this.rt("yi_rt_init"))
             this.be.endArgs()
+        }
+        /* --arc-off：关掉逐点回收（g_arc_free 是运行时全局；编译器自身还没修完
+         * 少数借用点，打开会在代码生成阶段踩悬垂指针，见 compiler/README）。 */
+        if this.arcOff && this.selfHosted {
+            this.be.addrSym(-80, this.sym("_YI_G_g_arc_free"))
+            this.be.immW(-88, 0)
+            this.be.storeFld(-80, 0, -88)
         }
         this.be.addrSym(-24, this.sym("_YI_T_RuntimeError"))
         this.be.addrSym(-32, this.sym("_YI_T_RangeError"))

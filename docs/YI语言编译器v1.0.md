@@ -188,7 +188,56 @@ codegen.y（AST → 抽象操作）
 
 ---
 
-## 8. 运行时
+## 8. 指针与内存访问
+
+语言级指针语法（`&x` / `*p` / `p[i]` / `p.f` / `p ± n` / `sizeof(T)`）跨语义与代码生成两层实现。
+
+### 8.1 底层原语（运行时）
+
+`modules/runtime/mem.y` 的 `rt_mem_load(base, off)` / `rt_mem_load8` / `rt_mem_store` /
+`rt_mem_store8` / `rt_mem_f64_bits` / `rt_mem_bits_f64` / `rt_mem_as_string` /
+`rt_mem_ptr` / `rt_mem_frame` 是裸内存接口：编译器把这些函数**直接内联成机器指令**
+（load/store/位模式转换），函数体只用于声明签名，运行期不会被调用（`sema.y` 的
+`intrinsicCname` 把它们登记为 `builtin`）。
+
+### 8.2 取地址与解引用
+
+- 取地址 `&x`：`parser.y:1341` 生成 `addrof` 节点；`sema.y:2574` 返回 `Ptr<elem>`；
+  `codegen.y` 的 `genAddrOf` 把变量/字段/数组元素的地址装入栈槽。
+- 解引用 `*p`：`parser.y:1350` 生成 `deref` 节点；`sema.y:2581` 令结果类型为 `Ptr<T>.elem`；
+  读在 `codegen.y:1917-1920` 按 `T` 宽度选择 `loadFld`（8 字节）或 `load8`（1 字节），
+  写 `*p = v` 在 `codegen.y:1647-1656` 按宽度选 `storeFld` / `store8`。
+
+元素宽度判定复用 `sema.y` 的 `elemSizeOf`：`byte/uint8/int8/bool` → 1，其余 → 8。
+
+### 8.3 sizeof(T)
+
+`sizeof(T)` 是编译期求值的表达式：复用 `elemSizeOf` 求元素宽度；对类类型取字段布局
+算出的字节数（`resolveClass` 已经算出各字段偏移与对象大小）。代码生成阶段直接替换成
+整数常量，不产生运行期开销。
+
+### 8.4 指针下标 / 算术 / 字段访问
+
+- `p[i]`：`sema.y` 的 `index` 语义分支按 `n.a.ty.kind == "ptr"` 分派；地址 = `base +
+  sizeof(T) * i`，再按 8.2 解引用。
+- `p ± n`：`sema.y` 二元运算语义按 `ptr` 类型步进 `sizeof(T)`；结果仍是 `Ptr<T>`。
+- `p.f`：`sema.y` 的 `semaMember` 按 `Ptr<T>` 展开为「解引用 + 字段偏移」，字段偏移来自
+  `KClass` 布局。
+
+### 8.5 指针与整数互转
+
+`(int)p` → `rt_mem_ptr`（任意 8 字节值取整数）；`(Ptr<T>)addr` 是纯位直通的 cast，
+不生成任何检查或转换指令。
+
+### 8.6 unsafe 语义
+
+当前**不做 unsafe 检查**：`unsafe` 关键字在词法/语法层保留（`lexer.y:262`、
+`parser.y:1060`），但语义阶段不强制要求指针运算处于 `unsafe` 块内。指针运算可在任意
+位置使用；未来如需收紧，在 `sema.y` 的 `unsafe` 分支补检查即可。
+
+---
+
+## 9. 运行时
 
 运行时由 YI 实现（`modules/runtime/*.y`），随用户程序一起编译，不单独链接。源码按职责拆分：
 
@@ -201,7 +250,7 @@ codegen.y（AST → 抽象操作）
 | `mem.y` | 裸内存原语 `rt_mem_load/load8/store/store8/f64_bits/bits_f64/as_string/ptr/frame`（编译器直接内联成指令）+ 堆分配器 `rt_alloc/rt_free` + `memcpy/memset/memcmp/strlen`（纯 YI）+ 小工具 `mem_put_num`（十进制补零写入缓冲）/`mem_ld32`（读 C 结构体 32 位有符号字段） |
 | `any.y` | `any` 的装箱值类 `Any`（实例方法：`tag/value/set/copy/setAuto/text/isNil`）+ 全局 `rt_nil_box` |
 | `modules/reflect/type.y`（基础库） | 类型与标签：`Kind`/`Off`/`Tag`/`MetaTag` 枚举、`rt_kind_name`、类型/接口判定（`rt_itab`/`rt_is_instance`/`rt_box_*`/`rt_any_*`/`rt_type_name`） |
-| `gc.y` | 引用计数回收（ARC）：`rt_retain`/`rt_release`/`rt_destroy`、自检统计 `g_arc_*`（`g_arc_free` 打开逐点回收） |
+| `gc.y` | 引用计数回收（ARC）：`rt_retain`/`rt_release`/`rt_destroy`、自检统计 `g_arc_*`（`g_arc_free` 默认 1 = 归零即回收，`YI_ARC=0` 关闭） |
 | `print.y` | 值格式化/打印：`print(...v)` / `println(...v)`（变参 any，空格分隔，后者带换行）、`prints`（字符串）、`print_cstr`（C 字符串）、`print_depth` 递归展开容器 |
 | `memleak.y` | `--memleak` 泄漏跟踪与报告（原 core.y 内） |
 | `modules/runtime/common.y` | 容器公共逻辑（装箱值相等/哈希/引用计数） |
@@ -222,7 +271,7 @@ codegen.y（AST → 抽象操作）
 
 ---
 
-## 9. 诊断
+## 10. 诊断
 
 `diag.y` 统一收集错误/警告，格式与初代编译器一致：
 
@@ -234,7 +283,7 @@ file:line:col: error[CODE]: message
 
 ---
 
-## 10. 命令行
+## 11. 命令行
 
 ```
 用法: y [选项] <入口.y> [更多.y ...]
@@ -270,7 +319,7 @@ file:line:col: error[CODE]: message
 
 ---
 
-## 11. 工程文件（y.mod）
+## 12. 工程文件（y.mod）
 
 ```yaml
 name: ydb
@@ -294,17 +343,18 @@ sources:
 
 ---
 
-## 12. 库缓存
+## 13. 库缓存
 
 `cache.y` 实现 `.yar` 库缓存：把 runtime 与 modules 的编译结果按哈希缓存，
 避免每次都重编。`--cache-dir` 指定目录，`--no-cache` 关闭。
 
 ---
 
-## 13. 已知限制
+## 14. 已知限制
 
 - 仅 x64 的 Windows/Linux 全链路可用，其它架构只有汇编器（链接器未实现）。
 - 无独立 IR：AST 直接生成机器码（设计文档规划 HIR/YIR/LIR 三层，尚未落地）。
 - 泛型按擦除处理，无单态化专门优化。
-- 内存无 GC，对象不回收（bump 分配器）。
-- `async/await` 在 Windows 是真线程，Linux/裸机同步退化。
+- 内存用引用计数回收（`g_arc_free` 默认开启，`YI_ARC=0` 关闭）；循环引用不回收。
+  编译器自身在大规模单元里还有少量借用点未记账，因此编译期默认先关回收（`YI_ARC=1` 打开）。
+- `async/await` 语法暂未实现（只保留语法说明），并发请直接用 `thread` 包或阻塞接口。

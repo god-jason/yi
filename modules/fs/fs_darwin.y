@@ -63,13 +63,13 @@ export function flush(h: int): int {
     return fflush(h)
 }
 
-export function exists(path: string): int {
+export function exists(path: string): bool {
     var fp = fopen(path.cstr(), "rb".cstr())
     if fp == 0 {
-        return 0
+        return false
     }
     fclose(fp)
-    return 1
+    return true
 }
 
 export function remove(path: string): int {

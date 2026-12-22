@@ -840,6 +840,8 @@ class Sema {
             var pt = new T("ptr", "Ptr")
             if tr.args.length > 0 {
                 pt.elem = this.resolveType(tr.args[0])
+                /* 解引用宽度：byte/uint8/int8/bool 为 1 字节，其余 8 字节 */
+                pt.esz = this.elemSizeOf(tr.args[0].name)
             } else {
                 pt.elem = this.t_int
             }
@@ -2358,6 +2360,20 @@ class Sema {
             n.ty = this.semaExpr(n.a)
             return n.ty
         }
+        if k == "sizeof" {
+            /* sizeof(T)：编译期常量。原生数组/基本类型取元素宽度，类取对象布局字节数 */
+            var st = this.resolveType(n.tref)
+            var szv = this.elemSizeOf(n.tref.name)
+            if st != nil && st.kind == "narr" {
+                szv = st.esz
+            } else if st != nil && st.cls != nil && st.kind != "ptr" {
+                this.resolveClass(st.cls)
+                szv = st.cls.size
+            }
+            n.ival = szv
+            n.ty = this.t_int
+            return n.ty
+        }
         if k == "member" {
             return this.semaMember(n)
         }
@@ -2391,6 +2407,12 @@ class Sema {
                 }
                 if n.ty == nil {
                     n.ty = this.t_any
+                }
+            } else if ct.kind == "ptr" {
+                /* 指针下标 p[i]：给出元素值（宽度由 Ptr<T> 的 T 决定） */
+                n.ty = ct.elem
+                if n.ty == nil {
+                    n.ty = this.t_int
                 }
             } else if ct.kind == "string" {
                 n.ty = this.t_string
@@ -2504,6 +2526,15 @@ class Sema {
                          lt.describe() + "' 与 '" + rt.describe() + "'")
                 n.ty = this.t_err
                 return this.t_err
+            }
+            /* 指针算术：p ± n 按元素宽度步进，结果仍是 Ptr<T> */
+            if (op == "+" || op == "-") && lt != nil && lt.kind == "ptr" {
+                n.ty = lt
+                return lt
+            }
+            if op == "+" && rt != nil && rt.kind == "ptr" {
+                n.ty = rt
+                return rt
             }
             if lt.isFloat() || rt.isFloat() {
                 n.ty = this.t_float
@@ -2684,6 +2715,15 @@ class Sema {
         }
         var bt = this.semaExpr(base)
         if bt.kind == "gen" && bt.elem != nil {
+            bt = bt.elem
+        }
+        /* 指针成员：p.f 等价 (*p).f，把基址改写为解引用节点后按普通字段解析 */
+        if bt.kind == "ptr" && bt.elem != nil {
+            var dr = new Node("deref", base.line, base.col)
+            dr.a = base
+            dr.ty = bt.elem
+            n.a = dr
+            base = dr
             bt = bt.elem
         }
         if bt.kind == "module" {

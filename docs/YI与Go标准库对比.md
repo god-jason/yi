@@ -13,7 +13,7 @@
 | 归属 | 容器/字符串/对象模型在**运行时**（随程序编译），扩展在**标准库** | 全部在标准库，运行时极小 |
 | 命名风格 | 全局函数 `snake_case`（尽量不带包名前缀，如 `sqrt`、`parse_int`）+ 领域前缀（`arr_*` `str_*` `file_*` `path_*`）；成员方法 `camelCase` | `CamelCase` 包式 API（`strings.` `slices.` `os.`） |
 | 内存模型 | ARC + bump 分配器 + 泄漏检测（`rt_leak_*`） | 三色标记 GC |
-| 并发模型 | `async/await`（Windows 真线程，Linux/裸机同步退化） | goroutine + channel |
+| 并发模型 | `thread` 包（`Thread.start/join`，阻塞接口）；`async/await` 语法暂未实现 | goroutine + channel |
 | 平台 | Windows 优先，Linux/裸机部分退化 | 全平台一致 |
 
 YI 把很多 Go 放在标准库里的东西**下沉到运行时**（`Vector/Map/Set/Buffer`、字符串全套、
@@ -58,7 +58,7 @@ YI 的短板明显：**无正则、无 Unicode 感知、无格式化动词**。`
 | 文件操作 | `fs` 包（`exists/size/list` 等元信息 + `read_text/write_text` 文本 + `File` 流式接口，平台实现直接在 `fs_<os>.y`） | `os` + `path/filepath` |
 | 路径处理 | `path_*`（join/dir/base/ext/normalize/isAbs） | `filepath` 包 |
 | 抽象流 | `io` 包（`Stream` 接口 + `MemoryStream`/`BufferedReader`/`BufferedWriter`） | `io` 接口 + `bufio` |
-| 目录遍历 | 无（只有 `file_listDir_sync` 返回换行分隔的字符串） | `filepath.Walk` |
+| 目录遍历 | 无（只有 `fs.list` 返回换行分隔的字符串） | `filepath.Walk` |
 | 内存映射 | 无 | `syscall` + `x/sys` |
 
 YI 的 `io` 抽象对标 Go `io.Reader/Writer` + `bufio`，但**缺 `io` 那样的统一接口生态**
@@ -115,7 +115,7 @@ YI 的 `@meta` + `rt_meta_*` 更接近"编译器生成的元数据表"，Go 的 
 
 | 能力 | YI | Go |
 | --- | --- | --- |
-| 并发原语 | `async/await`（线程）、`thread` 包（`Thread.start/join`） | `go` 关键字 + channel |
+| 并发原语 | `thread` 包（`Thread.start/join`）；`async/await` 暂未实现 | `go` 关键字 + channel |
 | 互斥锁 | `sync.Mutex` | `sync.Mutex` |
 | 信号量 | `sync.Semaphore` | 无内置（`golang.org/x/sync/semaphore`） |
 | 事件 | `sync.SyncEvent` + `Event`（忙等） | `sync.Cond` |
@@ -196,7 +196,7 @@ goroutine + GC。标准库是语言价值的一部分。
    文本处理都要手写。
 
 3. **并发是语言级空白**：Go 的 `go`/channel/context 是其标准库设计的中心，YI 的
-   `async/await` 只是线程封装，`sync` 在非 Windows 平台还是空壳。
+   `thread` 包只是线程封装，`sync` 在非 Windows 平台还是空壳。
 
 **如果要缩小差距**，优先级建议：先补完整的 `printf` 格式化（已有基础实现）与泛型排序
 （消除类型穷举），再补 `io` 式统一流接口，最后才是正则、Unicode、crypto 这些外围能力。

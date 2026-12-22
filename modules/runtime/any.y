@@ -50,6 +50,16 @@ export class Any {
         rt_mem_store(p, 8, rt_mem_load(src, 8))
     }
 
+    /* 整箱复制并持有：目标槽是持有者（泛型字段/全局）时用。
+     * 引用载荷必须 retain 一次，否则装箱来源的临时值被归还后，
+     * 槽里的载荷就成了悬垂指针（Generic< string > 字段读出空串就是这么来的）。 */
+    copyHold(src: int): void {
+        var p = rt_mem_ptr(this)
+        rt_mem_store(p, 0, rt_mem_load(src, 0))
+        rt_mem_store(p, 8, rt_mem_load(src, 8))
+        rt_coll_retain_box(p)
+    }
+
     /* 静态类型未知（any）时的装箱：按堆区间判断是否为对象指针 */
     setAuto(payload: int): void {
         var p = rt_mem_ptr(this)

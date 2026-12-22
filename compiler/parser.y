@@ -8,7 +8,8 @@
 //   语句：var / if / while / for(C 风格) / for in / switch / return / break /
 //         continue / defer / using / try-catch-finally / throw / unsafe / 块
 //   表达式：算术/比较/逻辑/位运算、三元、成员、下标、调用、new、
-//          数组字面量、映射字面量、(T) 强转、as / is、lambda、this、nil
+//          数组字面量、映射字面量、(T) 强转、as / is、lambda、this、nil、
+//          指针（&x 取地址 / *p 解引用 / p[i] / p±n / sizeof(T)）
 //          （async / await 语法暂未实现，见 docs 语法说明）
 //   类型：基本类型、泛型、function(A): R、Ptr<T>/&T、T[] / T[N] 原生数组
 // ============================================================================
@@ -1309,6 +1310,11 @@ class Parser {
             if prec == 0 || prec < minPrec {
                 break
             }
+            /* 换行分隔语句：行首的 `*` 是解引用（`*p = v`），不当作续行乘法。
+             * 否则 `var p: Ptr<int> = &x` 下一行的 `*p = 99` 会被并成 `&x * p`。 */
+            if op == "*" && this.i > 0 && this.toks[this.i - 1].line < this.cur().line {
+                break
+            }
             var t = this.advance()
             if op.length == 2 && (op == ">>" || op == "<<") {
                 this.advance()
@@ -1448,6 +1454,15 @@ class Parser {
 
     parsePrimary(): Node {
         var t = this.cur()
+        /* sizeof(T)：编译期求值（元素宽度 / 类布局字节数） */
+        if this.isName() && t.text == "sizeof" && this.peekTok(1).isOp("(") {
+            this.i += 1
+            this.expectOp("(", "sizeof")
+            var sz = new Node("sizeof", t.line, t.col)
+            sz.tref = this.parseType()
+            this.expectOp(")", "sizeof 参数")
+            return sz
+        }
         if t.kind == TokenKind.INT {
             this.i += 1
             var n = new Node("int", t.line, t.col)
@@ -1518,6 +1533,17 @@ class Parser {
                 cast.tref = tr
                 cast.a = this.parseUnary()
                 return cast
+            }
+            /* 指针类型强转：(Ptr<T>)addr（括号表达式里不会出现 `Ptr<`，无歧义） */
+            if this.peekTok(1).isName() && this.peekTok(1).text == "Ptr" &&
+               this.peekTok(2).isOp("<") {
+                this.i += 1
+                var ptrt = this.parseType()
+                this.expectOp(")", "强转")
+                var pcast = new Node("cast", t.line, t.col)
+                pcast.tref = ptrt
+                pcast.a = this.parseUnary()
+                return pcast
             }
             this.i += 1
             var e = this.parseExpr()

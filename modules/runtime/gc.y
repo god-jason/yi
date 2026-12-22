@@ -7,8 +7,8 @@
 //   rt_retain / rt_release   计数增减；归零后交给 rt_destroy
 //   rt_destroy               按对象头 flags 回收 data 缓冲与容器元素
 //
-// 逐点回收默认关闭（见 core.y 的 rt_init 说明）：只计数不归还，进程退出时由
-// 操作系统回收；需要真正归还内存时把 g_arc_free 置 1。
+// 逐点回收默认**开启**（rt_init 置 g_arc_free = 1）：归零即归还 data 缓冲、
+// 容器元素与对象块；环境变量 YI_ARC=0 关闭（只计数不回收，直到进程结束）。
 // ============================================================================
 
 import "reflect"
@@ -71,6 +71,9 @@ export var g_arc_over: int = 0
 export var g_arc_bare: int = 0
 /* ARC 自检输出开关（0 关，非 0 打印 over-release / non-object / rc0 诊断） */
 export var g_arc_dbg: int = 0
+/* 隔离模式（YI_ARC=quar / quar2）：回收时把块填成 0xDD 且不放回空闲链表，
+ * 用后释放会稳定读到垃圾值；quar2 额外保留对象块本身（判断悬垂引用是对象还是缓冲）。 */
+export var g_arc_quar: int = 0
 
 /* 归零销毁：按对象头 flags（+16）里的内置 kind 归还 data 缓冲与元素。
  * 这个标记由创建方写入（codegen 建容器/原生数组时写，运行时分配字符串时写）；
@@ -133,5 +136,9 @@ function rt_destroy(o: int): void {
         rt_free(d)
     }
     rt_mem_store(o, 8, 0)
+    if g_arc_quar == 2 {
+        /* 诊断模式 quar2：只回收缓冲，不回收对象块（判断悬垂引用是对象还是缓冲） */
+        return
+    }
     rt_free(o)
 }

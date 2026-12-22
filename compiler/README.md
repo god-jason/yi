@@ -118,9 +118,11 @@ AST 的 a/b/c/d/kids/params/tref/ty/sym、符号表的 decl/defNode/owner/ty、�
 > 标记），归零后的 `rt_destroy` 会归还字符串 / Buffer 的 data 缓冲、Vector/Map/Set
 > 的 data 与元素，并把对象块挂回分配器的空闲链表。
 >
-> 逐点回收由运行时开关 `g_arc_free` 控制，默认 **0（只记账不回收）**：代码生成侧的
-> 归属规则已经完整（写入方 retain、调用返回值由调用方接管、返回值移动语义、容器
-> `get`/`last` 返回借用值时补 retain、数组元素写入 retain）。
+> 逐点回收由运行时开关 `g_arc_free` 控制，**默认 1（归零即回收）**，环境变量
+> `YI_ARC=0` 关闭（只记账不回收，直到进程结束）；`YI_ARC=dbg` 另开 ARC 事件日志，
+> `YI_ARC=quar` / `quar2` 是排查用后释放的隔离模式（详见 `modules/runtime/gc.y`）。
+> 代码生成侧的归属规则已经完整（写入方 retain、调用返回值由调用方接管、返回值
+> 移动语义、容器 `get`/`last` 返回借用值时补 retain、数组元素写入 retain）。
 >
 > 已经修掉的"少 retain"（打开回收后都会段错误，`g_arc_dbg` 只报正常的 `rc0`、
 > 没有 `over-release`，即对象被提前回收后被复用）：
@@ -136,16 +138,22 @@ AST 的 a/b/c/d/kids/params/tref/ty/sym、符号表的 decl/defNode/owner/ty、�
 >   计数还掉，字段指向已回收对象（`X64Asm.code` 因此变成别的对象，虚派发踩空）。
 > * `Map.get/delete/has` 里 `pr & 1 == 0` 的优先级（`==` 先结合）让"空槽"分支
 >   永远不成立，`get` 会把空槽的装箱值当命中返回（`delete` 也会删空槽）。
+> * **泛型字段**（`var value: T`）赋值走 `Any.copy` 整箱复制、不 retain 引用载荷：
+>   `new Box<string>("文本")` 的字段指向已被归还的临时串（读出来是空串）。新增
+>   `Any.copyHold` 在持有者槽位复制时补一次 retain。
+> * **接口值**（kind `"iface"`）不在 `isArcTy` 里：`g_logger = new X()` 存进接口
+>   全局后不 retain，随后的临时量归还会把它销毁，下一次接口派发查 itab 就踩到
+>   已回收对象（`rt_itab` 里 `desc` 读到字符串内容）。现在 iface 按引用类型计数。
 >
-> 仍未修完：**打开回收后自举编译自身仍会段错误**（崩在用户单元的代码生成阶段；
-> 调试器里能追到某个用户类对象在被回收后又被当有效对象读字段，说明还有一处
-> "持有方少 retain"，且不是某单一类 —— 逐个类钉住都不能消除）。因此编译器自身
-> 不要默认打开（`YI_ARC=1` 仍是实验开关）。
+> 仍未修完：**编译器自身在回收打开时仍会失败**（崩在用户单元的代码生成阶段；
+> 调试器里能追到某个对象在被回收后又当有效对象读字段，说明还有"持有方少 retain"
+> 的点，且不是某单一类 —— 逐个类钉住都不能消除）。因此 `compiler/main.y` 在
+> `YI_ARC` 未显式设置时把 `g_arc_free` 置 0（编译器自己先不开回收），用户程序
+> 仍按运行时默认开启；`YI_ARC=1` 可以给编译器打开（复现该问题用）。
 >
 > 打开回收后的收益很大：自举编译峰值从 ~4.0 GB 降到 **884 MB**（累计分配仍是
 > 4.8 GB，但空闲块会被复用），因此修掉这类少 retain 是把自举内存压到 1 GB 以内
-> 的关键。用户程序可以在退出前把 `g_arc_free` 置 1 显式打开回收（只对之后发生的
-> release 生效；10 万次字符串循环的实测从 200002 个块降到 2 个块）。
+> 的关键（10 万次字符串循环的实测从 200002 个块降到 2 个块）。
 >
 > 另外注意：runtime 文件的**全局初始化器不参与入口初始化**（`var x: int = 0x…` 不会
 > 生效），运行时里带初值的开关与块标记必须在 `rt_init()` 里显式赋值，否则标记会
@@ -352,7 +360,7 @@ Set/Map/string）、`break/continue/return`、`switch`（整数/字符串/枚举
 | `private` | `private function f()` / `private var x` | 顶层：仅本文件可见（`S0064`）；成员：仅本类可见（`S0065`） |
 | 注解 | `@meta class User { ... }` | 生成类型元数据表（每字段 40 字节：名字/标签/元素标签/元素2标签/偏移），供反射与 JSON·YAML 编解码使用 |
 | `extern "C"` | `extern "C" function puts(s: int): int` | 与 `extern function` 等价 |
-| `async`/`await` | `async function f(n: int): int` / `var t = f(1)` / `await t` | Windows 真线程；Linux/裸机同步执行；支持 int/float/string/对象/void |
+| `async`/`await` | `async function f(n: int): int` / `await t` | **尚未实现**（只保留语法说明；当前写 `async`/`await` 会报 `P0001`，请按普通阻塞函数书写） |
 | `deinit` | `deinit() { ... }` | 对象局部变量离开作用域时逆序自动调用 |
 | `weak` | `weak var w = obj` / `weak var w: T = nil` | 非拥有引用，离开作用域不触发 deinit |
 | 包名 | 文件位于 `modules/<包>/` | 符号带包名前缀：函数 `_YI_F_<包>_<名>`、方法 `_YI_M_<包>_<类>_<方法>`、类型 `_YI_T_/VT_/IF_/META_<包>_<名>`、全局 `_YI_G_<包>_<名>`，接口 id 按"包名.接口名"哈希；只有 runtime（基础库）不加前缀 |
@@ -417,7 +425,7 @@ export var g_count: int = 0
 - 类型：`Ptr<T>`/`&`/`*`/`unsafe`、固定长度数组 `T[N]`（按动态数组处理）、
   `Object` 根类型（按 `any`）、`int8/16/32`、`float32`（统一 64 位存储）
 - 类与接口：泛型 Interface、循环引用的自动回收（ARC 已生效，环需 `weak` 手工断开）
-- 并发：`run`、`Task` API（除 `await` 外）、事件总线
+- 并发：`async/await` 语法（仅保留在语法说明中）、`run`、`Task` API、事件总线
 - 模块：ELF 导出表、导出名改写、Struct/Ptr 的 C 映射、链接外部静态库
 - 集合：函数式 `map/filter/reduce`（可用 Lambda 手写）
 

@@ -33,8 +33,8 @@ export function flush(h: int): int {
     return -1
 }
 
-export function exists(path: string): int {
-    return 0
+export function exists(path: string): bool {
+    return false
 }
 
 export function remove(path: string): int {

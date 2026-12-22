@@ -133,9 +133,59 @@ indexOf/.../repeat/equals`）在类里实现，构造用静态工厂
 ### 2.4 其它类型
 
 - 函数类型 `function(A, B): R`
-- 裸指针 `Ptr<T>` / `&T`（unsafe 语义）
+- 裸指针 `Ptr<T>` / `&T`（见 2.5）
 - 定长数组 `T[N]`、动态数组 `T[]`
-- `Task<R>`：`async` 函数返回的任务句柄
+- `Task<R>`：`async` 函数返回的任务句柄（**语法规划中，尚未实现**）
+
+### 2.5 指针类型与内存访问
+
+裸指针 `Ptr<T>`（等价写法 `&T`）以 64 位整数承载地址，用于直接读写内存。
+指针运算**无需 `unsafe` 块**（`unsafe` 关键字保留，但当前不做检查）。
+
+```yi
+// 取地址
+var x: int = 42
+var p: Ptr<int> = &x
+
+// 解引用（读 / 写），按 T 的实际宽度读写（byte 1 字节，其余 8 字节）
+var v = *p
+*p = 99
+
+// 指针下标 p[i]：地址 = base + sizeof(T) * i
+var arr: Array<int>
+var q: Ptr<int> = &arr
+var third = q[2]
+q[2] = 7
+
+// 指针字段访问 p.f：等价 (*p).f，读写 struct/class 字段
+var hdr: Header
+var h: Ptr<Header> = &hdr
+var m = h.magic
+h.len = 128
+
+// 指针算术 p ± n：地址 = base + sizeof(T) * n，结果仍是 Ptr<T>
+var r = q + 3
+var s = r - 1
+
+// sizeof(T)：编译期求值，返回元素字节宽度
+var a = sizeof(int)      // 8
+var b = sizeof(byte)     // 1
+var c = sizeof(Header)   // 字段布局算出的字节数
+
+// 指针与整数互转（纯位直通，不检查）
+var addr: int = (int)q
+var p2: Ptr<int> = (Ptr<int>)0x1234
+```
+
+规则：
+
+- `*p`、`p[i]`、`p.f`、`p ± n` 要求接收者是 `Ptr<T>`；语义阶段按类型分派，
+  与容器下标 `a[i]`（`Vector/Array`）、对象字段 `o.f`（类实例）不冲突。
+- 元素宽度由 `sizeof(T)` 决定：`byte/uint8/int8/bool` 为 1 字节，其余为 8 字节
+  （与原生数组 `Array<T>` 的紧凑存储规则一致）。
+- 底层裸内存原语 `rt_mem_load/load8/store/store8`（`runtime` 的 `mem.y`）由编译器
+  直接内联成机器指令，是这套指针语法的基础；用户层优先用上面的运算符语法。
+- `(int)p` 与 `(Ptr<T>)addr` 是纯位直通转换，不加任何检查。
 
 ---
 
@@ -245,12 +295,12 @@ inline function sq(x: int): int { return x * x }   // 内联（单 return 表达
 var inc = function(v: int): int { return v + 1 }
 var f = function(v: int): int => v + 1
 
-// async / await（Windows 真线程，Linux/裸机同步退化）
-async function fetch(n: int): int {
-    return n * 2
-}
-var t = fetch(21)
-var result = await t
+// async / await（语法已规划，暂未实现；当前请按普通阻塞函数书写）
+// async function fetch(n: int): int {
+//     return n * 2
+// }
+// var t = fetch(21)
+// var result = await t
 ```
 
 ### 6.1 init：程序启动钩子
@@ -274,7 +324,7 @@ function main(): void {
 }
 ```
 
-约束：`init()` 不能有参数、不能声明为 `async`；返回类型会被忽略。
+约束：`init()` 不能有参数；返回类型会被忽略（`async` 语法暂未实现）。
 `--test` 模式下 init 同样在测试用例执行前运行。
 
 ---

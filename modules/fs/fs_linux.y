@@ -90,13 +90,13 @@ export function flush(h: int): int {
     return 0
 }
 
-export function exists(path: string): int {
+export function exists(path: string): bool {
     var fd = open(path, "rb")
     if fd < 0 {
-        return 0
+        return false
     }
     close(fd)
-    return 1
+    return true
 }
 
 export function remove(path: string): int {

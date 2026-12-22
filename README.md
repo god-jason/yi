@@ -134,7 +134,7 @@ print((int)log.LogLevel.WARN)            // log.LogLevel.WARN：模块里的枚�
 | `core` | `string_ext` / `array_ext` / `sort_ext`：字符串、数组与排序（`arr_sort/arr_binary_search/arr_is_sorted`）工具 |
 | `math` | 纯 YI 数学库（不依赖 libm）：`floor/ceil/round/sqrt/pow/exp/log/log10/sin/cos/tan/atan/atan2/cbrt/log2`、整数工具（`gcd/lcm/ipow/fib/factorial/is_prime`）、插值与常量（`lerp/clamp/pi/euler`） |
 | `log` | `LogLevel` + **`Logger` 接口** + `DefaultLogger`；变参入口 `debug/info/warn/error("格式串", ...)`（any 实参），`set_default`/`set_level` 管理全局日志 |
-| `fs` | `fs.y`（`exists/read_text/write_text/read_bytes/...`）+ 平台实现 `fs_<os>.y`（`sys_open/sys_read/...` 原始操作）；`file.y`（`File` 文件流：`readText/readAll/writeText/appendText/pipe/lines`）、`ops.y`（`file_*_sync` 高层接口）、`path` 路径工具（`PATH_SEP`） |
+| `fs` | `fs.y`（`exists/read_text/write_text/read_bytes/...`）+ 平台实现 `fs_<os>.y`（`sys_open/sys_read/...` 原始操作）；`file.y`（`File` 文件流：`readText/readAll/writeText/appendText/pipe/lines`）、`ops.y`（`line_count/read_lines/write_lines/copy/move/...` 高层接口，全部阻塞）、`path` 路径工具（`PATH_SEP`） |
 | `io` | `Reader/Writer/Seeker/Flusher/Closer/Stream` 接口、`MemoryStream`、缓冲流 |
 | `os` | `env`（`getenv/setenv/tempdir/homedir/env_or`）、`prog`（`argc/argv/args`）、`sys`（`exec/cwd/pid/now/sleep/rand_*`）、`io`（`write_stdout/write_stderr` + `Stdio` 封装与 `stdin/stdout/stderr`）、`plat`（分配/读写/退出），每个都有 `_<os>` 平台实现 |
 | `encoding` | 子包：`codec.y`（**`Encoder`/`Decoder` 接口** + 注册表 `formats/encoder_for/transcode`）、`util.y`、`json` / `yaml` / `xml` |

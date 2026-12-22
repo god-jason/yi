@@ -362,6 +362,16 @@ export function rt_free(p: int): void {
         return
     }
     var sz = rt_class_size(cls)
+    if g_arc_quar != 0 {
+        /* 隔离模式（YI_ARC=quar）：把块填成 0xDD 且不放回空闲链表。
+         * 用后释放会稳定读到垃圾值，便于复现和定位；只在排查时打开。 */
+        var pz = 0
+        while pz + 8 <= sz {
+            rt_mem_store(p, pz, 0xDDDDDDDD)
+            pz += 8
+        }
+        return
+    }
     os.heap_lock()
     rt_mem_store(base, 8, rt_mem_load(g_free_tab, cls * 8))
     rt_mem_store(g_free_tab, cls * 8, base)

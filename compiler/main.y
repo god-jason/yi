@@ -100,6 +100,8 @@ class Options {
     var leakCheck: bool = false
     /* 泄漏检测：--memleak 让运行时跟踪存活块，退出时打印泄漏报告 */
     var memLeak: bool = false
+    /* --arc-off：生成的程序在入口关掉逐点回收（编译器自身构建用：借用点未记账） */
+    var arcOff: bool = false
     /* -- 之后的参数：传给 y run 启动的目标程序的命令行 */
     var progArgs: Vector<string>
     /* 子命令："build"（按当前目录 y.mod 构建）/ "clean"（清理缓存与输出）
@@ -142,6 +144,7 @@ function usage(): void {
     print("  --test             启用 <base>_test.y 与 test 块")
     print("  --leak-check       目标程序退出前打印内存分配统计")
     print("  --memleak          检测内存泄漏：跟踪存活块，退出时打印泄漏报告")
+    print("  --arc-off          生成的程序在入口关闭逐点回收（编译器自身构建用）")
     print("  --keep             保留 .s/.o 中间文件")
     print("  -v, --verbose      显示过程")
     print("  --version          显示版本")
@@ -179,6 +182,9 @@ function parseArgs(o: Options, bag: DiagBag): void {
             /* 泄漏检测：既打开退出统计，也让运行时跟踪每一个存活块 */
             o.leakCheck = true
             o.memLeak = true
+        } else if a == "--arc-off" {
+            /* 生成的程序在入口关掉逐点回收（编译器自身构建用，见 README「ARC 现状」） */
+            o.arcOff = true
         } else if a == "--" {
             /* -- 之后全部是目标程序自己的参数（y run） */
             i += 1
@@ -924,7 +930,7 @@ function baseNameOf(p: string): string {
 function buildOneUnit(sema: Sema, pf: Platform, bag: DiagBag, target: Target,
                       selfHosted: bool, unit: string, emitMain: bool,
                       outBase: string, tag: string, verbose: bool, leakCheck: bool,
-                      memLeak: bool, keepAsm: bool): string {
+                      memLeak: bool, keepAsm: bool, arcOff: bool): string {
     var out: Vector<string> = []
     var be = new BackendTable().create(target.arch, target.os, out)
     var cg = new Cg(sema, emitMain, be, pf, out)
@@ -934,6 +940,7 @@ function buildOneUnit(sema: Sema, pf: Platform, bag: DiagBag, target: Target,
     cg.unitPkg = unit
     cg.leakCheck = leakCheck
     cg.memLeak = memLeak
+    cg.arcOff = arcOff
     cg.generate()
     if cg.errors > 0 {
         print("yi: 代码生成失败（" + tag + " 单元，" + (string)cg.errors + " 处）")
@@ -1147,7 +1154,7 @@ function buildUnits(sema: Sema, bag: DiagBag, o: Options, target: Target, selfHo
 
     /* 用户单元（永不缓存） */
     var userObj = buildOneUnit(sema, pf, bag, target, selfHosted, "", wantMain, tagBase, "user",
-                               o.verbose, o.leakCheck, o.memLeak, o.keep)
+                               o.verbose, o.leakCheck, o.memLeak, o.keep, o.arcOff)
     if userObj.length == 0 {
         os.exit(1)
     }
@@ -1182,7 +1189,7 @@ function buildUnits(sema: Sema, bag: DiagBag, o: Options, target: Target, selfHo
         }
         if !hit {
             objPath = buildOneUnit(sema, pf, bag, target, selfHosted, unit, false, tagBase, unit,
-                                   o.verbose, false, false, o.keep)
+                                   o.verbose, false, false, o.keep, false)
             if objPath.length == 0 {
                 os.exit(1)
             }
@@ -1589,8 +1596,8 @@ function releaseCompileState(): void {
         return
     }
     /* 从这里开始整个编译期状态都要拆掉了，不会再有"借用"：打开引用计数回收，
-     * 让 release 真正归还对象块、data 缓冲与容器元素（运行期默认关闭的原因
-     * 见 modules/runtime/core.y 的 g_arc_free 注释）。 */
+     * 让 release 真正归还对象块、data 缓冲与容器元素（编译器自身用 --arc-off 构建时，
+     * 入口已经把回收关掉，这里显式打开，让退出前的释放真正归还内存）。 */
     var prog = g_prog
     if prog != nil {
         var top = prog.kids
