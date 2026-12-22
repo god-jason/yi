@@ -27,7 +27,7 @@ export class UnixListener {
     init(path: string, backlog: int) {
         this.path = path
         /* 上次异常退出可能留下孤立的套接字文件，先尝试删掉 */
-        if fs.exists(path) != 0 {
+        if fs.exists(path) {
             fs.remove(path)
         }
         this.s = net_unix_listen(path, backlog)
@@ -37,13 +37,8 @@ export class UnixListener {
         return !this.closed && this.s >= 0
     }
 
-    /* 等待一个连接（异步）；失败返回 nil */
-    async accept(): NetStream {
-        return this.acceptSync()
-    }
-
-    /* 阻塞等待一个连接（同步）；失败返回 nil */
-    acceptSync(): NetStream {
+    /* 阻塞等待一个连接；失败返回 nil */
+    accept(): NetStream {
         if !this.isOpen() {
             return nil
         }
@@ -63,7 +58,7 @@ export class UnixListener {
             net_close(this.s)
         }
         this.s = -1
-        if this.path.length > 0 && fs.exists(this.path) != 0 {
+        if this.path.length > 0 && fs.exists(this.path) {
             fs.remove(this.path)
         }
     }
@@ -74,13 +69,8 @@ export function unix_listen(path: string, backlog: int): UnixListener {
     return new UnixListener(path, backlog)
 }
 
-/* 连接 Unix 域路径（异步），失败返回 nil */
-export async function unix_connect(path: string): NetStream {
-    return unix_connect_sync(path)
-}
-
-/* 连接 Unix 域路径（同步），失败返回 nil */
-export function unix_connect_sync(path: string): NetStream {
+/* 连接 Unix 域路径（阻塞），失败返回 nil */
+export function unix_connect(path: string): NetStream {
     var s = net_unix_connect(path)
     if s < 0 {
         return nil

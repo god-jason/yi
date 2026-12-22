@@ -104,9 +104,6 @@ class Cg {
     /* ARC：作用域内"拥有引用计数"的局部变量（离开作用域时 release） */
     var arc_objs: Vector<Sym>
     var arc_count: int = 0
-    /* async 任务的线程入口（$thunk）：结果要存进任务上下文交给 await 方，
-     * 生成的局部变量不能在这里释放（否则 await 拿到的是悬垂指针）。 */
-    var arc_norel_fn: bool = false
 
     init(s: Sema, emit_main: bool, be: AsmBackend, pf: Platform, out: Vector<string>) {
         this.sema = s
@@ -181,15 +178,6 @@ class Cg {
         /* 任务线程入口在 modules/os/plat_*.y：包符号带 os 前缀 */
         if this.selfHosted && name == "yi_rt_set_args" {
             return this.sym("_YI_F_os_rt_set_args")
-        }
-        if this.selfHosted && name == "yi_rt_task_new" {
-            return this.sym("_YI_F_thread_rt_task_new")
-        }
-        if this.selfHosted && name == "yi_rt_task_spawn" {
-            return this.sym("_YI_F_thread_task_spawn")
-        }
-        if this.selfHosted && name == "yi_rt_task_join" {
-            return this.sym("_YI_F_thread_task_join")
         }
         if this.selfHosted && name.startsWith("yi_") {
             var rest = name.substring(3, name.length - 3)
@@ -486,7 +474,6 @@ class Cg {
         this.obj_count = 0
         this.arc_objs = []
         this.arc_count = 0
-        this.arc_norel_fn = sym != nil && sym.name.endsWith("$thunk")
 
         this.emit("")
         /* 调试信息：函数所属源文件（汇编器收集为文件表） */
@@ -649,8 +636,11 @@ class Cg {
             return false
         }
         var k = t.kind
+        /* "buffer" 是 sema 给 Buffer 的类型 kind（另有历史名 "buf"/"bytes"/"event"）；
+         * 漏掉它会让 Buffer 字段赋值不 retain，右值临时量一归还对象就被回收。 */
         return k == "class" || k == "string" || k == "array" || k == "narr" ||
-               k == "map" || k == "set" || k == "buf" || k == "bytes" || k == "event"
+               k == "map" || k == "set" || k == "buffer" || k == "buf" ||
+               k == "bytes" || k == "event"
     }
 
     /* 表达式是否"自带一个计数"（调用方无需 retain，用完需 release） */
@@ -676,6 +666,17 @@ class Cg {
         return false
     }
 
+    /* 内建"位直通"函数（rt_mem_as_string 等）的返回值只是入参的另一个视图：
+     * 既没有新分配对象，也没有为调用方 retain。把它当自有值时，接收方不补
+     * retain 却会在作用域结束 release，等于把仍然被别处持有（如容器内部存的
+     * 键）的对象提前减到 0 并回收。 */
+    isBorrowedBuiltin(n: Node): bool {
+        if n == nil || n.kind != "call" || n.sym == nil || n.sym.kind != "builtin" {
+            return false
+        }
+        return n.sym.cname == "yi_mem_asstr"
+    }
+
     /* 表达式是否"自带一个计数"（接收方无需 retain，用完需 release）。
      * 新建值和"返回引用类型的调用"都自带：被调方在 genReturn 里已经 retain
      * 过一份交给调用方，调用方直接接管、离开作用域时再 release，两边平衡。
@@ -683,6 +684,9 @@ class Cg {
      * get/last 等），保证这条约定对调用方一致。 */
     ownsResult(n: Node): bool {
         if n == nil {
+            return false
+        }
+        if this.isBorrowedBuiltin(n) {
             return false
         }
         if this.isFreshExpr(n) {
@@ -732,10 +736,6 @@ class Cg {
             return
         }
         if s.decl != nil && s.decl.is_weak {
-            return
-        }
-        /* async 线程入口：结果要交给 await 方，局部变量不在这里释放 */
-        if this.arc_norel_fn {
             return
         }
         if this.arc_count < this.arc_objs.length {
@@ -1928,18 +1928,6 @@ class Cg {
         }
         if k == "index" {
             return this.genIndex(n)
-        }
-        if k == "await" {
-            /* 等待任务线程结束，取回结果（上下文 [+8]） */
-            var tv = this.genExpr(n.a)
-            var hp = this.allocTemp()
-            this.be.loadFld(tv, 0, hp)
-            this.be.placeArgs([hp], [false])
-            this.be.call(this.rt("yi_rt_task_join"))
-            this.be.endArgs()
-            var res = this.allocTemp()
-            this.be.loadFld(tv, 8, res)
-            return res
         }
         if k == "call" {
             return this.genCall(n)
@@ -3187,10 +3175,6 @@ class Cg {
         if sym.kind == "builtin" {
             return this.genBuiltinCall(n, sym)
         }
-        if (sym.kind == "func" || sym.kind == "method") && sym.is_async && sym.thunk != nil &&
-           n.ty != nil && n.ty.kind == "task" {
-            return this.genAsyncCall(n, sym)
-        }
         if sym.kind == "func" {
             var offs: Vector<int> = []
             var floats: Vector<bool> = []
@@ -3458,55 +3442,6 @@ class Cg {
         this.be.takeRet(d4, sym.ret != nil && sym.ret.kind == "float")
         this.releaseFresh(fs2)
         return d4
-    }
-
-    /* async 调用：分配任务上下文 → 起线程运行 thunk → 返回任务（上下文指针）
-     * 上下文布局：[0]=线程句柄 [8]=结果 [16+8*i]=第 i 个实参 */
-    genAsyncCall(n: Node, sym: Sym): int {
-        var vals: Vector<int> = []
-        /* async 方法：把接收者放进第 0 个上下文槽（thunk 侧 zzthis） */
-        if sym.thunk_recv && n.a != nil && n.a.kind == "member" && n.a.a != nil {
-            var rv0 = this.genExpr(n.a.a)
-            var rt0 = this.allocTemp()
-            this.be.copyW(rv0, rt0)
-            /* 上下文是普通分配、生命周期跨线程：引用先 retain 住，
-             * 免得调用方作用域结束时释放掉任务还要读的值 */
-            if this.isArcTy(n.a.a.ty) {
-                this.emitRetain(rt0)
-            }
-            vals.add(rt0)
-        }
-        for a in n.params {
-            var v = this.genExpr(a)
-            var tmp = this.allocTemp()
-            this.be.copyW(v, tmp)
-            if this.isArcTy(a.ty) {
-                this.emitRetain(tmp)
-            }
-            vals.add(tmp)
-        }
-        var cnt = this.allocTemp()
-        this.be.immW(cnt, vals.length)
-        this.be.placeArgs([cnt], [false])
-        this.be.call(this.rt("yi_rt_task_new"))
-        this.be.endArgs()
-        var ctx = this.allocTemp()
-        this.be.takeRet(ctx, false)
-        var i = 0
-        while i < vals.length {
-            this.be.storeFld(ctx, 16 + 8 * i, vals[i])
-            i += 1
-        }
-        var th = this.allocTemp()
-        this.be.addrSym(th, this.sym(this.funcSym(sym.thunk.pkg,
-                                                  this.realSymName(sym.thunk))))
-        this.be.placeArgs([th, ctx], [false, false])
-        this.be.call(this.rt("yi_rt_task_spawn"))
-        this.be.endArgs()
-        var h = this.allocTemp()
-        this.be.takeRet(h, false)
-        this.be.storeFld(ctx, 0, h)
-        return ctx
     }
 
     genBuiltinCall(n: Node, sym: Sym): int {

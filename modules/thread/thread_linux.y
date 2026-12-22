@@ -8,17 +8,6 @@
 // 需要 Linux 多线程时请用 --platform windows 或在宿主侧改用 pthread。
 // ============================================================================
 
-/* 任务入口：没有线程，直接同步执行（await 语义正确，只是没有并行） */
-export function task_spawn(thunk: int, ctx: int): int {
-    if thunk != 0 {
-        rt_invoke1(thunk, ctx)
-    }
-    return 0
-}
-
-export function task_join(h: int): void {
-}
-
 export function thread_start(body: function(): void): int {
     return 0
 }

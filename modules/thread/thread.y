@@ -19,15 +19,9 @@
 //
 // 平台实现：thread_windows.y（kernel32 CreateThread）/ thread_linux.y /
 //           thread_none.y。公共层只做转发。
+//
+// 注：async/await 语法尚未实现（见 docs 语法说明），这里没有任务上下文。
 // ============================================================================
-
-/* 任务上下文：{状态, 结果, 参数...}，由 codegen 在 async 调用点创建 */
-export function rt_task_new(n: int): int {
-    var ctx = rt_alloc(8 * (n + 2))
-    rt_mem_store(ctx, 0, 0)
-    rt_mem_store(ctx, 8, 0)
-    return ctx
-}
 
 export class Thread {
     static start(body: function(): void): int {

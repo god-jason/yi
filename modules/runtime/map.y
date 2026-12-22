@@ -184,7 +184,7 @@ export class Map<K, V> {
             return
         }
         var slot = pr >> 1
-        if pr & 1 == 1 {
+        if (pr & 1) == 1 {
             var ev = this.data + slot * 32 + 16
             coll_box_copy(ev, v)
             rt_coll_retain_box(ev)
@@ -203,7 +203,7 @@ export class Map<K, V> {
         if pr < 0 {
             return rt_nil()
         }
-        if pr & 1 == 0 {
+        if (pr & 1) == 0 {
             return rt_nil()
         }
         var e = this.data + (pr >> 1) * 32 + 16
@@ -217,7 +217,7 @@ export class Map<K, V> {
         if pr < 0 {
             return false
         }
-        return pr & 1 == 1
+        return (pr & 1) == 1
     }
 
     delete(k: K): void {
@@ -225,7 +225,7 @@ export class Map<K, V> {
         if pr < 0 {
             return
         }
-        if pr & 1 == 0 {
+        if (pr & 1) == 0 {
             return
         }
         var e2 = this.data + (pr >> 1) * 32

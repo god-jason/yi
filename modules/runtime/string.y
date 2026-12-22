@@ -342,7 +342,7 @@ export class String {
             m = sep.length
         }
         if m == 0 {
-            out.add(str_box(this))
+            vec_add_str(out, this)
             return out
         }
         var i = 0
@@ -358,14 +358,14 @@ export class String {
                 k += 1
             }
             if hit {
-                out.add(str_box(this.substring(last, i - last)))
+                vec_add_str(out, this.substring(last, i - last))
                 i += m
                 last = i
             } else {
                 i += 1
             }
         }
-        out.add(str_box(this.substring(last, this.len - last)))
+        vec_add_str(out, this.substring(last, this.len - last))
         return out
     }
 
@@ -394,11 +394,13 @@ export class String {
     }
 }
 
-/* 把一个字符串引用打包成 16 字节装箱值（{tag=Ref, payload}），
- * 供 split() 之类的接口返回 Vector<any> 元素时使用。 */
-function str_box(s: int): int {
+/* 把字符串直接写进 Vector<string>。
+ * 容器的 add 只认"16 字节装箱值地址"（运行时代码里泛型实参是位直通，不会自动装箱），
+ * 所以这里临时建一个箱：add 内部会对载荷 retain，箱本身用完立即归还。 */
+function vec_add_str(out: Vector<string>, s: string): void {
     var b = rt_alloc(16)
     rt_mem_store(b, 0, reflect.Tag.Ref)
     rt_mem_store(b, 8, rt_mem_ptr(s))
-    return b
+    out.add(b)
+    rt_free(b)
 }

@@ -13,7 +13,7 @@ var g_udp_seen: string = ""
 var g_unix_path: string = ""
 
 function tcpServer(): void {
-    var st = g_tcp.acceptSync()
+    var st = g_tcp.accept()
     if st == nil {
         return
     }
@@ -32,7 +32,7 @@ function udpServer(): void {
 }
 
 function clientServer(l: net.TcpListener): void {
-    var st = l.acceptSync()
+    var st = l.accept()
     if st == nil {
         return
     }
@@ -42,7 +42,7 @@ function clientServer(l: net.TcpListener): void {
 }
 
 function unixServer(): void {
-    var st = g_unix.acceptSync()
+    var st = g_unix.accept()
     if st == nil {
         return
     }
@@ -58,7 +58,7 @@ function main(): void {
     var tcpPort = g_tcp.port()
     print("tcp port allocated " + (string)(tcpPort > 0))
     var th = thread.Thread.start(function(): void { tcpServer() })
-    var cli = net.tcp_connect_sync("127.0.0.1", tcpPort)
+    var cli = net.tcp_connect("127.0.0.1", tcpPort)
     print("tcp connected " + (string)(cli != nil))
     if cli != nil {
         net.net_stream_write_text(cli, "ping\n")
@@ -104,7 +104,7 @@ function main(): void {
     g_unix = new net.UnixListener(g_unix_path, 4)
     print("unix listen " + (string)g_unix.isOpen())
     var xh = thread.Thread.start(function(): void { unixServer() })
-    var us = net.unix_connect_sync(g_unix_path)
+    var us = net.unix_connect(g_unix_path)
     print("unix connected " + (string)(us != nil))
     if us != nil {
         net.net_stream_write_text(us, "ping\n")
@@ -113,6 +113,6 @@ function main(): void {
     }
     thread.Thread.join(xh)
     g_unix.close()
-    print("unix socket file removed " + (string)!fs.exists_sync(g_unix_path))
+    print("unix socket file removed " + (string)!fs.exists(g_unix_path))
     print("done")
 }

@@ -62,6 +62,16 @@ export function rt_init(): void {
      * 程序需要在退出前真正归还内存时，可以把 g_arc_free 置 1 打开。
      * 变量本身在 gc.y（引用计数回收）。 */
     g_arc_free = 0
+    /* 调优/诊断开关：YI_ARC=1 打开逐点回收（自举编译峰值可从 ~4GB 降到 ~0.9GB）；
+     * YI_ARC=dbg 额外打开 ARC 事件日志（归零销毁、多释放）。
+     * 编译器自身在归属规则完全正确前请勿默认打开（见 compiler/README.md）。 */
+    var arcEnv = os.getenv("YI_ARC")
+    if arcEnv.length > 0 {
+        g_arc_free = 1
+        if arcEnv == "dbg" {
+            g_arc_dbg = 1
+        }
+    }
 }
 
 /* ---------------------------------------------------------------- 断言 */

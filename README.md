@@ -152,7 +152,7 @@ print((int)log.LogLevel.WARN)            // log.LogLevel.WARN：模块里的枚�
 | `net` | `NetStream` 字节流、TCP（`TcpListener` / **`TCPClient`** / `tcp_connect`）、UDP（`UdpSocket`）、Unix 域（`UnixListener`）、HTTP（客户端 + 服务器）、MQTT 3.1.1 客户端 |
 
 **命名约定**：包内全局函数一律 snake_case 且尽量不带包名前缀（`sqrt`、`parse_int`、
-`read_text_sync`）；成员方法一律 camelCase（`st.readLine()`、`zw.bytes()`）。
+`read_text`）；成员方法一律 camelCase（`st.readLine()`、`zw.bytes()`）。
 
 所有文件与网络 IO 都收敛到统一的**字节流**抽象（`io` 包的 `io.y`），`File`、`MemoryStream`、
 `NetStream` 可互相复制（`stream_copy`）。

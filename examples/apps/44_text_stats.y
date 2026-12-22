@@ -16,15 +16,15 @@ function longestLine(lines: Vector<string>): string {
 
 function main(): void {
     var dir = "examples/build/tmp"
-    fs.ensure_dir_sync(dir)
+    fs.ensure_dir(dir)
     var path = fs.path_join(dir, "notes.txt")
     var text = "YI 是一门静态类型语言。\n它支持类与接口。\n它还支持泛型容器。\n最后一行较短\n"
-    fs.write_text_sync(path, text)
+    fs.write_text(path, text)
 
-    var content = fs.read_or_sync(path, "")
-    var lines = fs.read_lines_sync(path)
+    var content = fs.read_or(path, "")
+    var lines = fs.read_lines(path)
 
-    print("文件大小 " + (string)fs.size_sync(path))
+    print("文件大小 " + (string)fs.size(path))
     print("行数 " + (string)lines.length)
     print("字符数 " + (string)content.length)
     print("不含空白字符数 " + (string)content.replace(" ", "").replace("\n", "").length)

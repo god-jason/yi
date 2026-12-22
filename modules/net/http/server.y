@@ -91,7 +91,7 @@ export class HttpServer {
         }
         var count = 0
         while maxRequests <= 0 || count < maxRequests {
-            var st = this.listener.acceptSync()
+            var st = this.listener.accept()
             if st == nil {
                 break
             }

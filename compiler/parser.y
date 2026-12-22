@@ -8,7 +8,8 @@
 //   语句：var / if / while / for(C 风格) / for in / switch / return / break /
 //         continue / defer / using / try-catch-finally / throw / unsafe / 块
 //   表达式：算术/比较/逻辑/位运算、三元、成员、下标、调用、new、
-//          数组字面量、映射字面量、(T) 强转、as / is、lambda、await、this、nil
+//          数组字面量、映射字面量、(T) 强转、as / is、lambda、this、nil
+//          （async / await 语法暂未实现，见 docs 语法说明）
 //   类型：基本类型、泛型、function(A): R、Ptr<T>/&T、T[] / T[N] 原生数组
 // ============================================================================
 
@@ -77,8 +78,6 @@ class Node {
     var count: int = 0
     /* 成员是否带 override 修饰符 */
     var ovr: bool = false
-    /* async function：调用点创建任务（线程）运行 */
-    var is_async: bool = false
     /* weak 引用：非拥有引用（不参与 deinit 归属） */
     var is_weak: bool = false
     /* 声明所在的源文件（调试信息用） */
@@ -107,7 +106,6 @@ class Node {
         this.where_ifs = nil
         this.count = 0
         this.inline_hint = false
-        this.is_async = false
         this.is_weak = false
         this.priv = false
         this.annotations = []
@@ -397,11 +395,11 @@ class Parser {
         if this.acceptWord("private") {
             this.pendingPriv = true
         }
-        /* async function f(...)：调用点起任务（线程）执行 */
+        /* async/await 尚未实现：只报诊断，按普通函数继续解析 */
         if this.isWord("async") && this.peekTok(1).isWord("function") {
+            this.errHere("async/await 尚未实现（先按普通阻塞函数书写）")
             this.i += 1
             var af = this.parseFunction()
-            af.is_async = true
             af.flag = exported
             af.exported = exported
             return af
@@ -545,9 +543,7 @@ class Parser {
 
     parseFunction(): Node {
         var kw = this.advance()   /* function */
-        var isAsync = this.acceptWord("async")
         var fn = new Node("function", kw.line, kw.col)
-        fn.is_async = isAsync
         fn.name = this.expectName("函数名")
         /* 类型参数：function first<T>(a: Vector<T>): T */
         if this.acceptOp("<") {
@@ -660,7 +656,6 @@ class Parser {
         var isStatic = false
         var isOverride = false
         var isWeak = false
-        var isAsync = false
         var isPrivate = false
         while modified {
             modified = false
@@ -688,10 +683,10 @@ class Parser {
                 isOverride = true
                 modified = true
             }
-            /* async 方法：调用点起任务（与顶层 async function 同一语义） */
+            /* async/await 尚未实现：只报诊断，按普通方法继续解析 */
             if this.isWord("async") {
+                this.errHere("async/await 尚未实现（先按普通阻塞方法书写）")
                 this.i += 1
-                isAsync = true
                 modified = true
             }
         }
@@ -746,10 +741,10 @@ class Parser {
         }
         if this.isWord("function") {
             this.i += 1
-            /* function async f() 也接受（与顶层一致） */
+            /* function async f()：只报诊断（尚未实现） */
             if this.isWord("async") {
+                this.errHere("async/await 尚未实现（先按普通阻塞方法书写）")
                 this.i += 1
-                isAsync = true
             }
         }
         if this.isName() {
@@ -761,7 +756,6 @@ class Parser {
             }
             m.flag = isStatic
             m.ovr = isOverride
-            m.is_async = isAsync
             m.priv = isPrivate
             if this.isOp("{") {
                 m.a = this.parseBlock()
@@ -1331,12 +1325,11 @@ class Parser {
 
     parseUnary(): Node {
         var t = this.cur()
-        /* await 表达式：等待 async 调用返回的任务完成并取结果 */
+        /* await：尚未实现，只报诊断并按普通表达式继续解析 */
         if this.isWord("await") {
+            this.errHere("async/await 尚未实现（先按普通阻塞调用书写）")
             this.i += 1
-            var aw = new Node("await", t.line, t.col)
-            aw.a = this.parseUnary()
-            return aw
+            return this.parseUnary()
         }
         if this.isOp("-") || this.isOp("!") || this.isOp("~") || this.isOp("+") {
             this.i += 1

@@ -136,15 +136,10 @@ export function http_parse_response(text: string): HttpResponse {
     return r
 }
 
-/* 发一个请求（异步）；连接失败返回 nil。headers 可为 nil */
-export async function http_request(method: string, url: string, headers: HttpHeaders, body: string): HttpResponse {
-    return http_request_sync(method, url, headers, body)
-}
-
-/* 发一个请求（同步）；连接失败返回 nil */
-export function http_request_sync(method: string, url: string, headers: HttpHeaders, body: string): HttpResponse {
+/* 发一个请求（阻塞）；连接失败返回 nil。headers 可为 nil */
+export function http_request(method: string, url: string, headers: HttpHeaders, body: string): HttpResponse {
     var u = new HttpUrl(url)
-    var st = tcp_connect_sync(u.host, u.port)
+    var st = tcp_connect(u.host, u.port)
     if st == nil {
         return nil
     }
@@ -168,28 +163,16 @@ export function http_request_sync(method: string, url: string, headers: HttpHead
     return http_parse_response(text)
 }
 
-export async function http_get(url: string): HttpResponse {
-    return http_get_sync(url)
+export function http_get(url: string): HttpResponse {
+    return http_request("GET", url, nil, "")
 }
 
-export function http_get_sync(url: string): HttpResponse {
-    return http_request_sync("GET", url, nil, "")
+export function http_get_with(url: string, headers: HttpHeaders): HttpResponse {
+    return http_request("GET", url, headers, "")
 }
 
-export async function http_getWith(url: string, headers: HttpHeaders): HttpResponse {
-    return http_get_with_sync(url, headers)
-}
-
-export function http_get_with_sync(url: string, headers: HttpHeaders): HttpResponse {
-    return http_request_sync("GET", url, headers, "")
-}
-
-export async function http_post(url: string, contentType: string, body: string): HttpResponse {
-    return http_post_sync(url, contentType, body)
-}
-
-export function http_post_sync(url: string, contentType: string, body: string): HttpResponse {
+export function http_post(url: string, contentType: string, body: string): HttpResponse {
     var h = new HttpHeaders()
     h.add("Content-Type", contentType)
-    return http_request_sync("POST", url, h, body)
+    return http_request("POST", url, h, body)
 }

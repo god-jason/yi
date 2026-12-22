@@ -7,7 +7,7 @@ import "thread"
 var g_broker: net.TcpListener
 
 function brokerLoop(): void {
-    var st = g_broker.acceptSync()
+    var st = g_broker.accept()
     if st == nil {
         return
     }
@@ -32,21 +32,21 @@ function brokerLoop(): void {
     st.close()
 }
 
-async function main(): void {
+function main(): void {
     g_broker = new net.TcpListener(0, 4)
     print("broker listen " + (string)g_broker.isOpen())
     var port = g_broker.port()
     var th = thread.Thread.start(function(): void { brokerLoop() })
 
     var c = new MqttClient("yi-demo")
-    print("connect " + (string)await c.connect("127.0.0.1", port))
-    print("subscribe " + (string)await c.subscribe("demo/topic"))
-    print("publish " + (string)await c.publish("demo/topic", "hello mqtt"))
-    var m = await c.next()
+    print("connect " + (string)c.connect("127.0.0.1", port))
+    print("subscribe " + (string)c.subscribe("demo/topic"))
+    print("publish " + (string)c.publish("demo/topic", "hello mqtt"))
+    var m = c.next()
     if m != nil {
         print("message " + m.topic + " = " + m.payload + " qos" + (string)m.qos)
     }
-    print("ping " + (string)await c.ping())
+    print("ping " + (string)c.ping())
     c.disconnect()
     print("disconnected " + (string)!c.isConnected())
 

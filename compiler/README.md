@@ -120,14 +120,32 @@ AST 的 a/b/c/d/kids/params/tref/ty/sym、符号表的 decl/defNode/owner/ty、�
 >
 > 逐点回收由运行时开关 `g_arc_free` 控制，默认 **0（只记账不回收）**：代码生成侧的
 > 归属规则已经完整（写入方 retain、调用返回值由调用方接管、返回值移动语义、容器
-> `get`/`last` 返回借用值时补 retain、数组元素写入 retain），但编译器自身还剩一处
-> 提前回收：把开关打开（`modules/runtime/core.y` 的 `rt_init` 里改成 1）后，自举链在
-> `X64Asm.assemble()` 的 `Buffer.writeUint8` 处崩 —— `this.code` 那个 `Buffer`
-> 的 `data` 已被回收（`data == 0` 而 `cap > 0`，说明对象块被回收后又被复用），
-> 即 `asm.code` 的某个持有方少 retain / 多减了一次。
-> 用户程序可以在退出前把 `g_arc_free` 置 1 显式打开回收（只对之后发生的 release
-> 生效；要全程回收需要把 `rt_init` 里的 `g_arc_free` 改成 1 —— 10 万次字符串循环的
-> 实测从 200002 个块降到 2 个块，但编译器自身走这条路会在汇编阶段崩）。
+> `get`/`last` 返回借用值时补 retain、数组元素写入 retain）。
+>
+> 已经修掉的"少 retain"（打开回收后都会段错误，`g_arc_dbg` 只报正常的 `rc0`、
+> 没有 `over-release`，即对象被提前回收后被复用）：
+>
+> * `rt_mem_as_string` 这类**位直通内建**的返回值被当成"自有值"：接收方不 retain
+>   却在作用域结束 release，把容器内部仍持有的字符串减到 0（`codegen.ownsResult`
+>   现在把 `yi_mem_asstr` 判为借用）。
+> * `String.split` 用 `str_box(substring(...))` 把新串塞进 `Vector<string>`：装箱
+>   不 retain，调用方随后归还临时量，元素就成了悬垂指针（改为 `vec_add_str`，
+>   由一个临时箱写入后立即归还，元素计数由容器持有）。
+> * `Buffer` 的类型 kind 是 `"buffer"`，`isArcTy` 只认 `"buf"`，于是 Buffer 字段
+>   赋值完全没进 ARC：`this.buf = new Buffer()` 直接把新建值存进字段、又把临时
+>   计数还掉，字段指向已回收对象（`X64Asm.code` 因此变成别的对象，虚派发踩空）。
+> * `Map.get/delete/has` 里 `pr & 1 == 0` 的优先级（`==` 先结合）让"空槽"分支
+>   永远不成立，`get` 会把空槽的装箱值当命中返回（`delete` 也会删空槽）。
+>
+> 仍未修完：**打开回收后自举编译自身仍会段错误**（崩在用户单元的代码生成阶段；
+> 调试器里能追到某个用户类对象在被回收后又被当有效对象读字段，说明还有一处
+> "持有方少 retain"，且不是某单一类 —— 逐个类钉住都不能消除）。因此编译器自身
+> 不要默认打开（`YI_ARC=1` 仍是实验开关）。
+>
+> 打开回收后的收益很大：自举编译峰值从 ~4.0 GB 降到 **884 MB**（累计分配仍是
+> 4.8 GB，但空闲块会被复用），因此修掉这类少 retain 是把自举内存压到 1 GB 以内
+> 的关键。用户程序可以在退出前把 `g_arc_free` 置 1 显式打开回收（只对之后发生的
+> release 生效；10 万次字符串循环的实测从 200002 个块降到 2 个块）。
 >
 > 另外注意：runtime 文件的**全局初始化器不参与入口初始化**（`var x: int = 0x…` 不会
 > 生效），运行时里带初值的开关与块标记必须在 `rt_init()` 里显式赋值，否则标记会

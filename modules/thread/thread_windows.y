@@ -2,8 +2,8 @@
 // thread 模块 —— Windows 实现（kernel32）
 //
 // CreateThread 需要一个 LPTHREAD_START_ROUTINE；YI 的线程体是闭包值
-// （函数类型，env 指针），交给 os 包平台层的 task_start/task_entry
-// 以闭包方式调用（语言层不暴露裸函数地址）。
+// （函数类型，env 指针），交给 task_start/task_entry 以闭包方式调用
+// （语言层不暴露裸函数地址）。
 // ============================================================================
 
 import "os"
@@ -14,20 +14,10 @@ extern function CloseHandle(h: int): int
 extern function GetCurrentThreadId(): int
 extern function Sleep(ms: int): void
 extern function ExitThread(code: int): void
-/* 任务线程入口：闭包 env → 线程（async 任务与 Thread.start 共用） */
+/* 线程入口：闭包 env → 线程 */
 export function task_entry(env: int): int {
     rt_invoke0(env)
     return 0
-}
-
-/* async 任务：thunk 的签名是 (ctx: int): int，与线程过程 (LPVOID): DWORD 的
- * 寄存器约定一致（Win64 第 1 个整型实参都在 rcx），可直接作为线程入口。 */
-export function task_spawn(thunk: int, ctx: int): int {
-    if thunk == 0 {
-        return 0
-    }
-    os.heap_mutex_init()
-    return CreateThread(0, 0, thunk, ctx, 0, 0)
 }
 
 export function task_start(env: int): int {

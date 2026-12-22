@@ -20,8 +20,8 @@ function main(): void {
     fs.mkdir(dir)
     var probe = fs.path_join(dir, "probe.txt")
     fs.write_text(probe, "ok")
-    print("file exists " + (string)fs.exists_sync(probe))
-    fs.remove_sync(probe)
+    print("file exists " + (string)fs.exists(probe))
+    fs.remove(probe)
 
     var extra = os.args()
     print("额外参数 " + (string)extra.length)

@@ -3,14 +3,14 @@
 //
 // TCP 监听器与连接（IPv4），数据收发统一用 NetStream（字节流）。
 //
-// 阻塞接口（async 接口暂时移除，以后另行设计）：
-//   var st = tcp_connect_sync("127.0.0.1", 8080)   // 连接
-//   var c = l.acceptSync()                         // 等待连接
+// 全部接口都是阻塞的（调用返回即完成），不带 *_sync / *Sync 后缀：
+//   var st = tcp_connect("127.0.0.1", 8080)   // 连接
+//   var c = l.accept()                        // 等待连接
 //
 //   var l = new TcpListener(0, 8)          // 0 端口 = 让系统分配
 //   if l.isOpen() {
 //       var port = l.port()               // 实际端口
-//       var st = l.acceptSync()           // 阻塞等待一个连接 → NetStream
+//       var st = l.accept()               // 阻塞等待一个连接 → NetStream
 //       st.write(buf) / st.read(buf)
 //       st.close()
 //       l.close()
@@ -47,8 +47,8 @@ export class TcpListener {
         return p
     }
 
-    /* 阻塞等待一个连接（同步）；失败返回 nil */
-    acceptSync(): NetStream {
+    /* 阻塞等待一个连接；失败返回 nil */
+    accept(): NetStream {
         if !this.isOpen() {
             return nil
         }
@@ -76,8 +76,8 @@ export function tcp_listen(port: int, backlog: int): TcpListener {
     return new TcpListener(port, backlog)
 }
 
-/* 连接远端（同步），失败返回 nil */
-export function tcp_connect_sync(host: string, port: int): NetStream {
+/* 连接远端（阻塞），失败返回 nil */
+export function tcp_connect(host: string, port: int): NetStream {
     return NetStream.connect(host, port)
 }
 
@@ -86,7 +86,7 @@ export function tcp_connect_sync(host: string, port: int): NetStream {
 /* 面向对象的 TCP 客户端：连接 + 收发 + 关闭，内部用 NetStream。
  *   var c = new TCPClient("127.0.0.1", 8080)
  *   if c.isOpen() { c.writeText("ping\n"); print(c.readLine()); c.close() }
- * 每个阻塞调用都有同步语义（net 层不依赖线程）。 */
+ * 所有收发都是阻塞调用（net 层不依赖线程）。 */
 export class TCPClient {
     var st: NetStream
     var host: string = ""

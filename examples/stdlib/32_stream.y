@@ -7,7 +7,7 @@ import "bytes"
 
 function main(): void {
     var dir = "examples/build/tmp"
-    fs.ensure_dir_sync(dir)
+    fs.ensure_dir(dir)
     var path = fs.path_join(dir, "stream.txt")
 
     /* --- 1) 文件流写入：BufferedWriter 分批写，最后 flush 落盘 */
@@ -19,7 +19,7 @@ function main(): void {
     io.write_text(w, "gamma\n")
     w.flush()
     w.close()
-    print("size " + (string)fs.size_sync(path))
+    print("size " + (string)fs.size(path))
 
     /* --- 2) 文件流读取：BufferedReader + 按行流式读 */
     var r = new io.BufferedReader(fs.File.open(path), 4)
@@ -70,29 +70,29 @@ function main(): void {
 
     /* --- 7) 便捷函数：整文件文本读写、文件复制 */
     fs.write_text(fs.path_join(dir, "w.txt"), "x\ny\nz")
-    print("writeText " + (string)fs.size_sync(fs.path_join(dir, "w.txt")))
+    print("writeText " + (string)fs.size(fs.path_join(dir, "w.txt")))
     print("readText " + fs.read_text(fs.path_join(dir, "w.txt")).replace("\n", "/"))
     var src2 = fs.File.open(path)
     var cp = fs.File.create(fs.path_join(dir, "c2.txt"))
     print("copyFile " + (string)io.copy(src2, cp, 4))
     src2.close()
     cp.close()
-    print("lines " + (string)fs.line_count_sync(fs.path_join(dir, "c2.txt")))
+    print("lines " + (string)fs.line_count(fs.path_join(dir, "c2.txt")))
 
     /* --- 8) deinit 自动关闭：作用域结束即落盘；using 也可用于流 */
     writeAuto(fs.path_join(dir, "auto.txt"))
-    print("auto size " + (string)fs.size_sync(fs.path_join(dir, "auto.txt")))
+    print("auto size " + (string)fs.size(fs.path_join(dir, "auto.txt")))
     var firstLine = ""
     using s = fs.File.open(fs.path_join(dir, "auto.txt")) {
         firstLine = io.read_line(s)
     }
     print("using line " + firstLine)
 
-    fs.remove_sync(path)
-    fs.remove_sync(fs.path_join(dir, "copy.txt"))
-    fs.remove_sync(fs.path_join(dir, "w.txt"))
-    fs.remove_sync(fs.path_join(dir, "c2.txt"))
-    fs.remove_sync(fs.path_join(dir, "auto.txt"))
+    fs.remove(path)
+    fs.remove(fs.path_join(dir, "copy.txt"))
+    fs.remove(fs.path_join(dir, "w.txt"))
+    fs.remove(fs.path_join(dir, "c2.txt"))
+    fs.remove(fs.path_join(dir, "auto.txt"))
     print("cleaned")
 }
 

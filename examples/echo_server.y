@@ -61,7 +61,7 @@ function main(): void {
     })
 
     while true {
-        var st = l.acceptSync()
+        var st = l.accept()
         if st == nil {
             break
         }

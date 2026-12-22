@@ -2,7 +2,9 @@
 // YI 标准库 —— fs/ops
 // 文件工具（平台无关）：行数、按行读写、复制、目录创建。
 //
-// 全部接口都是同步的（*_sync 后缀；fs.y 提供非 _sync 的文本/二进制读写）：
+// 全部接口都是阻塞的（调用返回即完成），不再区分 *_sync 后缀：
+// 文本/二进制整体读写用 fs.y 的 read_text / write_text / append_text；
+// 元信息与底层读写（exists / remove / mkdir / size / list）由平台文件导出。
 //
 // 本文件的所有读写都是**流式**的：通过 File 按块（默认 8 KiB）读写，
 // 不把整个文件一次性读进内存。
@@ -15,9 +17,7 @@ export function chunk(): int {
     return 8192
 }
 
-/* ---------------------------------------------------------------- 同步实现 */
-
-export function read_or_sync(path: string, fallback: string): string {
+export function read_or(path: string, fallback: string): string {
     if !exists(path) {
         return fallback
     }
@@ -30,33 +30,9 @@ export function read_or_sync(path: string, fallback: string): string {
     return text
 }
 
-/* 是否存在（普通文件） */
-export function exists_sync(path: string): bool {
-    return exists(path)
-}
-
-/* 删除单个文件 */
-export function remove_sync(path: string): bool {
-    return remove(path)
-}
-
-/* 目录列表（换行分隔的文件名，已跳过 "." 与 ".."） */
-export function list_dir_sync(path: string): string {
-    return list(path)
-}
-
-/* 追加文本（内部按块写入，不整文件重写） */
-export function append_text_sync(path: string, text: string): void {
-    var f = File.append(path)
-    if !f.isOpen() {
-        return
-    }
-    f.appendText(text)
-    f.close()
-}
 
 /* 文本行数：末尾换行不计入空行（流式统计 '\n'，记住最后一个字节） */
-export function line_count_sync(path: string): int {
+export function line_count(path: string): int {
     var fs = File.open(path)
     if !fs.isOpen() {
         return 0
@@ -89,7 +65,7 @@ export function line_count_sync(path: string): int {
 }
 
 /* 按行读取（流式：跨块的半行会拼到下一块） */
-export function read_lines_sync(path: string): Vector<string> {
+export function read_lines(path: string): Vector<string> {
     var fs = File.open(path)
     if !fs.isOpen() {
         var empty: Vector<string> = []
@@ -101,7 +77,7 @@ export function read_lines_sync(path: string): Vector<string> {
 }
 
 /* 按行写出（用缓冲流，减少系统调用） */
-export function write_lines_sync(path: string, lines: Vector<string>): void {
+export function write_lines(path: string, lines: Vector<string>): void {
     var fs = File.create(path)
     if !fs.isOpen() {
         return
@@ -120,7 +96,7 @@ export function write_lines_sync(path: string, lines: Vector<string>): void {
 }
 
 /* 流式复制 */
-export function copy_sync(src: string, dst: string): bool {
+export function copy(src: string, dst: string): bool {
     if !exists(src) {
         return false
     }
@@ -140,7 +116,7 @@ export function copy_sync(src: string, dst: string): bool {
 }
 
 /* 创建目录（逐级），已存在视为成功 */
-export function ensure_dir_sync(path: string): bool {
+export function ensure_dir(path: string): bool {
     if path.length == 0 {
         return false
     }
@@ -167,7 +143,7 @@ export function ensure_dir_sync(path: string): bool {
 }
 
 /* 追加一行（自动补换行；走追加流） */
-export function append_line_sync(path: string, line: string): void {
+export function append_line(path: string, line: string): void {
     var fs = File.append(path)
     if !fs.isOpen() {
         return
@@ -178,43 +154,16 @@ export function append_line_sync(path: string, line: string): void {
     w.close()
 }
 
-/* 文本读写 */
-export function read_text_sync(path: string): string {
-    var f = File.open(path)
-    if !f.isOpen() {
-        return ""
-    }
-    var text = f.readText()
-    f.close()
-    return text
-}
-
-export function write_text_sync(path: string, text: string): void {
-    var f = File.create(path)
-    if !f.isOpen() {
-        return
-    }
-    f.writeText(text)
-    f.close()
-}
-
-export function size_sync(path: string): int {
-    if !exists(path) {
-        return 0
-    }
-    return size(path)
-}
-
 /* 移动文件：复制后删除源 */
-export function move_sync(src: string, dst: string): bool {
-    if !copy_sync(src, dst) {
+export function move(src: string, dst: string): bool {
+    if !copy(src, dst) {
         return false
     }
     return remove(src)
 }
 
 /* 只保留前 n 行重写文件（流式扫描，读到 n 行即停止累积） */
-export function head_sync(path: string, n: int): int {
+export function head(path: string, n: int): int {
     var fs = File.open(path)
     if !fs.isOpen() {
         return 0
@@ -259,12 +208,12 @@ export function head_sync(path: string, n: int): int {
         lines.add(tail)
     }
     fs.close()
-    write_lines_sync(path, lines)
+    write_lines(path, lines)
     return lines.length
 }
 
 /* 统计文件中某子串出现次数（流式：只保留 needle-1 字节跨块尾巴） */
-export function count_in_sync(path: string, needle: string): int {
+export function count_in(path: string, needle: string): int {
     if needle.length == 0 {
         return 0
     }

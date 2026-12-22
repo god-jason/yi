@@ -924,7 +924,7 @@ function baseNameOf(p: string): string {
 function buildOneUnit(sema: Sema, pf: Platform, bag: DiagBag, target: Target,
                       selfHosted: bool, unit: string, emitMain: bool,
                       outBase: string, tag: string, verbose: bool, leakCheck: bool,
-                      memLeak: bool): string {
+                      memLeak: bool, keepAsm: bool): string {
     var out: Vector<string> = []
     var be = new BackendTable().create(target.arch, target.os, out)
     var cg = new Cg(sema, emitMain, be, pf, out)
@@ -940,7 +940,11 @@ function buildOneUnit(sema: Sema, pf: Platform, bag: DiagBag, target: Target,
         return ""
     }
     var asmPath = outBase + "." + tag + ".s"
-    cg.writeTo(asmPath)
+    /* 汇编文本默认不落盘（自举规模下 38 万行，写盘还要多占一份内存/IO）：
+     * 汇编器直接吃内存里的行数组，只有 --keep / -v 需要保留 .s 供人看。 */
+    if keepAsm {
+        cg.writeTo(asmPath)
+    }
     var asm = new X64Asm(asmPath, out, bag)
     if !asm.assemble() {
         return ""
@@ -1143,7 +1147,7 @@ function buildUnits(sema: Sema, bag: DiagBag, o: Options, target: Target, selfHo
 
     /* 用户单元（永不缓存） */
     var userObj = buildOneUnit(sema, pf, bag, target, selfHosted, "", wantMain, tagBase, "user",
-                               o.verbose, o.leakCheck, o.memLeak)
+                               o.verbose, o.leakCheck, o.memLeak, o.keep)
     if userObj.length == 0 {
         os.exit(1)
     }
@@ -1178,7 +1182,7 @@ function buildUnits(sema: Sema, bag: DiagBag, o: Options, target: Target, selfHo
         }
         if !hit {
             objPath = buildOneUnit(sema, pf, bag, target, selfHosted, unit, false, tagBase, unit,
-                                   o.verbose, false, false)
+                                   o.verbose, false, false, o.keep)
             if objPath.length == 0 {
                 os.exit(1)
             }
@@ -1574,7 +1578,6 @@ function releaseSym(s: Sym): void {
     s.owner = nil
     s.ty = nil
     s.ret = nil
-    s.thunk = nil
     s.ovs = nil
     s.ptypes = []
     s.params = []

@@ -408,7 +408,7 @@ runtime 编进同一个单元、符号不加包前缀，提供 `Object`/`String`
 拼接工具）、容器 `Vector<T>` / `Set<T>` / `Map<K,V>` / `List<T>`、裸内存原语与启动代码。
 
 **命名约定**：包内**全局函数**一律 snake_case 且尽量不带包名前缀（如 `sqrt`、`parse_int`、
-`read_text_sync`）；**成员方法**一律 camelCase（如 `st.readLine()`、`zw.bytes()`）。
+`read_text`）；**成员方法**一律 camelCase（如 `st.readLine()`、`zw.bytes()`）。
 同一包里的多份文件（如 `compress/zip.y`、`crypto/sha256.y`、`encoding/json.y`）共享包级
 命名空间，因此用 `zip_*`、`sha256*`、`json_*` 前缀区分来源。
 
@@ -481,7 +481,7 @@ buf.length()
 | `Timer.sleep` | `sleep` | `os`（`env.y`） |
 | `os.argc/argv/getenv/getcwd/getpid/exit/exec/mkdir/setenv` | `argc` / `argv` / `getenv` / `getcwd` / `getpid` / `exit` / `exec` / `mkdir` / `setenv` | `os`（`env.y`） |
 | `os.平台信息相关` | `PLATFORM` / `ARCH`（编译器生成的常量）、`tempdir` / `homedir` / `args` | `runtime/const.y` + `os`（`env_<os>.y` / `prog.y`） |
-| `File.exists/readAll/writeText/appendText/remove/size/listDir` | `exists_sync` / `read_text_sync` / `write_text_sync` / `append_text_sync` / `remove_sync` / `size_sync` / `list_dir_sync` | `fs` |
+| `File.exists/readAll/writeText/appendText/remove/size/listDir` | `exists` / `read_text` / `write_text` / `append_text` / `remove` / `size` / `list` | `fs` |
 | `File.open/read/write/seek/close/flush`（句柄式） | `File.open/create/append/readWrite` + `read/write/seek/flush/close` | `fs` |
 | `File.readBytes/writeBytes` | `File.readAll()` / `File.write()` | `fs` |
 | `Memory.load/load8/store/store8/ptr/frame/asString` | `rt_mem_load` / `rt_mem_load8` / `rt_mem_store` / `rt_mem_store8` / `rt_mem_ptr` / `rt_mem_frame` / `rt_mem_as_string` | `runtime`（`mem.y`） |

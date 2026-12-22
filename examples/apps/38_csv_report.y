@@ -89,8 +89,8 @@ function main(): void {
         out = out + r.text() + "\n"
     }
     var path = "examples/build/tmp/report.csv"
-    fs.ensure_dir_sync("examples/build/tmp")
-    fs.write_text_sync(path, out)
-    print("写文件行数 " + (string)fs.line_count_sync(path))
-    print("文件里含研发 " + (string)(fs.read_or_sync(path, "").contains("研发")))
+    fs.ensure_dir("examples/build/tmp")
+    fs.write_text(path, out)
+    print("写文件行数 " + (string)fs.line_count(path))
+    print("文件里含研发 " + (string)(fs.read_or(path, "").contains("研发")))
 }

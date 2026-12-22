@@ -122,12 +122,12 @@ class TodoList {
         for t in this.tasks {
             lines.add(t.serialize())
         }
-        fs.write_lines_sync(path, lines)
+        fs.write_lines(path, lines)
     }
 
     load(path: string): void {
         this.tasks = []
-        var lines = fs.read_lines_sync(path)
+        var lines = fs.read_lines(path)
         var maxId = 0
         for line in lines {
             var cells = line.split("|")
@@ -167,10 +167,10 @@ function main(): void {
     }
 
     var dir = "examples/build/tmp"
-    fs.ensure_dir_sync(dir)
+    fs.ensure_dir(dir)
     var path = fs.path_join(dir, "todo.txt")
     list.save(path)
-    print("保存行数 " + (string)fs.line_count_sync(path))
+    print("保存行数 " + (string)fs.line_count(path))
 
     var other = new TodoList()
     other.load(path)

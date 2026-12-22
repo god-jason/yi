@@ -114,11 +114,6 @@ class Sym {
     var varargs: bool = false
     /* 匿名函数提升出来的合成函数（函数体已在 semaLambda 中检查过） */
     var is_lambda: bool = false
-    /* async function：调用点创建任务；thunk 是线程入口（ctx: int）: int */
-    var is_async: bool = false
-    var thunk: Sym
-    /* async 方法：thunk 的第 0 个上下文槽是接收者（this） */
-    var thunk_recv: bool = false
     /* 声明带 export：跨包（modules/<包> 之间）可见 */
     var exported: bool = false
     /* private：仅声明所在文件（顶层）或所在类（成员）可见 */
@@ -140,9 +135,6 @@ class Sym {
         this.ovs = nil
         this.varargs = false
         this.is_lambda = false
-        this.is_async = false
-        this.thunk = nil
-        this.thunk_recv = false
     }
 }
 
@@ -257,8 +249,6 @@ class Sema {
     /* 泛型单态化：实例表（mangled 名 → 函数符号）与待分析队列 */
     var insts: Map<string, Sym>
     var pending: Vector<Sym>
-    /* 正在分析 async 线程入口（thunk）内部：调用目标函数时不做任务包装 */
-    var in_thunk: bool = false
 
     var t_void: T
     var t_int: T
@@ -1382,14 +1372,11 @@ class Sema {
                     }
                 }
                 /* init：允许重复定义，入口在 main 之前按声明顺序调用。
-                 * 无参数、非 async；符号名按注册顺序唯一化（"." 不是合法标识符字符，
+                 * 无参数；符号名按注册顺序唯一化（"." 不是合法标识符字符，
                  * 因此不会与用户函数重名）。 */
                 if d.name == "init" {
                     if d.params.length > 0 {
                         this.err(d, "S0069", "init() 不能有参数")
-                    }
-                    if d.is_async {
-                        this.err(d, "S0069", "init() 不能声明为 async")
                     }
                     fs.cname = "init." + (string)this.funcs.length
                 }
@@ -1399,14 +1386,6 @@ class Sema {
                      * 库/运行时里的 export 只表示跨包可见，不进映像导出表，
                      * 这样同一份源码在不同输出名下的产物保持一致。 */
                     this.exports.add(fs)
-                }
-                if d.is_async {
-                    fs.is_async = true
-                    if d.tparams.length > 0 {
-                        this.err(d, "S0048", "async 泛型函数暂不支持（请先去掉类型参数）")
-                    } else {
-                        this.makeThunk(fs)
-                    }
                 }
                 this.declareGlobalName(d.pkg, d.name, fs)
             } else if d.kind == "extern" {
@@ -1921,10 +1900,6 @@ class Sema {
                 }
                 kc.methods.add(m)
                 kc.member_map[mem.name] = m
-                if mem.is_async {
-                    m.is_async = true
-                    this.makeMethodThunk(kc, m)
-                }
             }
         }
         kc.resolved = true
@@ -2378,17 +2353,9 @@ class Sema {
             return n.ty
         }
         if k == "await" {
-            /* await 任务：等待线程结束并取回结果（无线程平台即时完成） */
-            var at2 = this.semaExpr(n.a)
-            if at2 != nil && at2.kind == "task" {
-                if at2.elem == nil || at2.elem.kind == "void" {
-                    n.ty = this.t_void
-                } else {
-                    n.ty = at2.elem
-                }
-            } else {
-                n.ty = at2
-            }
+            /* async/await 尚未实现：只做诊断，按普通表达式继续检查 */
+            this.err(n, "S0048", "async/await 尚未实现（先按普通阻塞调用书写）")
+            n.ty = this.semaExpr(n.a)
             return n.ty
         }
         if k == "member" {
@@ -3271,11 +3238,6 @@ class Sema {
                     this.err(n, "S0021", "函数 '" + s.name + "' 需要 " + (string)s.ptypes.length +
                              " 个参数，实际 " + (string)n.params.length + " 个")
                 }
-                if s.is_async && !this.in_thunk {
-                    /* async 函数调用：结果是任务（上下文指针），await 时取结果 */
-                    n.ty = this.taskOf(s.ret)
-                    return n.ty
-                }
                 /* 泛型函数：按实参类型推断类型参数，形参/返回值按装箱值传 */
                 if s.decl != nil && s.decl.tparams.length > 0 {
                     var binds: Vector<T> = []
@@ -3439,10 +3401,6 @@ class Sema {
                         n.ptys.add(nil)
                     }
                     pi += 1
-                }
-                if m.is_async && !this.in_thunk {
-                    /* async 方法调用：结果同样是任务 */
-                    n.ty = this.taskOf(n.ty)
                 }
                 this.checkNarrArgs(n)
                 return n.ty
@@ -3969,253 +3927,6 @@ class Sema {
         return t
     }
 
-    /* ------------------------------------------------------- async / await */
-
-    /* 任务类型 Task<R>：运行期值是任务上下文指针 */
-    taskOf(t: T): T {
-        var tt = new T("task", "Task")
-        tt.elem = t
-        return tt
-    }
-
-    /* 合成 AST：运行时内存原语调用（mem.y 的 rt_mem_*）
-     * 上下文里的实参/结果都是裸 8 字节槽，需要按类型读/写。 */
-    memCall(name: string, args: Vector<Node>): Node {
-        var callN = new Node("call", 0, 0)
-        var fn = new Node("ident", 0, 0)
-        if name == "load" {
-            fn.name = "rt_mem_load"
-        } else if name == "store" {
-            fn.name = "rt_mem_store"
-        } else if name == "asString" {
-            fn.name = "rt_mem_as_string"
-        } else if name == "bitsF64" {
-            fn.name = "rt_mem_bits_f64"
-        } else if name == "f64Bits" {
-            fn.name = "rt_mem_f64_bits"
-        } else {
-            fn.name = name
-        }
-        callN.a = fn
-        callN.params = args
-        return callN
-    }
-
-    ctxIdent(line: int, col: int): Node {
-        var c = new Node("ident", line, col)
-        c.name = "zzctx"
-        return c
-    }
-
-    intLit(v: int): Node {
-        var n = new Node("int", 0, 0)
-        n.ival = v
-        return n
-    }
-
-    /* 为 async 函数生成线程入口：
-     *   function f$thunk(zzctx: int): int
-     * 上下文布局：[0]=线程句柄 [8]=结果 [16+8*i]=第 i 个实参
-     * 无线程平台由 runtime 的 rt_task_spawn 同步调用它。 */
-    makeThunk(fs: Sym): void {
-        var d = fs.decl
-        var fn = new Node("function", d.line, d.col)
-        fn.name = fs.name + "$thunk"
-        fn.pkg = d.pkg
-        fn.src = d.src
-        var cp = new Node("param", d.line, d.col)
-        cp.name = "zzctx"
-        cp.tref = new TypeRef("int")
-        fn.params.add(cp)
-        fn.tref = new TypeRef("int")
-        var body = new Node("block", d.line, d.col)
-        var names: Vector<string> = []
-        var i = 0
-        while i < d.params.length {
-            var pd = d.params[i]
-            var vd = new Node("var", pd.line, pd.col)
-            vd.op = "var"
-            vd.name = "zza" + (string)i
-            vd.tref = pd.tref
-            var ld = this.memCall("load", [this.ctxIdent(pd.line, pd.col),
-                                          this.intLit(16 + 8 * i)])
-            if fs.ptypes[i] != nil && fs.ptypes[i].kind == "float" {
-                vd.a = this.memCall("bitsF64", [ld])
-            } else if fs.ptypes[i] != nil && fs.ptypes[i].kind == "string" {
-                /* 字符串是指针：位直通，避免被当成数字格式化 */
-                vd.a = this.memCall("asString", [ld])
-            } else {
-                vd.a = ld
-            }
-            body.kids.add(vd)
-            names.add(vd.name)
-            i += 1
-        }
-        var callN = new Node("call", d.line, d.col)
-        var cid = new Node("ident", d.line, d.col)
-        if fs.pkg.length > 0 {
-            cid.name = fs.pkg + "." + fs.name
-        } else {
-            cid.name = fs.name
-        }
-        callN.a = cid
-        for nm in names {
-            var an = new Node("ident", d.line, d.col)
-            an.name = nm
-            callN.params.add(an)
-        }
-        if fs.ret == nil || fs.ret.kind == "void" {
-            var stv = new Node("exprstmt", d.line, d.col)
-            stv.a = callN
-            body.kids.add(stv)
-        } else {
-            var rv = new Node("var", d.line, d.col)
-            rv.op = "var"
-            rv.name = "zzr"
-            rv.a = callN
-            body.kids.add(rv)
-            var st = new Node("exprstmt", d.line, d.col)
-            var val = new Node("ident", d.line, d.col)
-            val.name = "zzr"
-            if fs.ret != nil && fs.ret.kind == "float" {
-                st.a = this.memCall("store", [this.ctxIdent(d.line, d.col), this.intLit(8),
-                                              this.memCall("f64Bits", [val])])
-            } else {
-                st.a = this.memCall("store", [this.ctxIdent(d.line, d.col), this.intLit(8),
-                                              val])
-            }
-            body.kids.add(st)
-        }
-        var ret = new Node("return", d.line, d.col)
-        ret.a = this.intLit(0)
-        body.kids.add(ret)
-        fn.a = body
-        var ts = new Sym(fn.name, "func")
-        ts.pkg = d.pkg
-        ts.decl = fn
-        var tps: Vector<T> = []
-        tps.add(this.t_int)
-        ts.ptypes = tps
-        ts.ret = this.t_int
-        fs.thunk = ts
-        this.funcs.add(ts)
-        this.pending.add(ts)
-        this.prog.kids.add(fn)
-    }
-
-    /* 为 async 方法生成线程入口：
-     *   function <方法名>$thunk(zzctx: int): int
-     * 实例方法的上下文布局：[0]=线程句柄 [8]=结果 [16]=接收者 [24+8*i]=第 i 个实参
-     * 静态方法没有接收者，布局与顶层 async 函数一致。 */
-    makeMethodThunk(kc: KClass, m: Sym): void {
-        var d = m.decl
-        if kc.tparams.length > 0 {
-            this.err(d, "S0048", "泛型类的 async 方法暂不支持（请先去掉类类型参数）")
-            return
-        }
-        var isStatic = m.is_static
-        var fn = new Node("function", d.line, d.col)
-        fn.name = d.name + "$thunk"
-        fn.pkg = kc.pkg
-        fn.src = d.src
-        var cp = new Node("param", d.line, d.col)
-        cp.name = "zzctx"
-        cp.tref = new TypeRef("int")
-        fn.params.add(cp)
-        fn.tref = new TypeRef("int")
-        var body = new Node("block", d.line, d.col)
-        var argBase = 16
-        if !isStatic {
-            /* var zzthis: Cls = (rt_mem_load(zzctx, 16) as Cls) */
-            var tv = new Node("var", d.line, d.col)
-            tv.op = "var"
-            tv.name = "zzthis"
-            tv.tref = new TypeRef(kc.name)
-            var castN = new Node("as", d.line, d.col)
-            castN.a = this.memCall("load", [this.ctxIdent(d.line, d.col), this.intLit(16)])
-            castN.tref = new TypeRef(kc.name)
-            tv.a = castN
-            body.kids.add(tv)
-            argBase = 24
-        }
-        var names: Vector<string> = []
-        var i = 0
-        while i < d.params.length {
-            var pd = d.params[i]
-            var vd = new Node("var", pd.line, pd.col)
-            vd.op = "var"
-            vd.name = "zza" + (string)i
-            vd.tref = pd.tref
-            var ld = this.memCall("load", [this.ctxIdent(pd.line, pd.col),
-                                          this.intLit(argBase + 8 * i)])
-            if m.ptypes[i] != nil && m.ptypes[i].kind == "float" {
-                vd.a = this.memCall("bitsF64", [ld])
-            } else if m.ptypes[i] != nil && m.ptypes[i].kind == "string" {
-                vd.a = this.memCall("asString", [ld])
-            } else {
-                vd.a = ld
-            }
-            body.kids.add(vd)
-            names.add(vd.name)
-            i += 1
-        }
-        /* 调用目标：实例方法 zzthis.m(...)，静态方法 Cls.m(...) */
-        var callN = new Node("call", d.line, d.col)
-        var mbr = new Node("member", d.line, d.col)
-        mbr.name = d.name
-        var baseN = new Node("ident", d.line, d.col)
-        if isStatic {
-            baseN.name = kc.name
-        } else {
-            baseN.name = "zzthis"
-        }
-        mbr.a = baseN
-        callN.a = mbr
-        for nm in names {
-            var an = new Node("ident", d.line, d.col)
-            an.name = nm
-            callN.params.add(an)
-        }
-        if m.ret == nil || m.ret.kind == "void" {
-            var stv = new Node("exprstmt", d.line, d.col)
-            stv.a = callN
-            body.kids.add(stv)
-        } else {
-            var rv = new Node("var", d.line, d.col)
-            rv.op = "var"
-            rv.name = "zzr"
-            rv.a = callN
-            body.kids.add(rv)
-            var st = new Node("exprstmt", d.line, d.col)
-            var val = new Node("ident", d.line, d.col)
-            val.name = "zzr"
-            if m.ret.kind == "float" {
-                st.a = this.memCall("store", [this.ctxIdent(d.line, d.col), this.intLit(8),
-                                              this.memCall("f64Bits", [val])])
-            } else {
-                st.a = this.memCall("store", [this.ctxIdent(d.line, d.col), this.intLit(8),
-                                              val])
-            }
-            body.kids.add(st)
-        }
-        var ret = new Node("return", d.line, d.col)
-        ret.a = this.intLit(0)
-        body.kids.add(ret)
-        fn.a = body
-        var ts = new Sym(fn.name, "func")
-        ts.pkg = kc.pkg
-        ts.decl = fn
-        var tps: Vector<T> = []
-        tps.add(this.t_int)
-        ts.ptypes = tps
-        ts.ret = this.t_int
-        m.thunk = ts
-        m.thunk_recv = !isStatic
-        this.funcs.add(ts)
-        this.pending.add(ts)
-        this.prog.kids.add(fn)
-    }
-
     /* 泛型单态化（实例化） */
 
     /* 类型实参编码成符号名安全的片段：i=int s=string a=Vector m=Map … */
@@ -4339,7 +4050,6 @@ class Sema {
         c.pkg = n.pkg
         c.count = n.count
         c.ovr = n.ovr
-        c.is_async = n.is_async
         c.is_weak = n.is_weak
         c.src = n.src
         c.tref = this.cloneTref(n.tref, tps, binds)
@@ -4453,8 +4163,6 @@ class Sema {
         this.cur_ret = s.ret
         var savedFnSrc = this.cur_src
         this.cur_src = d.src
-        var savedInThunk = this.in_thunk
-        this.in_thunk = s.name.endsWith("$thunk")
         this.cur_tparams = d.tparams
         this.cur_wheres = new Map<string, KClass>()
         if d.where_tps != nil {
@@ -4489,7 +4197,6 @@ class Sema {
         this.popScope()
         d.extra = this.local_count
         this.cur_fn = nil
-        this.in_thunk = savedInThunk
         this.cur_pkg = savedPkg
         this.cur_src = savedFnSrc
     }
