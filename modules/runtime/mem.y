@@ -1,16 +1,9 @@
 // ============================================================================
 // YI 运行时（YI 语言实现）—— 内存
 //
-// 1) 裸内存接口（原 `Memory` 内建已删除）：编译器把这些函数**直接内联成机器
-//    指令**（load/store/位模式转换），函数体只用于声明签名，运行期不会被调用。
-//      rt_mem_load(base, off)     读 8 字节
-//      rt_mem_load8(base, off)    读 1 字节（无符号）
-//      rt_mem_store(base, off, v) 写 8 字节
-//      rt_mem_store8(base, off, v)写 1 字节
-//      rt_mem_f64_bits(v) / rt_mem_bits_f64(b)   浮点位模式互转
-//      rt_mem_as_string(v)        地址/句柄 → 字符串引用（位直通）
-//      rt_mem_ptr(v)              任意 8 字节值（闭包 env/函数值）→ 整数
-//      rt_mem_frame()             当前帧指针（异常回溯用）
+// 1) 裸内存读写直接用语言级指针语法（`*(Ptr<int>)(addr)` / `*(Ptr<byte>)(addr)`、
+//    `&x` 取地址），不再经过编译器内建函数。字符串视图 `rt_mem_as_string`
+//    （地址 → 字符串引用，位直通）仍由编译器内联成"原样传递"。
 //
 // 2) 内存原语 memcpy / memset / memcmp / strlen：纯 YI 实现（不依赖 C 库），
 //    与 C 库同名同签名，8 字节一块搬运、尾字节逐字节。
@@ -28,38 +21,20 @@
 
 import "os"
 
-export function rt_mem_load(base: int, off: int): int {
-    return 0
-}
-
-export function rt_mem_load8(base: int, off: int): int {
-    return 0
-}
-
-export function rt_mem_store(base: int, off: int, v: int): void {
-}
-
-export function rt_mem_store8(base: int, off: int, v: int): void {
-}
-
-export function rt_mem_f64_bits(v: float): int {
-    return 0
-}
-
-export function rt_mem_bits_f64(b: int): float {
-    return 0.0
-}
-
 export function rt_mem_as_string(v: int): string {
     return nil
 }
 
-export function rt_mem_ptr(v: any): int {
-    return 0
-}
-
-export function rt_mem_frame(): int {
-    return 0
+/* 浮点值的 64 位位模式（普通函数，用指针语法按存储重新解释）。
+ * 只剩这一个名字：编译器源码 asm_*.y 写 .double 时要取位模式，而它们同时
+ * 还要被 stage-0（bootstrap/by.exe，C 实现）编译，stage-0 把 rt_mem_f64_bits
+ * 登记成内建直接内联（见 bootstrap/src/sema.c），名字不能变。
+ * 新编译器不再把它当原语：这里是普通函数调用。
+ * 反向转换（位模式 → 浮点）用 strconv.bits_f64。 */
+export function rt_mem_f64_bits(f: float): int {
+    var v: float = f
+    var p: Ptr<int> = (Ptr<int>)&v
+    return *p
 }
 
 /* ---------------------------------------------------------------- C 库同名原语 */
@@ -67,11 +42,11 @@ export function rt_mem_frame(): int {
 export function memcpy(dst: int, src: int, n: int): int {
     var i = 0
     while i + 8 <= n {
-        rt_mem_store(dst + i, 0, rt_mem_load(src + i, 0))
+        *((Ptr<int>)((int)(dst + i) + 0)) = *((Ptr<int>)((int)(src + i) + 0))
         i += 8
     }
     while i < n {
-        rt_mem_store8(dst + i, 0, rt_mem_load8(src, i))
+        *((Ptr<byte>)((int)(dst + i) + 0)) = *((Ptr<byte>)((int)src + i))
         i += 1
     }
     return dst
@@ -89,11 +64,11 @@ export function memset(dst: int, v: int, n: int): int {
     w = w | (b << 48)
     w = w | (b << 56)
     while i + 8 <= n {
-        rt_mem_store(dst + i, 0, w)
+        *((Ptr<int>)((int)(dst + i) + 0)) = w
         i += 8
     }
     while i < n {
-        rt_mem_store8(dst + i, 0, b)
+        *((Ptr<byte>)((int)(dst + i) + 0)) = b
         i += 1
     }
     return dst
@@ -102,8 +77,8 @@ export function memset(dst: int, v: int, n: int): int {
 export function memcmp(a: int, b: int, n: int): int {
     var i = 0
     while i < n {
-        var ca = rt_mem_load8(a, i)
-        var cb = rt_mem_load8(b, i)
+        var ca = *((Ptr<byte>)((int)a + i))
+        var cb = *((Ptr<byte>)((int)b + i))
         if ca < cb {
             return -1
         }
@@ -117,10 +92,10 @@ export function memcmp(a: int, b: int, n: int): int {
 
 export function strlen(s: int): int {
     var i = 0
-    var c = rt_mem_load8(s, i)
+    var c = *((Ptr<byte>)((int)s + i))
     while c != 0 {
         i += 1
-        c = rt_mem_load8(s, i)
+        c = *((Ptr<byte>)((int)s + i))
     }
     return i
 }
@@ -138,7 +113,7 @@ export function mem_put_num(buf: int, at: int, v: int, width: int): int {
     }
     while div > 0 {
         var d = v / div
-        rt_mem_store8(buf, p, 48 + (d - (d / 10) * 10))
+        *((Ptr<byte>)((int)buf + p)) = 48 + (d - (d / 10) * 10)
         p += 1
         v = v - d * div
         div = div / 10
@@ -146,9 +121,9 @@ export function mem_put_num(buf: int, at: int, v: int, width: int): int {
     return p
 }
 
-/* 读 32 位有符号字段（rt_mem_load 是 8 字节读，C 结构体字段只占 4 字节） */
+/* 读 32 位有符号字段（8 字节整读会带出相邻字段，C 结构体字段只占 4 字节） */
 export function mem_ld32(p: int, off: int): int {
-    var v = rt_mem_load(p, off) & 4294967295
+    var v = *((Ptr<int>)((int)p + off)) & 4294967295
     if v > 2147483647 {
         return v - 4294967296
     }
@@ -213,7 +188,7 @@ function rt_free_tab_init(): void {
     }
     var i = 0
     while i < 16 {
-        rt_mem_store(t, i * 8, 0)
+        *((Ptr<int>)((int)t + (i * 8))) = 0
         i += 1
     }
     g_free_tab = t
@@ -258,10 +233,10 @@ export function rt_alloc(n: int): int {
     var base = 0
     if cls >= 0 {
         var sz = rt_class_size(cls)
-        var head = rt_mem_load(g_free_tab, cls * 8)
+        var head = *((Ptr<int>)((int)g_free_tab + (cls * 8)))
         if head != 0 {
             base = head
-            rt_mem_store(g_free_tab, cls * 8, rt_mem_load(base, 8))
+            *((Ptr<int>)((int)g_free_tab + (cls * 8))) = *((Ptr<int>)((int)base + 8))
             g_free_hits += 1
         } else {
             if g_bump == 0 || g_bump + sz > g_bump_end {
@@ -270,7 +245,7 @@ export function rt_alloc(n: int): int {
             base = g_bump
             g_bump = base + sz
         }
-        rt_mem_store(base, 0, cls)
+        *((Ptr<int>)((int)base + 0)) = cls
         g_live_bytes += sz
     } else {
         /* 超大块：单独向平台申请；长度记在旁表里，释放时归还平台层 */
@@ -279,7 +254,7 @@ export function rt_alloc(n: int): int {
             os.write_stdout("yi: out of memory\n")
             os.exit(2)
         }
-        rt_mem_store(base, 0, -1)
+        *((Ptr<int>)((int)base + 0)) = -1
         rt_big_put(base, total)
         g_live_bytes += total
         g_mem_big += 1
@@ -291,7 +266,7 @@ export function rt_alloc(n: int): int {
         }
     }
     /* 头 +8 写块标记：释放时校验，可挡住内部指针与重复释放 */
-    rt_mem_store(base, 8, RT_BLOCK_MAGIC)
+    *((Ptr<int>)((int)base + 8)) = RT_BLOCK_MAGIC
     g_mem_calls += 1
     g_mem_bytes += need
     if g_memleak != 0 {
@@ -336,8 +311,8 @@ export function rt_free(p: int): void {
     if base < g_heap_lo || base >= g_heap_hi + 65536 {
         return
     }
-    var cls = rt_mem_load(base, 0)
-    if rt_mem_load(base, 8) != RT_BLOCK_MAGIC && rt_mem_load(base, 8) != RT_OBJ_MAGIC {
+    var cls = *((Ptr<int>)((int)base + 0))
+    if *((Ptr<int>)((int)base + 8)) != RT_BLOCK_MAGIC && *((Ptr<int>)((int)base + 8)) != RT_OBJ_MAGIC {
         return
     }
     /* 超大块（cls = -1）：以前直接丢弃，等于所有 >64KiB 缓冲永不回收 */
@@ -367,14 +342,14 @@ export function rt_free(p: int): void {
          * 用后释放会稳定读到垃圾值，便于复现和定位；只在排查时打开。 */
         var pz = 0
         while pz + 8 <= sz {
-            rt_mem_store(p, pz, 0xDDDDDDDD)
+            *((Ptr<int>)((int)p + pz)) = 0xDDDDDDDD
             pz += 8
         }
         return
     }
     os.heap_lock()
-    rt_mem_store(base, 8, rt_mem_load(g_free_tab, cls * 8))
-    rt_mem_store(g_free_tab, cls * 8, base)
+    *((Ptr<int>)((int)base + 8)) = *((Ptr<int>)((int)g_free_tab + (cls * 8)))
+    *((Ptr<int>)((int)g_free_tab + (cls * 8))) = base
     if g_live_bytes >= sz {
         g_live_bytes -= sz
     } else {
@@ -412,9 +387,9 @@ function rt_big_rehash(oldTab: int, oldCap: int): void {
     g_big_tomb = 0
     var i = 0
     while i < oldCap {
-        var b = rt_mem_load(oldTab, i * 16)
+        var b = *((Ptr<int>)((int)oldTab + (i * 16)))
         if b > 0 {
-            rt_big_put(b, rt_mem_load(oldTab, i * 16 + 8))
+            rt_big_put(b, *((Ptr<int>)((int)oldTab + (i * 16 + 8))))
         }
         i += 1
     }
@@ -429,13 +404,13 @@ function rt_big_put(base: int, sz: int): void {
     var i = 0
     while i < g_big_cap {
         var slot = (h + i) & mask
-        var b = rt_mem_load(g_big_tab, slot * 16)
+        var b = *((Ptr<int>)((int)g_big_tab + (slot * 16)))
         if b == 0 || b == -1 {
             if b == -1 {
                 g_big_tomb -= 1
             }
-            rt_mem_store(g_big_tab, slot * 16, base)
-            rt_mem_store(g_big_tab, slot * 16 + 8, sz)
+            *((Ptr<int>)((int)g_big_tab + (slot * 16))) = base
+            *((Ptr<int>)((int)g_big_tab + (slot * 16 + 8))) = sz
             g_big_num += 1
             return
         }
@@ -453,14 +428,14 @@ function rt_big_take(base: int): int {
     var i = 0
     while i < g_big_cap {
         var slot = (h + i) & mask
-        var b = rt_mem_load(g_big_tab, slot * 16)
+        var b = *((Ptr<int>)((int)g_big_tab + (slot * 16)))
         if b == 0 {
             return 0
         }
         if b == base {
-            var sz = rt_mem_load(g_big_tab, slot * 16 + 8)
-            rt_mem_store(g_big_tab, slot * 16, -1)
-            rt_mem_store(g_big_tab, slot * 16 + 8, 0)
+            var sz = *((Ptr<int>)((int)g_big_tab + (slot * 16 + 8)))
+            *((Ptr<int>)((int)g_big_tab + (slot * 16))) = -1
+            *((Ptr<int>)((int)g_big_tab + (slot * 16 + 8))) = 0
             g_big_num -= 1
             g_big_tomb += 1
             return sz

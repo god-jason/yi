@@ -42,22 +42,22 @@ export class Object {
 export function rt_new_object(desc: int): int {
     var sz = 32
     if desc != 0 {
-        sz = rt_mem_load(desc, 24)
+        sz = *((Ptr<int>)((int)desc + 24))
     }
     if sz < 24 {
         sz = 32
     }
     var p = rt_alloc(sz)
-    rt_mem_store(p, 0, desc)
-    rt_mem_store(p, 8, 1)
-    rt_mem_store(p, 16, 0)
+    *((Ptr<int>)((int)p + 0)) = desc
+    *((Ptr<int>)((int)p + 8)) = 1
+    *((Ptr<int>)((int)p + 16)) = 0
     /* 字段清零：块可能来自空闲链表（里面有上一个对象的残值），
      * 字段赋值会"释放旧值"，残值被当成对象指针释放就会误杀别的对象。 */
     if sz > 24 {
         memset(p + 24, 0, sz - 24)
     }
     /* 标记为"对象块"：rt_retain/rt_release 只认这个标记 */
-    rt_mem_store(p - 16, 8, RT_OBJ_MAGIC)
+    *((Ptr<int>)((int)(p - 16) + 8)) = RT_OBJ_MAGIC
     /* --memleak：登记描述符，泄漏报告据此安全打印类名 */
     if g_memleak != 0 && desc != 0 {
         rt_desc_add(desc)
@@ -76,5 +76,5 @@ function rt_is_obj(o: int): bool {
     if base < g_heap_lo || base >= g_heap_hi {
         return false
     }
-    return rt_mem_load(base, 8) == RT_OBJ_MAGIC
+    return *((Ptr<int>)((int)base + 8)) == RT_OBJ_MAGIC
 }

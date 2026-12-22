@@ -192,13 +192,18 @@ codegen.y（AST → 抽象操作）
 
 语言级指针语法（`&x` / `*p` / `p[i]` / `p.f` / `p ± n` / `sizeof(T)`）跨语义与代码生成两层实现。
 
-### 8.1 底层原语（运行时）
+### 8.1 内存读写方式
 
-`modules/runtime/mem.y` 的 `rt_mem_load(base, off)` / `rt_mem_load8` / `rt_mem_store` /
-`rt_mem_store8` / `rt_mem_f64_bits` / `rt_mem_bits_f64` / `rt_mem_as_string` /
-`rt_mem_ptr` / `rt_mem_frame` 是裸内存接口：编译器把这些函数**直接内联成机器指令**
-（load/store/位模式转换），函数体只用于声明签名，运行期不会被调用（`sema.y` 的
-`intrinsicCname` 把它们登记为 `builtin`）。
+裸内存读写一律用语言级指针语法完成，运行时**不再提供** `rt_mem_load/load8/store/
+store8/ptr/frame` 这类原语：读 `*((Ptr<int>)addr)`、写 `*((Ptr<byte>)addr) = b`、
+指针 ↔ 整数用 `(int)p` / `(Ptr<T>)addr`（见 8.2、8.5）。
+
+`modules/runtime/mem.y` 只剩一个仍由编译器内联的入口：
+
+| 名字 | 处理 |
+| --- | --- |
+| `rt_mem_as_string(addr)` | 地址 → 字符串引用（位直通，不做拷贝与校验），`sema.y` 的 `intrinsicCname` 登记为 `yi_mem_asstr` |
+| `rt_mem_f64_bits(f)` | 普通函数（函数体就是 `*((Ptr<int>)&f)`）。编译器源码 `asm_*.y` 写 `.double` 时要取位模式，而它们还要被 stage-0（`bootstrap/by.exe`）编译，stage-0 侧按内建内联，故保留同名普通实现；反向转换用 `strconv.bits_f64` |
 
 ### 8.2 取地址与解引用
 
@@ -226,8 +231,8 @@ codegen.y（AST → 抽象操作）
 
 ### 8.5 指针与整数互转
 
-`(int)p` → `rt_mem_ptr`（任意 8 字节值取整数）；`(Ptr<T>)addr` 是纯位直通的 cast，
-不生成任何检查或转换指令。
+`(int)p` 是纯位直通的 cast（指针值当整数用，不再经过 `rt_mem_ptr`）；`(Ptr<T>)addr`
+同样位直通，不生成任何检查或转换指令。
 
 ### 8.6 unsafe 语义
 
@@ -247,7 +252,7 @@ codegen.y（AST → 抽象操作）
 | `const.y` | 目标常量 `PLATFORM`/`ARCH`（编译器注入初值） |
 | `object.y` | 对象基类 `Object`（所有类隐式继承：`toString/typeName/equals`）+ 对象分配 `rt_new_object`（按描述符 size 分配、字段清零、打对象块标记）+ `rt_is_obj`（指针是否为对象块起点，ARC 用） |
 | `string.y` | 字符串类 `String`（构造/比较/拼接/查找/解析/格式化，原 `rt_string_*` 已并入） |
-| `mem.y` | 裸内存原语 `rt_mem_load/load8/store/store8/f64_bits/bits_f64/as_string/ptr/frame`（编译器直接内联成指令）+ 堆分配器 `rt_alloc/rt_free` + `memcpy/memset/memcmp/strlen`（纯 YI）+ 小工具 `mem_put_num`（十进制补零写入缓冲）/`mem_ld32`（读 C 结构体 32 位有符号字段） |
+| `mem.y` | 内存工具：字符串视图 `rt_mem_as_string`（编译器内联为位直通）、浮点位模式 `rt_mem_f64_bits`（普通函数，stage-0 兼容名）+ 堆分配器 `rt_alloc/rt_free` + `memcpy/memset/memcmp/strlen`（纯 YI）+ 小工具 `mem_put_num`（十进制补零写入缓冲）/`mem_ld32`（读 C 结构体 32 位有符号字段）。裸内存读写直接用指针语法，不再有 `rt_mem_load/store/...` 原语 |
 | `any.y` | `any` 的装箱值类 `Any`（实例方法：`tag/value/set/copy/setAuto/text/isNil`）+ 全局 `rt_nil_box` |
 | `modules/reflect/type.y`（基础库） | 类型与标签：`Kind`/`Off`/`Tag`/`MetaTag` 枚举、`rt_kind_name`、类型/接口判定（`rt_itab`/`rt_is_instance`/`rt_box_*`/`rt_any_*`/`rt_type_name`） |
 | `gc.y` | 引用计数回收（ARC）：`rt_retain`/`rt_release`/`rt_destroy`、自检统计 `g_arc_*`（`g_arc_free` 默认 1 = 归零即回收，`YI_ARC=0` 关闭） |
@@ -311,6 +316,7 @@ file:line:col: error[CODE]: message
   --test             启用 test 块
   --leak-check       目标程序退出前打印内存分配统计
   --memleak          检测内存泄漏
+  --arc-off          生成的程序在入口关闭逐点回收（编译器自身构建用）
   --keep             保留 .s/.o 中间文件
   -v, --verbose      显示过程
   --version          显示版本

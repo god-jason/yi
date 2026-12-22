@@ -14,19 +14,19 @@
 
 /* 装箱值相等：tag 必须相同；引用值先比地址，字符串再按内容比 */
 export function rt_coll_same_box(a: int, b: int): bool {
-    var ta = rt_mem_load(a, 0)
-    var tb = rt_mem_load(b, 0)
+    var ta = *((Ptr<int>)((int)a + 0))
+    var tb = *((Ptr<int>)((int)b + 0))
     if ta != tb {
         return false
     }
-    var va = rt_mem_load(a, 8)
-    var vb = rt_mem_load(b, 8)
+    var va = *((Ptr<int>)((int)a + 8))
+    var vb = *((Ptr<int>)((int)b + 8))
     if va == vb {
         return true
     }
     if ta == reflect.Tag.Ref && va != 0 && vb != 0 &&
-       rt_mem_load(va, reflect.Off.Kind) == reflect.Kind.String &&
-       rt_mem_load(vb, reflect.Off.Kind) == reflect.Kind.String {
+       *((Ptr<int>)((int)va + reflect.Off.Kind)) == reflect.Kind.String &&
+       *((Ptr<int>)((int)vb + reflect.Off.Kind)) == reflect.Kind.String {
         var sa = rt_mem_as_string(va)
         var sb = rt_mem_as_string(vb)
         return sa.equals(sb)
@@ -36,12 +36,12 @@ export function rt_coll_same_box(a: int, b: int): bool {
 
 /* 字符串对象 → FNV-1a（按 UTF-8 字节） */
 export function rt_coll_hash_str(s: int): int {
-    var n = rt_mem_load(s, reflect.Off.Len)
-    var d = rt_mem_load(s, reflect.Off.Data)
+    var n = *((Ptr<int>)((int)s + reflect.Off.Len))
+    var d = *((Ptr<int>)((int)s + reflect.Off.Data))
     var h = 2166136261
     var i = 0
     while i < n {
-        h = (h * 16777619) + rt_mem_load8(d, i)
+        h = (h * 16777619) + *((Ptr<byte>)((int)d + i))
         i += 1
     }
     return h
@@ -49,13 +49,13 @@ export function rt_coll_hash_str(s: int): int {
 
 /* 装箱值 → 哈希：nil 为 0，字符串按内容，其余按载荷混合 */
 export function rt_coll_hash_box(b: int): int {
-    var t = rt_mem_load(b, 0)
-    var v = rt_mem_load(b, 8)
+    var t = *((Ptr<int>)((int)b + 0))
+    var v = *((Ptr<int>)((int)b + 8))
     if t == reflect.Tag.Nil {
         return 0
     }
     if t == reflect.Tag.Ref {
-        if v != 0 && rt_mem_load(v, reflect.Off.Kind) == reflect.Kind.String {
+        if v != 0 && *((Ptr<int>)((int)v + reflect.Off.Kind)) == reflect.Kind.String {
             return rt_coll_hash_str(v)
         }
         return v
@@ -71,8 +71,8 @@ export function rt_coll_retain_box(b: int): void {
     if b == 0 {
         return
     }
-    if rt_mem_load(b, 0) == reflect.Tag.Ref {
-        rt_retain(rt_mem_load(b, 8))
+    if *((Ptr<int>)((int)b + 0)) == reflect.Tag.Ref {
+        rt_retain(*((Ptr<int>)((int)b + 8)))
     }
 }
 
@@ -80,8 +80,8 @@ export function rt_coll_release_box(b: int): void {
     if b == 0 {
         return
     }
-    if rt_mem_load(b, 0) == reflect.Tag.Ref {
-        rt_release(rt_mem_load(b, 8))
+    if *((Ptr<int>)((int)b + 0)) == reflect.Tag.Ref {
+        rt_release(*((Ptr<int>)((int)b + 8)))
     }
 }
 
@@ -97,6 +97,6 @@ export function rt_coll_release_range(base: int, n: int): void {
 /* ---------------------------------------------------- 裸装箱复制（16 字节）
  * 容器内部的元素槽是裸指针，直接按两字复制，不经过 Any 方法调用。 */
 export function coll_box_copy(dst: int, src: int): void {
-    rt_mem_store(dst, 0, rt_mem_load(src, 0))
-    rt_mem_store(dst, 8, rt_mem_load(src, 8))
+    *((Ptr<int>)((int)dst + 0)) = *((Ptr<int>)((int)src + 0))
+    *((Ptr<int>)((int)dst + 8)) = *((Ptr<int>)((int)src + 8))
 }

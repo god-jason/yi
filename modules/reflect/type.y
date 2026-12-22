@@ -103,18 +103,18 @@ export function rt_itab(obj: int, ifaceId: int): int {
     if obj == 0 {
         return 0
     }
-    var t = rt_mem_load(obj, 0)
+    var t = *((Ptr<int>)((int)obj + 0))
     while t != 0 {
-        var cnt = rt_mem_load(t, 40)
-        var arr = rt_mem_load(t, 48)
+        var cnt = *((Ptr<int>)((int)t + 40))
+        var arr = *((Ptr<int>)((int)t + 48))
         var i = 0
         while i < cnt {
-            if rt_mem_load(arr, i * 16) == ifaceId {
-                return rt_mem_load(arr, i * 16 + 8)
+            if *((Ptr<int>)((int)arr + (i * 16))) == ifaceId {
+                return *((Ptr<int>)((int)arr + (i * 16 + 8)))
             }
             i += 1
         }
-        t = rt_mem_load(t, 16)
+        t = *((Ptr<int>)((int)t + 16))
     }
     return 0
 }
@@ -124,13 +124,13 @@ export function rt_is_instance(obj: int, desc: int): int {
     if obj == 0 || desc == 0 {
         return 0
     }
-    var t = rt_mem_load(obj, 0)
+    var t = *((Ptr<int>)((int)obj + 0))
     var n = 0
     while t != 0 && n < 512 {
         if t == desc {
             return 1
         }
-        t = rt_mem_load(t, 16)
+        t = *((Ptr<int>)((int)t + 16))
         n += 1
     }
     return 0
@@ -142,10 +142,10 @@ export function rt_box_is_instance(b: int, desc: int): int {
     if b == 0 {
         return 0
     }
-    if rt_mem_load(b, 0) != Tag.Ref {
+    if *((Ptr<int>)((int)b + 0)) != Tag.Ref {
         return 0
     }
-    return rt_is_instance(rt_mem_load(b, 8), desc)
+    return rt_is_instance(*((Ptr<int>)((int)b + 8)), desc)
 }
 
 /* 装箱值的接口判定（类型参数） */
@@ -153,10 +153,10 @@ export function rt_box_is_iface(b: int, ifaceId: int): int {
     if b == 0 {
         return 0
     }
-    if rt_mem_load(b, 0) != Tag.Ref {
+    if *((Ptr<int>)((int)b + 0)) != Tag.Ref {
         return 0
     }
-    var obj = rt_mem_load(b, 8)
+    var obj = *((Ptr<int>)((int)b + 8))
     if obj == 0 {
         return 0
     }
@@ -187,9 +187,9 @@ export function rt_any_is_iface(v: int, ifaceId: int): int {
 
 /* 对象头里的类型描述符名字（用户类打印用） */
 export function rt_type_name(o: int): int {
-    var t = rt_mem_load(o, 0)
+    var t = *((Ptr<int>)((int)o + 0))
     if t == 0 {
         return 0
     }
-    return rt_mem_load(t, 32)
+    return *((Ptr<int>)((int)t + 32))
 }

@@ -54,8 +54,8 @@ export class Vector<T> {
         }
         /* 元素就是 16 字节装箱值：直接搬两个 8 字节字，省掉一次函数调用 */
         var e = this.data + this.len * 16
-        rt_mem_store(e, 0, rt_mem_load(v, 0))
-        rt_mem_store(e, 8, rt_mem_load(v, 8))
+        *((Ptr<int>)((int)e + 0)) = *((Ptr<int>)((int)v + 0))
+        *((Ptr<int>)((int)e + 8)) = *((Ptr<int>)((int)v + 8))
         this.len += 1
         /* 容器持有元素：引用载荷计数 +1 */
         rt_coll_retain_box(e)
@@ -96,13 +96,13 @@ export class Vector<T> {
         while k > pos {
             var d = this.data + k * 16
             var s = this.data + (k - 1) * 16
-            rt_mem_store(d, 0, rt_mem_load(s, 0))
-            rt_mem_store(d, 8, rt_mem_load(s, 8))
+            *((Ptr<int>)((int)d + 0)) = *((Ptr<int>)((int)s + 0))
+            *((Ptr<int>)((int)d + 8)) = *((Ptr<int>)((int)s + 8))
             k -= 1
         }
         var pe = this.data + pos * 16
-        rt_mem_store(pe, 0, rt_mem_load(v, 0))
-        rt_mem_store(pe, 8, rt_mem_load(v, 8))
+        *((Ptr<int>)((int)pe + 0)) = *((Ptr<int>)((int)v + 0))
+        *((Ptr<int>)((int)pe + 8)) = *((Ptr<int>)((int)v + 8))
         this.len += 1
         rt_coll_retain_box(pe)
     }
@@ -161,12 +161,12 @@ export class Vector<T> {
         while i < j {
             var a = this.data + i * 16
             var b = this.data + j * 16
-            var t0 = rt_mem_load(a, 0)
-            var t1 = rt_mem_load(a, 8)
-            rt_mem_store(a, 0, rt_mem_load(b, 0))
-            rt_mem_store(a, 8, rt_mem_load(b, 8))
-            rt_mem_store(b, 0, t0)
-            rt_mem_store(b, 8, t1)
+            var t0 = *((Ptr<int>)((int)a + 0))
+            var t1 = *((Ptr<int>)((int)a + 8))
+            *((Ptr<int>)((int)a + 0)) = *((Ptr<int>)((int)b + 0))
+            *((Ptr<int>)((int)a + 8)) = *((Ptr<int>)((int)b + 8))
+            *((Ptr<int>)((int)b + 0)) = t0
+            *((Ptr<int>)((int)b + 8)) = t1
             i += 1
             j -= 1
         }

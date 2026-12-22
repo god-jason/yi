@@ -21,11 +21,11 @@ export function rt_retain(o: int): void {
     if !rt_is_obj(o) {
         return
     }
-    var rc = rt_mem_load(o, 8)
+    var rc = *((Ptr<int>)((int)o + 8))
     if rc <= 0 {
         return
     }
-    rt_mem_store(o, 8, rc + 1)
+    *((Ptr<int>)((int)o + 8)) = rc + 1
 }
 
 /* 引用计数释放：rc--；归零后交给 rt_destroy 回收 */
@@ -40,7 +40,7 @@ export function rt_release(o: int): void {
         }
         return
     }
-    var rc = rt_mem_load(o, 8)
+    var rc = *((Ptr<int>)((int)o + 8))
     if rc <= 0 {
         /* 已经归零还来 release：说明前面有地方多减了一次 */
         g_arc_over += 1
@@ -50,7 +50,7 @@ export function rt_release(o: int): void {
         return
     }
     rc -= 1
-    rt_mem_store(o, 8, rc)
+    *((Ptr<int>)((int)o + 8)) = rc
     if rc > 0 {
         return
     }
@@ -82,10 +82,10 @@ export var g_arc_quar: int = 0
  * 也可能有同名同值的第一个字段，会被误判成容器。 */
 function rt_destroy(o: int): void {
     g_arc_destroy += 1
-    var kind = rt_mem_load(o, reflect.Off.Flags)
+    var kind = *((Ptr<int>)((int)o + reflect.Off.Flags))
     var d = 0
     if kind != 0 {
-        d = rt_mem_load(o, reflect.Off.Data)
+        d = *((Ptr<int>)((int)o + reflect.Off.Data))
         if d != 0 && (d < g_heap_lo || d >= g_heap_hi) {
             /* 缓冲指针不在堆内（已损坏/非本分配器）：只回收对象块本身 */
             d = 0
@@ -93,38 +93,38 @@ function rt_destroy(o: int): void {
     }
     if kind == reflect.Kind.String {
         /* 数字格式化把 data 指针前移过：aux 保存原始块起点 */
-        var orig = rt_mem_load(o, reflect.Off.Aux)
+        var orig = *((Ptr<int>)((int)o + reflect.Off.Aux))
         if orig != 0 {
             d = orig
         }
     } else if kind == reflect.Kind.Vector {
-        var nv = rt_mem_load(o, reflect.Off.Len)
+        var nv = *((Ptr<int>)((int)o + reflect.Off.Len))
         if nv > 0 && nv <= 1048576 && d != 0 {
             rt_coll_release_range(d, nv)
         }
     } else if kind == reflect.Kind.Map {
-        var nm = rt_mem_load(o, reflect.Off.Cap)
+        var nm = *((Ptr<int>)((int)o + reflect.Off.Cap))
         if nm < 0 || nm > 1048576 || d == 0 {
             nm = 0
         }
         var i = 0
         while i < nm {
             var e = d + i * 32
-            if rt_mem_load(e, 0) != -1 {
+            if *((Ptr<int>)((int)e + 0)) != -1 {
                 rt_coll_release_box(e)
                 rt_coll_release_box(e + 16)
             }
             i += 1
         }
     } else if kind == reflect.Kind.Set {
-        var ns = rt_mem_load(o, reflect.Off.Cap)
+        var ns = *((Ptr<int>)((int)o + reflect.Off.Cap))
         if ns < 0 || ns > 1048576 || d == 0 {
             ns = 0
         }
         var j = 0
         while j < ns {
             var e2 = d + j * 32
-            if rt_mem_load(e2, 0) != -1 {
+            if *((Ptr<int>)((int)e2 + 0)) != -1 {
                 rt_coll_release_box(e2)
             }
             j += 1
@@ -135,7 +135,7 @@ function rt_destroy(o: int): void {
     if d != 0 {
         rt_free(d)
     }
-    rt_mem_store(o, 8, 0)
+    *((Ptr<int>)((int)o + 8)) = 0
     if g_arc_quar == 2 {
         /* 诊断模式 quar2：只回收缓冲，不回收对象块（判断悬垂引用是对象还是缓冲） */
         return

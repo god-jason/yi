@@ -16,10 +16,10 @@ export function envp(): int {
 /* system(cmd)：fork + execve(/bin/sh -c cmd) + wait4 */
 export function exec(cmd: string): int {
     var argv = rt_alloc(32)
-    rt_mem_store(argv, 0, "/bin/sh".cstr())
-    rt_mem_store(argv, 8, "-c".cstr())
-    rt_mem_store(argv, 16, cmd.cstr())
-    rt_mem_store(argv, 24, 0)
+    *((Ptr<int>)((int)argv + 0)) = "/bin/sh".cstr()
+    *((Ptr<int>)((int)argv + 8)) = "-c".cstr()
+    *((Ptr<int>)((int)argv + 16)) = cmd.cstr()
+    *((Ptr<int>)((int)argv + 24)) = 0
     var pid = rt_sys_call(57, 0, 0, 0, 0, 0, 0)
     if pid == 0 {
         rt_sys_call(59, "/bin/sh".cstr(), argv, envp(), 0, 0, 0)
@@ -29,9 +29,9 @@ export function exec(cmd: string): int {
         return -1
     }
     var status = rt_alloc(8)
-    rt_mem_store(status, 0, 0)
+    *((Ptr<int>)((int)status + 0)) = 0
     rt_sys_call(61, pid, status, 0, 0, 0, 0)
-    var st = rt_mem_load(status, 0)
+    var st = *((Ptr<int>)((int)status + 0))
     return (st >> 8) & 255
 }
 
@@ -49,8 +49,8 @@ export function pid(): int {
 
 export function sleep(ms: int): void {
     var ts = rt_alloc(16)
-    rt_mem_store(ts, 0, ms / 1000)
-    rt_mem_store(ts, 8, (ms - (ms / 1000) * 1000) * 1000000)
+    *((Ptr<int>)((int)ts + 0)) = ms / 1000
+    *((Ptr<int>)((int)ts + 8)) = (ms - (ms / 1000) * 1000) * 1000000
     rt_sys_call(35, ts, 0, 0, 0, 0, 0)
 }
 
@@ -58,10 +58,10 @@ export function sleep(ms: int): void {
 
 export function now(): int {
     var ts = rt_alloc(16)
-    rt_mem_store(ts, 0, 0)
-    rt_mem_store(ts, 8, 0)
+    *((Ptr<int>)((int)ts + 0)) = 0
+    *((Ptr<int>)((int)ts + 8)) = 0
     rt_sys_call(228, 0, ts, 0, 0, 0, 0)
-    return rt_mem_load(ts, 0)
+    return *((Ptr<int>)((int)ts + 0))
 }
 
 /* civil_from_days：天数 → (年, 月, 日)，Howard Hinnant 算法 */
@@ -89,7 +89,7 @@ export function localtime(t: int): int {
     var tm = rt_alloc(48)
     var i = 0
     while i < 48 {
-        rt_mem_store8(tm, i, 0)
+        *((Ptr<byte>)((int)tm + i)) = 0
         i += 1
     }
     var days = t / 86400
@@ -98,9 +98,9 @@ export function localtime(t: int): int {
         rem = rem + 86400
         days = days - 1
     }
-    rt_mem_store(tm, 0, rem - (rem / 60) * 60)
-    rt_mem_store(tm, 4, (rem / 60) - (rem / 3600) * 60)
-    rt_mem_store(tm, 8, rem / 3600)
+    *((Ptr<int>)((int)tm + 0)) = rem - (rem / 60) * 60
+    *((Ptr<int>)((int)tm + 4)) = (rem / 60) - (rem / 3600) * 60
+    *((Ptr<int>)((int)tm + 8)) = rem / 3600
     /* days → 年月日 */
     var z = days + 719468
     var era = z / 146097
@@ -117,15 +117,15 @@ export function localtime(t: int): int {
     if m <= 2 {
         y = y + 1
     }
-    rt_mem_store(tm, 12, d)
-    rt_mem_store(tm, 16, m - 1)
-    rt_mem_store(tm, 20, y - 1900)
+    *((Ptr<int>)((int)tm + 12)) = d
+    *((Ptr<int>)((int)tm + 16)) = m - 1
+    *((Ptr<int>)((int)tm + 20)) = y - 1900
     var w = (days + 4) - ((days + 4) / 7) * 7
     if w < 0 {
         w = w + 7
     }
-    rt_mem_store(tm, 24, w)
-    rt_mem_store(tm, 28, days - days_from_civil(y, 1, 1))
+    *((Ptr<int>)((int)tm + 24)) = w
+    *((Ptr<int>)((int)tm + 28)) = days - days_from_civil(y, 1, 1)
     return tm
 }
 

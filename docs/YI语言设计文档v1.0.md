@@ -183,8 +183,8 @@ var p2: Ptr<int> = (Ptr<int>)0x1234
   与容器下标 `a[i]`（`Vector/Array`）、对象字段 `o.f`（类实例）不冲突。
 - 元素宽度由 `sizeof(T)` 决定：`byte/uint8/int8/bool` 为 1 字节，其余为 8 字节
   （与原生数组 `Array<T>` 的紧凑存储规则一致）。
-- 底层裸内存原语 `rt_mem_load/load8/store/store8`（`runtime` 的 `mem.y`）由编译器
-  直接内联成机器指令，是这套指针语法的基础；用户层优先用上面的运算符语法。
+- 运行时不再有裸内存原语（原 `rt_mem_load/load8/store/store8/ptr/frame` 已删除）：
+  读写内存直接用上面的运算符语法，例如 `*((Ptr<int>)addr)`、`*((Ptr<byte>)addr) = b`。
 - `(int)p` 与 `(Ptr<T>)addr` 是纯位直通转换，不加任何检查。
 
 ---
@@ -524,7 +524,7 @@ buf.length()
 | 原命名空间 | 现在使用 | 所在包 |
 | --- | --- | --- |
 | `Math.abs/min/max/floor/ceil/round/sqrt/pow/log/log10/exp/sin/cos/tan/random` | `abs` / `sqrt` / `pow` / `random` … | `math` |
-| `Math.f64Bits` / `bitsF64` | `rt_mem_f64_bits` / `rt_mem_bits_f64` | `runtime`（`mem.y`） |
+| `Math.f64Bits` / `bitsF64` | `f64_bits` / `bits_f64` | `strconv`（`float.y`，指针重解释） |
 | `Number.parseInt/parseFloat` | `atoi` / `parse_float`（`strconv`） | `strconv` |
 | `Number.toString` | `(string)v` 或 `itoa` | `strconv` / 语言强转 |
 | `Date.now` / `Date.format` | `now` / `format_ms` | `time` |
@@ -534,7 +534,8 @@ buf.length()
 | `File.exists/readAll/writeText/appendText/remove/size/listDir` | `exists` / `read_text` / `write_text` / `append_text` / `remove` / `size` / `list` | `fs` |
 | `File.open/read/write/seek/close/flush`（句柄式） | `File.open/create/append/readWrite` + `read/write/seek/flush/close` | `fs` |
 | `File.readBytes/writeBytes` | `File.readAll()` / `File.write()` | `fs` |
-| `Memory.load/load8/store/store8/ptr/frame/asString` | `rt_mem_load` / `rt_mem_load8` / `rt_mem_store` / `rt_mem_store8` / `rt_mem_ptr` / `rt_mem_frame` / `rt_mem_as_string` | `runtime`（`mem.y`） |
+| `Memory.load/load8/store/store8/ptr/frame` | 语言级指针语法：`*((Ptr<int>)addr)` / `*((Ptr<byte>)addr)` / `&x` / `(int)p` / `(Ptr<T>)addr` | 语言本身 |
+| `Memory.asString` | `rt_mem_as_string`（地址 → 字符串视图，编译器内联） | `runtime`（`mem.y`） |
 | `Sys.call` | `rt_sys_call`（平台文件内部使用） | `runtime`（编译器内建） |
 
 `Vector.from` / `Set.from` 也改为运行时类的**静态方法**（`Vector.from(src: Vector<any>)`），

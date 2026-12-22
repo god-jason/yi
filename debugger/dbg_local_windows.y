@@ -57,18 +57,18 @@ function dbgReadLine(): string {
     if lbe_inbuf == nil {
         lbe_inbuf = new Buffer()
         lbe_inbuf.resize(16)
-        rt_mem_store(lbe_inbuf.data, 4, 0)
+        *((Ptr<int>)((int)lbe_inbuf.data + 4)) = 0
     }
     var out = ""
     var guard = 0
     while guard < 2000 {
-        rt_mem_store(lbe_inbuf.data, 4, 0)
+        *((Ptr<int>)((int)lbe_inbuf.data + 4)) = 0
         ReadFile(GetStdHandle(-10), lbe_inbuf.data, 1, lbe_inbuf.data + 4, 0)
-        var n = rt_mem_load(lbe_inbuf.data, 4) & 4294967295
+        var n = *((Ptr<int>)((int)lbe_inbuf.data + 4)) & 4294967295
         if n == 0 {
             return out
         }
-        var ch = rt_mem_load(lbe_inbuf.data, 0) & 255
+        var ch = *((Ptr<int>)((int)lbe_inbuf.data + 0)) & 255
         if ch == '\n' {
             return out
         }
@@ -83,29 +83,29 @@ function dbgReadLine(): string {
 function lbeZero(b: Buffer): void {
     var i = 0
     while i < b.length() {
-        rt_mem_store(b.data, i, 0)
+        *((Ptr<int>)((int)b.data + i)) = 0
         i += 1
     }
 }
 
 function lbePeek8(addr: int): int {
     ReadProcessMemory(lbe_hProcess, addr, lbe_tmp.data, 8, 0)
-    return rt_mem_load(lbe_tmp.data, 0)
+    return *((Ptr<int>)((int)lbe_tmp.data + 0))
 }
 
 function lbePoke1(addr: int, v: int): void {
-    rt_mem_store(lbe_tmp.data, 0, v & 255)
+    *((Ptr<int>)((int)lbe_tmp.data + 0)) = v & 255
     WriteProcessMemory(lbe_hProcess, addr, lbe_tmp.data, 1, 0)
 }
 
 function lbeCtx(): int {
-    rt_mem_store(lbe_ctx.data, 0x30, 0x00100007)
+    *((Ptr<int>)((int)lbe_ctx.data + (0x30))) = 0x00100007
     GetThreadContext(lbe_hThread, lbe_ctx.data)
     return lbe_ctx.data
 }
 
 function lbeSetCtx(): void {
-    rt_mem_store(lbe_ctx.data, 0x30, 0x00100007)
+    *((Ptr<int>)((int)lbe_ctx.data + (0x30))) = 0x00100007
     SetThreadContext(lbe_hThread, lbe_ctx.data)
 }
 
@@ -125,7 +125,7 @@ function lbeStart(path: string, args: string): bool {
     lbeZero(lbe_tmp)
     lbeZero(lbe_si)
     lbeZero(lbe_pi)
-    rt_mem_store(lbe_si.data, 0, 104)
+    *((Ptr<int>)((int)lbe_si.data + 0)) = 104
 
     var cmd = path
     if args.length > 0 {
@@ -135,19 +135,19 @@ function lbeStart(path: string, args: string): bool {
     cmdBuf.resize(cmd.length + 1)
     var i = 0
     while i < cmd.length {
-        rt_mem_store(cmdBuf.data, i, cmd.charCodeAt(i))
+        *((Ptr<int>)((int)cmdBuf.data + i)) = cmd.charCodeAt(i)
         i += 1
     }
-    rt_mem_store(cmdBuf.data, cmd.length, 0)
+    *((Ptr<int>)((int)cmdBuf.data + cmd.length)) = 0
 
     if CreateProcessA(0, cmdBuf.data, 0, 0, 0, 2, 0, 0, lbe_si.data, lbe_pi.data) == 0 {
         return false
     }
     /* PROCESS_INFORMATION: hProcess@0 hThread@8 dwProcessId@16 dwThreadId@20 */
-    lbe_hProcess = rt_mem_load(lbe_pi.data, 0)
-    lbe_hThread = rt_mem_load(lbe_pi.data, 8)
-    lbe_pid = rt_mem_load(lbe_pi.data, 16) & 4294967295
-    lbe_tid = (rt_mem_load(lbe_pi.data, 16) >> 32) & 4294967295
+    lbe_hProcess = *((Ptr<int>)((int)lbe_pi.data + 0))
+    lbe_hThread = *((Ptr<int>)((int)lbe_pi.data + 8))
+    lbe_pid = *((Ptr<int>)((int)lbe_pi.data + 16)) & 4294967295
+    lbe_tid = (*((Ptr<int>)((int)lbe_pi.data + 16)) >> 32) & 4294967295
     lbe_exited = false
     lbe_started = true
     /* 等第一个事件（CREATE_PROCESS → loader 断点） */
@@ -163,23 +163,23 @@ function lbeWait(): string {
             lbe_exited = true
             return "exit " + (string)lbe_exitCode
         }
-        var code = rt_mem_load(lbe_ev.data, 0) & 4294967295
-        lbe_pid = rt_mem_load(lbe_ev.data, 4) & 4294967295
-        lbe_tid = rt_mem_load(lbe_ev.data, 8) & 4294967295
+        var code = *((Ptr<int>)((int)lbe_ev.data + 0)) & 4294967295
+        lbe_pid = *((Ptr<int>)((int)lbe_ev.data + 4)) & 4294967295
+        lbe_tid = *((Ptr<int>)((int)lbe_ev.data + 8)) & 4294967295
         if code == 5 {
-            lbe_exitCode = rt_mem_load(lbe_ev.data, 16) & 4294967295
+            lbe_exitCode = *((Ptr<int>)((int)lbe_ev.data + 16)) & 4294967295
             lbe_exited = true
             ContinueDebugEvent(lbe_pid, lbe_tid, DbgConst.Continue)
             return "exit " + (string)lbe_exitCode
         }
         if code == 3 {
-            lbe_hProcess = rt_mem_load(lbe_ev.data, 24)
-            lbe_hThread = rt_mem_load(lbe_ev.data, 32)
-            lbe_imageBase = rt_mem_load(lbe_ev.data, 40)
+            lbe_hProcess = *((Ptr<int>)((int)lbe_ev.data + 24))
+            lbe_hThread = *((Ptr<int>)((int)lbe_ev.data + 32))
+            lbe_imageBase = *((Ptr<int>)((int)lbe_ev.data + 40))
             ContinueDebugEvent(lbe_pid, lbe_tid, DbgConst.Continue)
         } else if code == 1 {
-            var excCode = rt_mem_load(lbe_ev.data, 16) & 4294967295
-            var excAddr = rt_mem_load(lbe_ev.data, 32)
+            var excCode = *((Ptr<int>)((int)lbe_ev.data + 16)) & 4294967295
+            var excAddr = *((Ptr<int>)((int)lbe_ev.data + 32))
             if excCode == DbgConst.ExceptionSingleStep {
                 /* 单步完成：把刚命中的断点字节插回去 */
                 if lbe_bpReinsert >= 0 {
@@ -197,7 +197,7 @@ function lbeWait(): string {
                     lbePoke1(hit, lbe_bpOrig[idx])
                     lbe_bpReinsert = hit
                     var cp = lbeCtx()
-                    rt_mem_store(cp, CtxOff.Rip, hit)
+                    *((Ptr<int>)((int)cp + CtxOff.Rip)) = hit
                     lbeSetCtx()
                 }
                 return "stop"
@@ -216,9 +216,9 @@ function lbeContinue(): string {
      * 然后再继续等待下一个调试事件（否则断点会永久失效）。 */
     if lbe_bpReinsert >= 0 {
         var cp = lbeCtx()
-        var raw = rt_mem_load(cp, CtxOff.EFlags)
+        var raw = *((Ptr<int>)((int)cp + CtxOff.EFlags))
         var fl = (raw >> 32) & 4294967295
-        rt_mem_store(cp, CtxOff.EFlags, (raw & 4294967295) | ((fl | 256) << 32))
+        *((Ptr<int>)((int)cp + CtxOff.EFlags)) = (raw & 4294967295) | ((fl | 256) << 32)
         lbeSetCtx()
         ContinueDebugEvent(lbe_pid, lbe_tid, DbgConst.Continue)
         var r = lbeWait()
@@ -233,9 +233,9 @@ function lbeContinue(): string {
 
 function lbeStep(): string {
     var cp = lbeCtx()
-    var raw = rt_mem_load(cp, CtxOff.EFlags)
+    var raw = *((Ptr<int>)((int)cp + CtxOff.EFlags))
     var fl = (raw >> 32) & 4294967295
-    rt_mem_store(cp, CtxOff.EFlags, (raw & 4294967295) | ((fl | 256) << 32))
+    *((Ptr<int>)((int)cp + CtxOff.EFlags)) = (raw & 4294967295) | ((fl | 256) << 32)
     lbeSetCtx()
     ContinueDebugEvent(lbe_pid, lbe_tid, DbgConst.Continue)
     return lbeWait()
@@ -307,22 +307,22 @@ function lbeReg(name: string): int {
     }
     var cp = lbeCtx()
     if off == 0x40 {
-        return (rt_mem_load(cp, off) >> 32) & 4294967295
+        return (*((Ptr<int>)((int)cp + off)) >> 32) & 4294967295
     }
-    return rt_mem_load(cp, off)
+    return *((Ptr<int>)((int)cp + off))
 }
 
 function lbeRegs(): string {
     var cp = lbeCtx()
-    return (string)rt_mem_load(cp, 0xF8) + " " + (string)rt_mem_load(cp, 0x98) + " " +
-           (string)rt_mem_load(cp, 0xA0) + " " + (string)rt_mem_load(cp, 0x78) + " " +
-           (string)rt_mem_load(cp, 0x90) + " " + (string)rt_mem_load(cp, 0x80) + " " +
-           (string)rt_mem_load(cp, 0x88) + " " + (string)rt_mem_load(cp, 0xA8) + " " +
-           (string)rt_mem_load(cp, 0xB0) + " " + (string)rt_mem_load(cp, 0xB8) + " " +
-           (string)rt_mem_load(cp, 0xC0) + " " + (string)rt_mem_load(cp, 0xC8) + " " +
-           (string)rt_mem_load(cp, 0xD0) + " " + (string)rt_mem_load(cp, 0xD8) + " " +
-           (string)rt_mem_load(cp, 0xE0) + " " + (string)rt_mem_load(cp, 0xE8) + " " +
-           (string)rt_mem_load(cp, 0xF0)
+    return (string)*((Ptr<int>)((int)cp + (0xF8))) + " " + (string)*((Ptr<int>)((int)cp + (0x98))) + " " +
+           (string)*((Ptr<int>)((int)cp + (0xA0))) + " " + (string)*((Ptr<int>)((int)cp + (0x78))) + " " +
+           (string)*((Ptr<int>)((int)cp + (0x90))) + " " + (string)*((Ptr<int>)((int)cp + (0x80))) + " " +
+           (string)*((Ptr<int>)((int)cp + (0x88))) + " " + (string)*((Ptr<int>)((int)cp + (0xA8))) + " " +
+           (string)*((Ptr<int>)((int)cp + (0xB0))) + " " + (string)*((Ptr<int>)((int)cp + (0xB8))) + " " +
+           (string)*((Ptr<int>)((int)cp + (0xC0))) + " " + (string)*((Ptr<int>)((int)cp + (0xC8))) + " " +
+           (string)*((Ptr<int>)((int)cp + (0xD0))) + " " + (string)*((Ptr<int>)((int)cp + (0xD8))) + " " +
+           (string)*((Ptr<int>)((int)cp + (0xE0))) + " " + (string)*((Ptr<int>)((int)cp + (0xE8))) + " " +
+           (string)*((Ptr<int>)((int)cp + (0xF0)))
 }
 
 function lbeRead(addr: int, n: int): Vector<int> {
@@ -341,7 +341,7 @@ function lbeRead(addr: int, n: int): Vector<int> {
     ReadProcessMemory(lbe_hProcess, addr, buf.data, n * 8, 0)
     i = 0
     while i < n * 8 {
-        out[i] = rt_mem_load(buf.data, i) & 255
+        out[i] = *((Ptr<int>)((int)buf.data + i)) & 255
         i += 1
     }
     return out
@@ -355,7 +355,7 @@ function lbeWrite(addr: int, bytes: Vector<int>): bool {
     buf.resize(bytes.length)
     var i = 0
     while i < bytes.length {
-        rt_mem_store(buf.data, i, bytes[i] & 255)
+        *((Ptr<int>)((int)buf.data + i)) = bytes[i] & 255
         i += 1
     }
     return WriteProcessMemory(lbe_hProcess, addr, buf.data, bytes.length, 0) != 0

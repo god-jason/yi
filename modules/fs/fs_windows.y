@@ -113,9 +113,9 @@ export function list(path: string): string {
     var n = strlen(p)
     var pat = rt_alloc(n + 3)
     memcpy(pat, p, n)
-    rt_mem_store8(pat, n, 92)          /* '\\' */
-    rt_mem_store8(pat, n + 1, 42)      /* '*' */
-    rt_mem_store8(pat, n + 2, 0)
+    *((Ptr<byte>)((int)pat + n)) = 92          /* '\\' */
+    *((Ptr<byte>)((int)pat + (n + 1))) = 42      /* '*' */
+    *((Ptr<byte>)((int)pat + (n + 2))) = 0
     var data = rt_alloc(352)
     memset(data, 0, 352)
     var h = FindFirstFileA(pat, data)
@@ -128,15 +128,15 @@ export function list(path: string): string {
     while more != 0 {
         var np = data + 44
         var nl = strlen(np)
-        var dotOne = nl == 1 && rt_mem_load8(np, 0) == '.'
-        var dotTwo = nl == 2 && rt_mem_load8(np, 0) == '.' && rt_mem_load8(np, 1) == '.'
+        var dotOne = nl == 1 && *((Ptr<byte>)((int)np + 0)) == '.'
+        var dotTwo = nl == 2 && *((Ptr<byte>)((int)np + 0)) == '.' && *((Ptr<byte>)((int)np + 1)) == '.'
         if nl > 0 && !dotOne && !dotTwo {
             if first == 0 {
                 out.writeUint8(10)
             }
             var k = 0
             while k < nl {
-                out.writeUint8(rt_mem_load8(np, k))
+                out.writeUint8(*((Ptr<byte>)((int)np + k)))
                 k += 1
             }
             first = 0

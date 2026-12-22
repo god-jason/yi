@@ -1197,32 +1197,8 @@ class Sema {
 
     /* 运行时内建指令函数名 → 内建 cname（代码生成直接内联，不生成函数体） */
     intrinsicCname(n: string): string {
-        if n == "rt_mem_load" {
-            return "yi_mem_load"
-        }
-        if n == "rt_mem_load8" {
-            return "yi_mem_load8"
-        }
-        if n == "rt_mem_store" {
-            return "yi_mem_store"
-        }
-        if n == "rt_mem_store8" {
-            return "yi_mem_store8"
-        }
-        if n == "rt_mem_f64_bits" {
-            return "yi_mem_f64bits"
-        }
-        if n == "rt_mem_bits_f64" {
-            return "yi_mem_bitsf64"
-        }
         if n == "rt_mem_as_string" {
             return "yi_mem_asstr"
-        }
-        if n == "rt_mem_ptr" {
-            return "yi_mem_ptr"
-        }
-        if n == "rt_mem_frame" {
-            return "yi_mem_frame"
         }
         if n == "rt_sys_call" {
             return "yi_sys_call"

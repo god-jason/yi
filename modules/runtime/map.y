@@ -45,7 +45,7 @@ export class Map<K, V> {
         var probes = 0
         while probes < this.cap {
             var e = this.data + i * 32
-            if rt_mem_load(e, 0) == -1 {
+            if *((Ptr<int>)((int)e + 0)) == -1 {
                 return i
             }
             if this.sameBox(e, kb) {
@@ -70,7 +70,7 @@ export class Map<K, V> {
         var probes = 0
         while probes < this.cap {
             var e = this.data + i * 32
-            var tag = rt_mem_load(e, 0)
+            var tag = *((Ptr<int>)((int)e + 0))
             if tag == -1 {
                 return -1
             }
@@ -94,17 +94,17 @@ export class Map<K, V> {
         if this.cap == 0 {
             return -1
         }
-        var kt = rt_mem_load(kb, 0)
-        var kv = rt_mem_load(kb, 8)
+        var kt = *((Ptr<int>)((int)kb + 0))
+        var kv = *((Ptr<int>)((int)kb + 8))
         var hv = 0
         if kt == 5 {
-            if kv != 0 && rt_mem_load(kv, 24) == 1 {
-                var hn = rt_mem_load(kv, 32)
-                var hd = rt_mem_load(kv, 48)
+            if kv != 0 && *((Ptr<int>)((int)kv + 24)) == 1 {
+                var hn = *((Ptr<int>)((int)kv + 32))
+                var hd = *((Ptr<int>)((int)kv + 48))
                 hv = 2166136261
                 var hi = 0
                 while hi < hn {
-                    hv = (hv * 16777619) + rt_mem_load8(hd, hi)
+                    hv = (hv * 16777619) + *((Ptr<byte>)((int)hd + hi))
                     hi += 1
                 }
             } else {
@@ -117,16 +117,16 @@ export class Map<K, V> {
         var probes = 0
         while probes < this.cap {
             var e = this.data + i * 32
-            var tag = rt_mem_load(e, 0)
+            var tag = *((Ptr<int>)((int)e + 0))
             if tag == -1 {
                 return i * 2
             }
             if tag == kt {
-                var ev = rt_mem_load(e, 8)
+                var ev = *((Ptr<int>)((int)e + 8))
                 if ev == kv {
                     return i * 2 + 1
                 }
-                if kt == 5 && ev != 0 && kv != 0 && rt_mem_load(ev, 24) == 1 {
+                if kt == 5 && ev != 0 && kv != 0 && *((Ptr<int>)((int)ev + 24)) == 1 {
                     var se = rt_mem_as_string(ev)
                     var sk = rt_mem_as_string(kv)
                     if se.equals(sk) {
@@ -153,7 +153,7 @@ export class Map<K, V> {
         var nd = rt_alloc(nc * 32)
         var i = 0
         while i < nc {
-            rt_mem_store(nd, i * 32, -1)
+            *((Ptr<int>)((int)nd + (i * 32))) = -1
             i += 1
         }
         this.cap = nc
@@ -161,7 +161,7 @@ export class Map<K, V> {
         i = 0
         while i < oldCap {
             var e = old + i * 32
-            if rt_mem_load(e, 0) != -1 {
+            if *((Ptr<int>)((int)e + 0)) != -1 {
                 var slot = this.slotOf(e)
                 if slot >= 0 {
                     coll_box_copy(nd + slot * 32, e)
@@ -229,7 +229,7 @@ export class Map<K, V> {
             return
         }
         var e2 = this.data + (pr >> 1) * 32
-        rt_mem_store(e2, 0, -1)
+        *((Ptr<int>)((int)e2 + 0)) = -1
         this.len -= 1
     }
 
@@ -237,7 +237,7 @@ export class Map<K, V> {
         /* 只清空槽位，不释放元素：借出去的键/值可能仍被调用方持有 */
         var i = 0
         while i < this.cap {
-            rt_mem_store(this.data, i * 32, -1)
+            *((Ptr<int>)((int)this.data + (i * 32))) = -1
             i += 1
         }
         this.len = 0
@@ -247,7 +247,7 @@ export class Map<K, V> {
         var out = new Vector<K>()
         var i = 0
         while i < this.cap {
-            if rt_mem_load(this.data + i * 32, 0) != -1 {
+            if *((Ptr<int>)((int)(this.data + i * 32) + 0)) != -1 {
                 out.add(this.data + i * 32)
             }
             i += 1
@@ -259,7 +259,7 @@ export class Map<K, V> {
         var out = new Vector<V>()
         var i = 0
         while i < this.cap {
-            if rt_mem_load(this.data + i * 32, 0) != -1 {
+            if *((Ptr<int>)((int)(this.data + i * 32) + 0)) != -1 {
                 out.add(this.data + i * 32 + 16)
             }
             i += 1

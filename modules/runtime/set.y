@@ -44,7 +44,7 @@ export class Set<T> {
         var probes = 0
         while probes < this.cap {
             var e = this.data + i * 32
-            if rt_mem_load(e, 0) == -1 {
+            if *((Ptr<int>)((int)e + 0)) == -1 {
                 return i
             }
             if this.sameBox(e, kb) {
@@ -72,7 +72,7 @@ export class Set<T> {
         var probes = 0
         while probes < this.cap {
             var e = this.data + i * 32
-            if rt_mem_load(e, 0) == -1 {
+            if *((Ptr<int>)((int)e + 0)) == -1 {
                 return -1
             }
             if this.sameBox(e, kb) {
@@ -97,7 +97,7 @@ export class Set<T> {
         var nd = rt_alloc(nc * 32)
         var i = 0
         while i < nc {
-            rt_mem_store(nd, i * 32, -1)
+            *((Ptr<int>)((int)nd + (i * 32))) = -1
             i += 1
         }
         this.cap = nc
@@ -105,7 +105,7 @@ export class Set<T> {
         i = 0
         while i < oldCap {
             var e = old + i * 32
-            if rt_mem_load(e, 0) != -1 {
+            if *((Ptr<int>)((int)e + 0)) != -1 {
                 var slot = this.slotOf(e)
                 if slot >= 0 {
                     coll_box_copy(nd + slot * 32, e)
@@ -139,7 +139,7 @@ export class Set<T> {
         if slot < 0 {
             return
         }
-        rt_mem_store(this.data + slot * 32, 0, -1)
+        *((Ptr<int>)((int)(this.data + slot * 32) + 0)) = -1
         this.len -= 1
     }
 
@@ -151,7 +151,7 @@ export class Set<T> {
         /* 只清空槽位，不释放元素：借出去的元素可能仍被调用方持有 */
         var i = 0
         while i < this.cap {
-            rt_mem_store(this.data, i * 32, -1)
+            *((Ptr<int>)((int)this.data + (i * 32))) = -1
             i += 1
         }
         this.len = 0
@@ -161,7 +161,7 @@ export class Set<T> {
         var out = new Vector<T>()
         var i = 0
         while i < this.cap {
-            if rt_mem_load(this.data + i * 32, 0) != -1 {
+            if *((Ptr<int>)((int)(this.data + i * 32) + 0)) != -1 {
                 out.add(this.data + i * 32)
             }
             i += 1

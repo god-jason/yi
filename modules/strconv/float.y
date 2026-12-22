@@ -12,6 +12,20 @@
 
 import "math"
 
+/* 浮点值与 64 位位模式互转（按存储重新解释，不改变任何位）：
+ * 编译器不再提供位模式内建原语，这里用指针语法实现。 */
+export function f64_bits(f: float): int {
+    var v: float = f
+    var p: Ptr<int> = (Ptr<int>)&v
+    return *p
+}
+
+export function bits_f64(b: int): float {
+    var v: int = b
+    var p: Ptr<float> = (Ptr<float>)&v
+    return *p
+}
+
 export function parse_float(s: string): float {
     var txt = s.trim()
     var i = 0
@@ -161,11 +175,11 @@ export function format_float_g(v: float): string {
         return "inf"
     }
     if neg == 1 {
-        rt_mem_store8(buf, o, '-')
+        *((Ptr<byte>)((int)buf + o)) = '-'
         o += 1
     }
     if x == 0.0 {
-        rt_mem_store8(buf, o, '0')
+        *((Ptr<byte>)((int)buf + o)) = '0'
         o += 1
         return fmt_finish(buf, 0, o)
     }
@@ -192,44 +206,44 @@ export function format_float_g(v: float): string {
     var i = 5
     while i >= 0 {
         var d = q - (q / 10) * 10
-        rt_mem_store8(dig, i, '0' + d)
+        *((Ptr<byte>)((int)dig + i)) = '0' + d
         q = q / 10
         i -= 1
     }
     if k >= 6 || k < -4 {
         /* 科学计数法：d[.ffff]e±XX */
-        rt_mem_store8(buf, o, rt_mem_load8(dig, 0))
+        *((Ptr<byte>)((int)buf + o)) = *((Ptr<byte>)((int)dig + 0))
         o += 1
         var last = 5
         while last > 0 {
-            if rt_mem_load8(dig, last) != '0' {
+            if *((Ptr<byte>)((int)dig + last)) != '0' {
                 break
             }
             last -= 1
         }
         if last > 0 {
-            rt_mem_store8(buf, o, '.')
+            *((Ptr<byte>)((int)buf + o)) = '.'
             o += 1
             i = 1
             while i <= last {
-                rt_mem_store8(buf, o, rt_mem_load8(dig, i))
+                *((Ptr<byte>)((int)buf + o)) = *((Ptr<byte>)((int)dig + i))
                 o += 1
                 i += 1
             }
         }
-        rt_mem_store8(buf, o, 'e')
+        *((Ptr<byte>)((int)buf + o)) = 'e'
         o += 1
         if k < 0 {
-            rt_mem_store8(buf, o, '-')
+            *((Ptr<byte>)((int)buf + o)) = '-'
             o += 1
             k = 0 - k
         } else {
-            rt_mem_store8(buf, o, '+')
+            *((Ptr<byte>)((int)buf + o)) = '+'
             o += 1
         }
         var e2 = k
         if e2 < 10 {
-            rt_mem_store8(buf, o, '0')
+            *((Ptr<byte>)((int)buf + o)) = '0'
             o += 1
         }
         o = mem_put_num(buf, o, e2, 2)
@@ -239,23 +253,23 @@ export function format_float_g(v: float): string {
         /* 定点：整数部分 k+1 位，其余为小数 */
         i = 0
         while i <= k {
-            rt_mem_store8(buf, o, rt_mem_load8(dig, i))
+            *((Ptr<byte>)((int)buf + o)) = *((Ptr<byte>)((int)dig + i))
             o += 1
             i += 1
         }
         var lastf = 5
         while lastf > k {
-            if rt_mem_load8(dig, lastf) != '0' {
+            if *((Ptr<byte>)((int)dig + lastf)) != '0' {
                 break
             }
             lastf -= 1
         }
         if lastf > k {
-            rt_mem_store8(buf, o, '.')
+            *((Ptr<byte>)((int)buf + o)) = '.'
             o += 1
             i = k + 1
             while i <= lastf {
-                rt_mem_store8(buf, o, rt_mem_load8(dig, i))
+                *((Ptr<byte>)((int)buf + o)) = *((Ptr<byte>)((int)dig + i))
                 o += 1
                 i += 1
             }
@@ -263,26 +277,26 @@ export function format_float_g(v: float): string {
         return fmt_finish(buf, dig, o)
     }
     /* 0.00ddd */
-    rt_mem_store8(buf, o, '0')
+    *((Ptr<byte>)((int)buf + o)) = '0'
     o += 1
-    rt_mem_store8(buf, o, '.')
+    *((Ptr<byte>)((int)buf + o)) = '.'
     o += 1
     var z = 0 - k - 1
     while z > 0 {
-        rt_mem_store8(buf, o, '0')
+        *((Ptr<byte>)((int)buf + o)) = '0'
         o += 1
         z -= 1
     }
     var lastz = 5
     while lastz > 0 {
-        if rt_mem_load8(dig, lastz) != '0' {
+        if *((Ptr<byte>)((int)dig + lastz)) != '0' {
             break
         }
         lastz -= 1
     }
     i = 0
     while i <= lastz {
-        rt_mem_store8(buf, o, rt_mem_load8(dig, i))
+        *((Ptr<byte>)((int)buf + o)) = *((Ptr<byte>)((int)dig + i))
         o += 1
         i += 1
     }

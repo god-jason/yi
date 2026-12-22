@@ -63,16 +63,16 @@ export function itoa(v: int): string {
     var pos = cap
     if x == 0 {
         pos -= 1
-        rt_mem_store8(d, pos, '0')
+        *((Ptr<byte>)((int)d + pos)) = '0'
     } else {
         while x > 0 {
             pos -= 1
-            rt_mem_store8(d, pos, '0' + (x - (x / 10) * 10))
+            *((Ptr<byte>)((int)d + pos)) = '0' + (x - (x / 10) * 10)
             x = x / 10
         }
         if neg {
             pos -= 1
-            rt_mem_store8(d, pos, '-')
+            *((Ptr<byte>)((int)d + pos)) = '-'
         }
     }
     o.len = cap - pos

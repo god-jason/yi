@@ -31,17 +31,17 @@ function rt_leak_put(base: int): void {
     var hole = -1
     while i < g_leak_cap {
         var slot = (h + i) & mask
-        var v = rt_mem_load(g_leak_tab, slot * 8)
+        var v = *((Ptr<int>)((int)g_leak_tab + (slot * 8)))
         if v == base {
             g_leak_dup += 1
             return
         }
         if v == 0 {
             if hole >= 0 {
-                rt_mem_store(g_leak_tab, hole * 8, base)
+                *((Ptr<int>)((int)g_leak_tab + (hole * 8))) = base
                 g_leak_tomb -= 1
             } else {
-                rt_mem_store(g_leak_tab, slot * 8, base)
+                *((Ptr<int>)((int)g_leak_tab + (slot * 8))) = base
             }
             g_leak_num += 1
             return
@@ -52,7 +52,7 @@ function rt_leak_put(base: int): void {
         i += 1
     }
     if hole >= 0 {
-        rt_mem_store(g_leak_tab, hole * 8, base)
+        *((Ptr<int>)((int)g_leak_tab + (hole * 8))) = base
         g_leak_tomb -= 1
         g_leak_num += 1
     }
@@ -78,7 +78,7 @@ function rt_leak_grow(): void {
     g_leak_tomb = 0
     var i = 0
     while i < ocap {
-        var v = rt_mem_load(old, i * 8)
+        var v = *((Ptr<int>)((int)old + (i * 8)))
         if v != 0 && v != -1 {
             rt_leak_put(v)
         }
@@ -102,12 +102,12 @@ function rt_leak_del(base: int): void {
     var i = 0
     while i < g_leak_cap {
         var slot = (h + i) & mask
-        var v = rt_mem_load(g_leak_tab, slot * 8)
+        var v = *((Ptr<int>)((int)g_leak_tab + (slot * 8)))
         if v == 0 {
             break
         }
         if v == base {
-            rt_mem_store(g_leak_tab, slot * 8, -1)
+            *((Ptr<int>)((int)g_leak_tab + (slot * 8))) = -1
             g_leak_num -= 1
             g_leak_tomb += 1
             return
@@ -129,12 +129,12 @@ export function rt_leak_enable(): void {
 function rt_leak_scan(st: int, clsCnt: int, kindCnt: int): void {
     var i = 0
     while i < 13 {
-        rt_mem_store(clsCnt, i * 8, 0)
+        *((Ptr<int>)((int)clsCnt + (i * 8))) = 0
         i += 1
     }
     i = 0
     while i < 12 {
-        rt_mem_store(kindCnt, i * 8, 0)
+        *((Ptr<int>)((int)kindCnt + (i * 8))) = 0
         i += 1
     }
     var blocks = 0
@@ -144,21 +144,21 @@ function rt_leak_scan(st: int, clsCnt: int, kindCnt: int): void {
     var stale = 0
     var k = 0
     while k < g_leak_cap {
-        var base = rt_mem_load(g_leak_tab, k * 8)
+        var base = *((Ptr<int>)((int)g_leak_tab + (k * 8)))
         if base != 0 && base != -1 {
             if base < g_heap_lo || base >= g_heap_hi {
                 stale += 1
             } else {
-                var magic = rt_mem_load(base, 8)
+                var magic = *((Ptr<int>)((int)base + 8))
                 if magic != RT_BLOCK_MAGIC && magic != RT_OBJ_MAGIC {
                     /* 僵尸条目：块已释放并被复用，不要再读块内内容 */
                     stale += 1
                 } else {
                     blocks += 1
-                    var cls = rt_mem_load(base, 0)
+                    var cls = *((Ptr<int>)((int)base + 0))
                     if cls >= 0 && cls < 13 {
                         bytes += rt_class_size(cls)
-                        rt_mem_store(clsCnt, cls * 8, rt_mem_load(clsCnt, cls * 8) + 1)
+                        *((Ptr<int>)((int)clsCnt + (cls * 8))) = *((Ptr<int>)((int)clsCnt + (cls * 8))) + 1
                     } else {
                         big += 1
                     }
@@ -168,23 +168,23 @@ function rt_leak_scan(st: int, clsCnt: int, kindCnt: int): void {
                          * 这类小块（Box/字节缓冲）统一记 Raw。 */
                         var kd = 11
                         if cls >= 2 {
-                            kd = rt_mem_load(base + 32, 0)
+                            kd = *((Ptr<int>)((int)(base + 32) + 0))
                             if kd < 0 || kd > 10 {
                                 kd = 0
                             }
                         }
-                        rt_mem_store(kindCnt, kd * 8, rt_mem_load(kindCnt, kd * 8) + 1)
+                        *((Ptr<int>)((int)kindCnt + (kd * 8))) = *((Ptr<int>)((int)kindCnt + (kd * 8))) + 1
                     }
                 }
             }
         }
         k += 1
     }
-    rt_mem_store(st, 0, blocks)
-    rt_mem_store(st, 8, objs)
-    rt_mem_store(st, 16, bytes)
-    rt_mem_store(st, 24, big)
-    rt_mem_store(st, 32, stale)
+    *((Ptr<int>)((int)st + 0)) = blocks
+    *((Ptr<int>)((int)st + 8)) = objs
+    *((Ptr<int>)((int)st + 16)) = bytes
+    *((Ptr<int>)((int)st + 24)) = big
+    *((Ptr<int>)((int)st + 32)) = stale
 }
 
 /* 启动基线：main 主体执行前（全局初始化之后）记一次。
@@ -202,7 +202,7 @@ export function rt_leak_snapshot(): void {
     var clsCnt = os.alloc(8 * 13)
     var kindCnt = os.alloc(8 * 12)
     rt_leak_scan(st, clsCnt, kindCnt)
-    g_leak_base = rt_mem_load(st, 0)
+    g_leak_base = *((Ptr<int>)((int)st + 0))
     g_leak_base_st = st
     g_leak_base_cls = clsCnt
     g_leak_base_kind = kindCnt
@@ -214,7 +214,7 @@ export function rt_leak_snapshot(): void {
  * 报告里只解引用登记过的地址，避免野指针。 */
 function rt_leak_write_name(p: int): void {
     var n = 0
-    while n < 48 && rt_mem_load8(p, n) != 0 {
+    while n < 48 && *((Ptr<byte>)((int)p + n)) != 0 {
         n += 1
     }
     os.write(-11, p, n)
@@ -233,16 +233,16 @@ export function rt_leak_report(): void {
     var clsCnt = os.alloc(8 * 13)
     var kindCnt = os.alloc(8 * 12)
     rt_leak_scan(st, clsCnt, kindCnt)
-    var blocks = rt_mem_load(st, 0)
-    var objs = rt_mem_load(st, 8)
-    var bytes = rt_mem_load(st, 16)
-    var big = rt_mem_load(st, 24)
-    var stale = rt_mem_load(st, 32)
+    var blocks = *((Ptr<int>)((int)st + 0))
+    var objs = *((Ptr<int>)((int)st + 8))
+    var bytes = *((Ptr<int>)((int)st + 16))
+    var big = *((Ptr<int>)((int)st + 24))
+    var stale = *((Ptr<int>)((int)st + 32))
     if g_leak_base_st != 0 {
-        blocks -= rt_mem_load(g_leak_base_st, 0)
-        objs -= rt_mem_load(g_leak_base_st, 8)
-        bytes -= rt_mem_load(g_leak_base_st, 16)
-        big -= rt_mem_load(g_leak_base_st, 24)
+        blocks -= *((Ptr<int>)((int)g_leak_base_st + 0))
+        objs -= *((Ptr<int>)((int)g_leak_base_st + 8))
+        bytes -= *((Ptr<int>)((int)g_leak_base_st + 16))
+        big -= *((Ptr<int>)((int)g_leak_base_st + 24))
     }
     if blocks < 0 {
         blocks = 0
@@ -273,9 +273,9 @@ export function rt_leak_report(): void {
     var dist = ""
     var d2 = 0
     while d2 < 13 {
-        var c = rt_mem_load(clsCnt, d2 * 8)
+        var c = *((Ptr<int>)((int)clsCnt + (d2 * 8)))
         if g_leak_base_cls != 0 {
-            c -= rt_mem_load(g_leak_base_cls, d2 * 8)
+            c -= *((Ptr<int>)((int)g_leak_base_cls + (d2 * 8)))
         }
         if c > 0 {
             dist = dist + " " + (string)rt_class_size(d2) + "B×" + (string)c
@@ -288,9 +288,9 @@ export function rt_leak_report(): void {
     var q = 0
     var shown = 0
     while q < 12 {
-        var c2 = rt_mem_load(kindCnt, q * 8)
+        var c2 = *((Ptr<int>)((int)kindCnt + (q * 8)))
         if g_leak_base_kind != 0 {
-            c2 -= rt_mem_load(g_leak_base_kind, q * 8)
+            c2 -= *((Ptr<int>)((int)g_leak_base_kind + (q * 8)))
         }
         if c2 > 0 {
             if shown == 0 {
@@ -314,24 +314,24 @@ export function rt_leak_report(): void {
     var nums = os.alloc(8 * 12)
     var j = 0
     while j < 12 {
-        rt_mem_store(names, j * 8, 0)
-        rt_mem_store(nums, j * 8, 0)
+        *((Ptr<int>)((int)names + (j * 8))) = 0
+        *((Ptr<int>)((int)nums + (j * 8))) = 0
         j += 1
     }
     var otherCls = 0
     var k3 = 0
     while k3 < g_leak_cap {
-        var b3 = rt_mem_load(g_leak_tab, k3 * 8)
+        var b3 = *((Ptr<int>)((int)g_leak_tab + (k3 * 8)))
         if b3 != 0 && b3 != -1 && b3 >= g_heap_lo && b3 < g_heap_hi {
-            if rt_mem_load(b3, 8) == RT_OBJ_MAGIC && rt_mem_load(b3, 0) >= 2 {
-                var ds = rt_mem_load(b3 + 16, 0)
+            if *((Ptr<int>)((int)b3 + 8)) == RT_OBJ_MAGIC && *((Ptr<int>)((int)b3 + 0)) >= 2 {
+                var ds = *((Ptr<int>)((int)(b3 + 16) + 0))
                 if rt_desc_has(ds) {
-                    var nm = rt_mem_load(ds, 32)
+                    var nm = *((Ptr<int>)((int)ds + 32))
                     if nm != 0 {
                         var f3 = -1
                         var m3 = 0
                         while m3 < 12 {
-                            if rt_mem_load(names, m3 * 8) == nm {
+                            if *((Ptr<int>)((int)names + (m3 * 8))) == nm {
                                 f3 = m3
                             }
                             m3 += 1
@@ -339,18 +339,18 @@ export function rt_leak_report(): void {
                         if f3 < 0 {
                             m3 = 0
                             while m3 < 12 {
-                                if rt_mem_load(names, m3 * 8) == 0 && f3 < 0 {
+                                if *((Ptr<int>)((int)names + (m3 * 8))) == 0 && f3 < 0 {
                                     f3 = m3
                                 }
                                 m3 += 1
                             }
                             if f3 >= 0 {
-                                rt_mem_store(names, f3 * 8, nm)
-                                rt_mem_store(nums, f3 * 8, 0)
+                                *((Ptr<int>)((int)names + (f3 * 8))) = nm
+                                *((Ptr<int>)((int)nums + (f3 * 8))) = 0
                             }
                         }
                         if f3 >= 0 {
-                            rt_mem_store(nums, f3 * 8, rt_mem_load(nums, f3 * 8) + 1)
+                            *((Ptr<int>)((int)nums + (f3 * 8))) = *((Ptr<int>)((int)nums + (f3 * 8))) + 1
                         } else {
                             otherCls += 1
                         }
@@ -363,7 +363,7 @@ export function rt_leak_report(): void {
     var shown2 = 0
     j = 0
     while j < 12 {
-        var np = rt_mem_load(names, j * 8)
+        var np = *((Ptr<int>)((int)names + (j * 8)))
         if np != 0 {
             if shown2 == 0 {
                 os.write_stdout("yi: [leak] 类分布：")
@@ -372,7 +372,7 @@ export function rt_leak_report(): void {
             }
             rt_leak_write_name(np)
             os.write_stdout("×")
-            os.write_stdout(strconv.itoa(rt_mem_load(nums, j * 8)))
+            os.write_stdout(strconv.itoa(*((Ptr<int>)((int)nums + (j * 8)))))
             shown2 += 1
         }
         j += 1
@@ -414,7 +414,7 @@ function rt_desc_grow(): void {
     g_desc_num = 0
     var i = 0
     while i < ocap {
-        var d = rt_mem_load(old, i * 8)
+        var d = *((Ptr<int>)((int)old + (i * 8)))
         if d != 0 {
             rt_desc_add(d)
         }
@@ -437,9 +437,9 @@ export function rt_desc_add(d: int): void {
     var i = 0
     while i < g_desc_cap {
         var slot = (h + i) & mask
-        var v = rt_mem_load(g_desc_tab, slot * 8)
+        var v = *((Ptr<int>)((int)g_desc_tab + (slot * 8)))
         if v == 0 {
-            rt_mem_store(g_desc_tab, slot * 8, d)
+            *((Ptr<int>)((int)g_desc_tab + (slot * 8))) = d
             g_desc_num += 1
             return
         }
@@ -458,7 +458,7 @@ export function rt_desc_has(d: int): bool {
     var h = ((d >> 4) * 2654435761) & mask
     var i = 0
     while i < g_desc_cap {
-        var v = rt_mem_load(g_desc_tab, ((h + i) & mask) * 8)
+        var v = *((Ptr<int>)((int)g_desc_tab + (((h + i) & mask) * 8)))
         if v == 0 {
             return false
         }

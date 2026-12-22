@@ -25,7 +25,7 @@ export function empty(n: int): byte[] {
 export function from(s: string): byte[] {
     var n = 0
     if s != nil {
-        n = rt_mem_load(s, 32)
+        n = *((Ptr<int>)((int)s + 32))
     }
     var out = new Array<int>()
     out.length = n
@@ -39,7 +39,7 @@ export function from(s: string): byte[] {
     var d = rt_alloc(bytes)
     memset(d, 0, bytes)
     if n > 0 {
-        memcpy(d, rt_mem_load(s, 48), n)
+        memcpy(d, *((Ptr<int>)((int)s + 48)), n)
     }
     out.data = d
     return out

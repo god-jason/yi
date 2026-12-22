@@ -32,9 +32,9 @@ export class String {
         o.kind = 1
         o.len = n
         o.data = rt_alloc(n + 1)
-        rt_mem_store8(o.data, n, 0)
+        *((Ptr<byte>)((int)o.data + n)) = 0
         /* 对象头 flags 标记"字符串"：rt_destroy 据此归还 data 缓冲 */
-        rt_mem_store(o, 16, 1)
+        *((Ptr<int>)((int)o + 16)) = 1
         return o
     }
 
@@ -54,7 +54,7 @@ export class String {
 
     /* C 字符串指针（内部数据以 0 结尾；转发 C 接口时用） */
     cstr(): int {
-        return rt_mem_load(this, 48)
+        return *((Ptr<int>)((int)this + 48))
     }
 
     /* ---------------------------------------------------------------- 长度 */
@@ -73,7 +73,7 @@ export class String {
         if i < 0 || i >= this.len {
             return -1
         }
-        return rt_mem_load8(this.data, i)
+        return *((Ptr<byte>)((int)this.data + i))
     }
 
     /* 第 i 个字节构成的单字节子串（越界空串） */
@@ -281,7 +281,7 @@ export class String {
             if c >= 'a' && c <= 'z' {
                 c = c - 32
             }
-            rt_mem_store8(o.data, i, c)
+            *((Ptr<byte>)((int)o.data + i)) = c
             i += 1
         }
         return o
@@ -295,7 +295,7 @@ export class String {
             if c >= 'A' && c <= 'Z' {
                 c = c + 32
             }
-            rt_mem_store8(o.data, i, c)
+            *((Ptr<byte>)((int)o.data + i)) = c
             i += 1
         }
         return o
@@ -399,8 +399,8 @@ export class String {
  * 所以这里临时建一个箱：add 内部会对载荷 retain，箱本身用完立即归还。 */
 function vec_add_str(out: Vector<string>, s: string): void {
     var b = rt_alloc(16)
-    rt_mem_store(b, 0, reflect.Tag.Ref)
-    rt_mem_store(b, 8, rt_mem_ptr(s))
+    *((Ptr<int>)((int)b + 0)) = reflect.Tag.Ref
+    *((Ptr<int>)((int)b + 8)) = ((int)s)
     out.add(b)
     rt_free(b)
 }

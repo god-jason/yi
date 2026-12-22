@@ -6,7 +6,7 @@
 
 export function plat_args(): int {
     var pair = rt_alloc(16)
-    rt_mem_store(pair, 0, g_argc)
-    rt_mem_store(pair, 8, g_argv)
+    *((Ptr<int>)((int)pair + 0)) = g_argc
+    *((Ptr<int>)((int)pair + 8)) = g_argv
     return pair
 }

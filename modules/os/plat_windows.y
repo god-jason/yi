@@ -55,11 +55,11 @@ export function write(fd: int, buf: int, n: int): int {
      * 每次输出都会漏一个堆块（--memleak 能直接看到）。 */
     if g_write_done == 0 {
         g_write_done = alloc(8)
-        rt_mem_store(g_write_done, 0, 0)
+        *((Ptr<int>)((int)g_write_done + 0)) = 0
     }
-    rt_mem_store(g_write_done, 0, 0)
+    *((Ptr<int>)((int)g_write_done + 0)) = 0
     WriteFile(h, buf, n, g_write_done, 0)
-    return rt_mem_load(g_write_done, 0)
+    return *((Ptr<int>)((int)g_write_done + 0))
 }
 
 /* 读标准输入：返回实际读到的字节数（0 = EOF/无输入） */
@@ -70,11 +70,11 @@ export function read(fd: int, buf: int, n: int): int {
     var h = GetStdHandle(fd)
     if g_read_done == 0 {
         g_read_done = alloc(8)
-        rt_mem_store(g_read_done, 0, 0)
+        *((Ptr<int>)((int)g_read_done + 0)) = 0
     }
-    rt_mem_store(g_read_done, 0, 0)
+    *((Ptr<int>)((int)g_read_done + 0)) = 0
     ReadFile(h, buf, n, g_read_done, 0)
-    return rt_mem_load(g_read_done, 0)
+    return *((Ptr<int>)((int)g_read_done + 0))
 }
 
 export function exit(code: int): void {

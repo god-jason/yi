@@ -27,7 +27,7 @@ export function argv(i: int): string {
     if i < 0 || i >= g_argc {
         return ""
     }
-    return String.fromCString(rt_mem_load(g_argv, i * 8))
+    return String.fromCString(*((Ptr<int>)((int)g_argv + (i * 8))))
 }
 
 /* 命令行参数（不含程序名） */

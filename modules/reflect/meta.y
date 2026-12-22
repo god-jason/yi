@@ -19,11 +19,13 @@
 // 编解码（JSON / YAML）见同包的 reflect.y。
 // ============================================================================
 
+import "strconv"
+
 /* ---------------------------------------------------------------- 元数据访问 */
 
 /* 对象是否带 @meta 元数据 */
 export function meta_has(obj: any): bool {
-    var p = rt_mem_ptr(obj)
+    var p = ((int)obj)
     if p == 0 {
         return false
     }
@@ -32,29 +34,29 @@ export function meta_has(obj: any): bool {
 
 /* 字段个数（无 @meta 返回 0） */
 export function meta_field_count(obj: any): int {
-    return rt_meta_count(rt_meta_of(rt_mem_ptr(obj)))
+    return rt_meta_count(rt_meta_of(((int)obj)))
 }
 
 /* 类型名（无 @meta 返回空串） */
 export function meta_type_name(obj: any): string {
-    return rt_meta_name(rt_meta_of(rt_mem_ptr(obj)))
+    return rt_meta_name(rt_meta_of(((int)obj)))
 }
 
 export function meta_field_name(obj: any, i: int): string {
-    return rt_meta_field_name(rt_meta_of(rt_mem_ptr(obj)), i)
+    return rt_meta_field_name(rt_meta_of(((int)obj)), i)
 }
 
 export function meta_field_tag(obj: any, i: int): int {
-    return rt_meta_field_tag(rt_meta_of(rt_mem_ptr(obj)), i)
+    return rt_meta_field_tag(rt_meta_of(((int)obj)), i)
 }
 
 export function meta_field_elem_tag(obj: any, i: int): int {
-    return rt_meta_field_elem(rt_meta_of(rt_mem_ptr(obj)), i)
+    return rt_meta_field_elem(rt_meta_of(((int)obj)), i)
 }
 
 /* Map<K, V> 字段的值类型标签（其它字段为 9） */
 export function meta_field_elem2_tag(obj: any, i: int): int {
-    return rt_meta_field_elem2(rt_meta_of(rt_mem_ptr(obj)), i)
+    return rt_meta_field_elem2(rt_meta_of(((int)obj)), i)
 }
 
 /* 标签 → 类型名（生成"类型说明"用） */
@@ -91,7 +93,7 @@ export function meta_tag_name(tag: int): string {
 
 /* 自动生成类型说明：User { id: int, tags: Vector<int> } */
 export function meta_describe(obj: any): string {
-    var p = rt_mem_ptr(obj)
+    var p = ((int)obj)
     if p == 0 {
         return "<nil>"
     }
@@ -126,17 +128,17 @@ function meta_find(obj: int, name: string): int {
 }
 
 export function meta_get_int(obj: any, name: string): int {
-    var p = rt_mem_ptr(obj)
+    var p = ((int)obj)
     return rt_meta_get(p, meta_find(p, name))
 }
 
 export function meta_get_float(obj: any, name: string): float {
-    var p = rt_mem_ptr(obj)
-    return rt_mem_bits_f64(rt_meta_get(p, meta_find(p, name)))
+    var p = ((int)obj)
+    return strconv.bits_f64(rt_meta_get(p, meta_find(p, name)))
 }
 
 export function meta_get_bool(obj: any, name: string): bool {
-    var p = rt_mem_ptr(obj)
+    var p = ((int)obj)
     if rt_meta_get(p, meta_find(p, name)) != 0 {
         return true
     }
@@ -144,7 +146,7 @@ export function meta_get_bool(obj: any, name: string): bool {
 }
 
 export function meta_get_str(obj: any, name: string): string {
-    var p = rt_mem_ptr(obj)
+    var p = ((int)obj)
     var v = rt_meta_get(p, meta_find(p, name))
     if v == 0 {
         return ""
@@ -153,17 +155,17 @@ export function meta_get_str(obj: any, name: string): string {
 }
 
 export function meta_set_int(obj: any, name: string, v: int): void {
-    var p = rt_mem_ptr(obj)
+    var p = ((int)obj)
     rt_meta_set(p, meta_find(p, name), v)
 }
 
 export function meta_set_float(obj: any, name: string, v: float): void {
-    var p = rt_mem_ptr(obj)
-    rt_meta_set(p, meta_find(p, name), rt_mem_f64_bits(v))
+    var p = ((int)obj)
+    rt_meta_set(p, meta_find(p, name), strconv.f64_bits(v))
 }
 
 export function meta_set_bool(obj: any, name: string, v: bool): void {
-    var p = rt_mem_ptr(obj)
+    var p = ((int)obj)
     var b = 0
     if v {
         b = 1
@@ -172,6 +174,6 @@ export function meta_set_bool(obj: any, name: string, v: bool): void {
 }
 
 export function meta_set_str(obj: any, name: string, v: string): void {
-    var p = rt_mem_ptr(obj)
-    rt_meta_set(p, meta_find(p, name), rt_mem_ptr(v))
+    var p = ((int)obj)
+    rt_meta_set(p, meta_find(p, name), ((int)v))
 }

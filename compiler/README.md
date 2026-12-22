@@ -80,6 +80,7 @@ bash compiler/build.sh        # 根目录执行
 ./bin/y.exe --no-opt  examples/calc.y -o out/calc.exe      # 关闭优化器
 ./bin/y.exe -O2 examples/calc.y -o out/calc.exe            # -O0/-O1/-O2/-O3/-Os
 ./bin/y.exe --noabi examples/hello.y -o out/hello.elf      # 裸机 ELF（无 CRT/系统调用）
+./bin/y.exe --arc-off examples/hello.y -o out/hello.exe    # 目标程序入口关闭逐点回收（编译器自身构建用）
 ./bin/y.exe --cache-dir=build/mycache examples/calc.y -o out/calc.exe
 ```
 
@@ -147,9 +148,9 @@ AST 的 a/b/c/d/kids/params/tref/ty/sym、符号表的 decl/defNode/owner/ty、�
 >
 > 仍未修完：**编译器自身在回收打开时仍会失败**（崩在用户单元的代码生成阶段；
 > 调试器里能追到某个对象在被回收后又当有效对象读字段，说明还有"持有方少 retain"
-> 的点，且不是某单一类 —— 逐个类钉住都不能消除）。因此 `compiler/main.y` 在
-> `YI_ARC` 未显式设置时把 `g_arc_free` 置 0（编译器自己先不开回收），用户程序
-> 仍按运行时默认开启；`YI_ARC=1` 可以给编译器打开（复现该问题用）。
+> 的点，且不是某单一类 —— 逐个类钉住都不能消除）。因此 `compiler/build.sh` 用
+> `--arc-off` 构建自举链（入口桩把 `g_arc_free` 置 0），用户程序仍按运行时默认
+> 开启回收；`YI_ARC=1` 可以给编译器打开回收（复现该问题用）。
 >
 > 打开回收后的收益很大：自举编译峰值从 ~4.0 GB 降到 **884 MB**（累计分配仍是
 > 4.8 GB，但空闲块会被复用），因此修掉这类少 retain 是把自举内存压到 1 GB 以内
@@ -245,7 +246,7 @@ interface Platform {              // 目标文件格式与工具链
 非 x64 后端用各自指令集实现同一语义（注意内置汇编器只接受寄存器操作数，且移位只支持
 `%cl` 计数形式，所以元素偏移用乘法算）。
 
-> 字节写（`rt_mem_store8` / `Buffer.setUint8`）受 x86 编码限制：字节源必须是 `%dl`，
+> 字节写（指针解引用 `*(Ptr<byte>)p = b` / `Buffer.setUint8`）受 x86 编码限制：字节源必须是 `%dl`，
 > base/index 又必须各占一个寄存器，三者不能重叠。`storeIdx` 的字节路径因此要同时
 > 避开 base 与 `%rdx`（`cRead2`/`cAlloc2`）；否则会编码出 `(%rax,%rax)` 这种把地址
 > 翻倍的野写。`Buffer.setUint8` 的调用点内联暂未启用，先保留方法调用。
@@ -328,8 +329,9 @@ interface Platform {              // 目标文件格式与工具链
 `new`/数组与映射字面量）、`if/else`、`while`、C 风格 `for`、`for in`（Range/Vector/
 Set/Map/string）、`break/continue/return`、`switch`（整数/字符串/枚举、多值 `case`、
 `default`、不贯穿）、`test "..."`、`print/assert/panic`、`Buffer`、`extern function`、
-运行时裸内存原语 `rt_mem_load/store/load8/store8/f64_bits/bits_f64/as_string/ptr`
-（由 `mem.y` 声明、编译器内联）、`rt_sys_call`（Linux 系统调用）、顶层 `var` 全局、
+指针语法 `&x` / `*p` / `p[i]` / `p.f` / `p ± n` / `sizeof(T)` / `(Ptr<T>)addr`（裸内存
+读写直接用它，运行时原语 `rt_mem_load/store/...` 已删除）、`rt_mem_as_string`（由
+`mem.y` 声明、编译器内联为位直通）、`rt_sys_call`（Linux 系统调用）、顶层 `var` 全局、
 `class X<T>` 泛型类（擦除）、`List<T>`。
 
 原内建命名空间（`Math` / `Number` / `Date` / `Timer` / `os` / `File` / `Memory` / `Sys`）

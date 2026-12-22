@@ -8,7 +8,7 @@
 
 export function sync_mutex_new(): int {
     var p = rt_alloc(8)
-    rt_mem_store(p, 0, 0)
+    *((Ptr<int>)((int)p + 0)) = 0
     return p
 }
 
@@ -23,7 +23,7 @@ export function sync_mutex_free(h: int): void {
 
 export function sync_sem_new(initial: int, max: int): int {
     var p = rt_alloc(8)
-    rt_mem_store(p, 0, initial)
+    *((Ptr<int>)((int)p + 0)) = initial
     return p
 }
 
@@ -39,22 +39,22 @@ export function sync_sem_free(h: int): void {
 export function sync_event_new(manual: bool, initial: bool): int {
     var p = rt_alloc(8)
     if initial {
-        rt_mem_store(p, 0, 1)
+        *((Ptr<int>)((int)p + 0)) = 1
     } else {
-        rt_mem_store(p, 0, 0)
+        *((Ptr<int>)((int)p + 0)) = 0
     }
     return p
 }
 
 export function sync_event_set(h: int): void {
     if h != 0 {
-        rt_mem_store(h, 0, 1)
+        *((Ptr<int>)((int)h + 0)) = 1
     }
 }
 
 export function sync_event_reset(h: int): void {
     if h != 0 {
-        rt_mem_store(h, 0, 0)
+        *((Ptr<int>)((int)h + 0)) = 0
     }
 }
 
@@ -62,7 +62,7 @@ export function sync_event_wait(h: int, ms: int): int {
     if h == 0 {
         return 0
     }
-    return rt_mem_load(h, 0)
+    return *((Ptr<int>)((int)h + 0))
 }
 
 export function sync_event_free(h: int): void {

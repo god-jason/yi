@@ -55,7 +55,7 @@ export class Buffer {
 
     writeUint8(v: int): void {
         this.reserve(this.len + 1)
-        rt_mem_store8(this.data, this.len, v & 255)
+        *((Ptr<byte>)((int)this.data + this.len)) = v & 255
         this.len += 1
     }
 
@@ -122,7 +122,7 @@ export class Buffer {
         if s == nil {
             return
         }
-        this.write_bytes(rt_mem_load(s, 48), rt_mem_load(s, 32))
+        this.write_bytes(*((Ptr<int>)((int)s + 48)), *((Ptr<int>)((int)s + 32)))
     }
 
     /* 追加另一个 Buffer 的一段（偏移 + 长度） */
@@ -150,7 +150,7 @@ export class Buffer {
         if off < 0 || off >= this.len {
             return 0
         }
-        return rt_mem_load8(this.data, off)
+        return *((Ptr<byte>)((int)this.data + off))
     }
 
     getUint16(off: int): int {
@@ -171,7 +171,7 @@ export class Buffer {
         if off < 0 || off >= this.len {
             return
         }
-        rt_mem_store8(this.data, off, v & 255)
+        *((Ptr<byte>)((int)this.data + off)) = v & 255
     }
 
     setUint16(off: int, v: int): void {
@@ -207,7 +207,7 @@ export class Buffer {
         if cnt > old {
             var i = old
             while i < cnt {
-                rt_mem_store8(this.data, i, 0)
+                *((Ptr<byte>)((int)this.data + i)) = 0
                 i += 1
             }
         }
@@ -229,7 +229,7 @@ export class Buffer {
             ln = this.len - st
         }
         var o = String.alloc(ln)
-        memcpy(rt_mem_load(o, 48), this.data + st, ln)
+        memcpy(*((Ptr<int>)((int)o + 48)), this.data + st, ln)
         return o
     }
 
@@ -248,10 +248,10 @@ export class Buffer {
             return ""
         }
         var out = String.alloc(this.len * 2)
-        var dst = rt_mem_load(out, 48)
+        var dst = *((Ptr<int>)((int)out + 48))
         var i = 0
         while i < this.len {
-            var v = rt_mem_load8(this.data, i)
+            var v = *((Ptr<byte>)((int)this.data + i))
             var hi = (v >> 4) & 15
             var lo = v & 15
             if hi < 10 {
@@ -264,8 +264,8 @@ export class Buffer {
             } else {
                 lo = lo + 87
             }
-            rt_mem_store8(dst, i * 2, hi)
-            rt_mem_store8(dst, i * 2 + 1, lo)
+            *((Ptr<byte>)((int)dst + (i * 2))) = hi
+            *((Ptr<byte>)((int)dst + (i * 2 + 1))) = lo
             i += 1
         }
         return out
@@ -275,7 +275,7 @@ export class Buffer {
     bytes(): byte[] {
         var out = new byte[](this.len)
         if this.len > 0 {
-            memcpy(rt_mem_load(out, 48), this.data, this.len)
+            memcpy(*((Ptr<int>)((int)out + 48)), this.data, this.len)
         }
         return out
     }

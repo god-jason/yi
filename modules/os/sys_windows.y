@@ -51,7 +51,7 @@ export function now(): int {
 /* struct tm 指针（msvcrt 的 _localtime64 形参是 __time64_t*） */
 export function localtime(t: int): int {
     var tv = rt_alloc(8)
-    rt_mem_store(tv, 0, t)
+    *((Ptr<int>)((int)tv + 0)) = t
     var tm = _localtime64(tv)
     rt_free(tv)
     return tm

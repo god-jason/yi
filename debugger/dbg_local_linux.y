@@ -39,7 +39,7 @@ function dbgReadLine(): string {
     if lbe_inbuf == nil {
         lbe_inbuf = new Buffer()
         lbe_inbuf.resize(8)
-        rt_mem_store(lbe_inbuf.data, 0, 0)
+        *((Ptr<int>)((int)lbe_inbuf.data + 0)) = 0
     }
     var out = ""
     var guard = 0
@@ -48,7 +48,7 @@ function dbgReadLine(): string {
         if n <= 0 {
             return out
         }
-        var ch = rt_mem_load(lbe_inbuf.data, 0) & 255
+        var ch = *((Ptr<int>)((int)lbe_inbuf.data + 0)) & 255
         if ch == '\n' {
             return out
         }
@@ -73,13 +73,13 @@ function lbeInitBuf(): void {
     lbe_word.resize(8)
     var i = 0
     while i < 256 {
-        rt_mem_store(lbe_regs.data, i, 0)
+        *((Ptr<int>)((int)lbe_regs.data + i)) = 0
         i += 1
     }
     i = 0
     while i < 8 {
-        rt_mem_store(lbe_status.data, i, 0)
-        rt_mem_store(lbe_word.data, i, 0)
+        *((Ptr<int>)((int)lbe_status.data + i)) = 0
+        *((Ptr<int>)((int)lbe_word.data + i)) = 0
         i += 1
     }
 }
@@ -89,9 +89,9 @@ function lbePtrace(req: int, addr: int, data: int): int {
 }
 
 function lbeWaitPid(): int {
-    rt_mem_store(lbe_status.data, 0, 0)
+    *((Ptr<int>)((int)lbe_status.data + 0)) = 0
     rt_sys_call(SysNo.Wait4, lbe_pid, lbe_status.data, 0, 0, 0, 0)
-    return rt_mem_load(lbe_status.data, 0)
+    return *((Ptr<int>)((int)lbe_status.data + 0))
 }
 
 function lbePeekWord(addr: int): int {
@@ -178,7 +178,7 @@ function lbeReg(name: string): int {
     if off < 0 || !lbeGetRegs() {
         return 0
     }
-    return rt_mem_load(lbe_regs.data, off)
+    return *((Ptr<int>)((int)lbe_regs.data + off))
 }
 
 function lbeSetReg(name: string, v: int): void {
@@ -186,7 +186,7 @@ function lbeSetReg(name: string, v: int): void {
     if off < 0 || !lbeGetRegs() {
         return
     }
-    rt_mem_store(lbe_regs.data, off, v)
+    *((Ptr<int>)((int)lbe_regs.data + off)) = v
     lbeSetRegs()
 }
 
@@ -194,23 +194,23 @@ function lbeRegs(): string {
     if !lbeGetRegs() {
         return "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0"
     }
-    var out = (string)rt_mem_load(lbe_regs.data, 128) + " " +
-              (string)rt_mem_load(lbe_regs.data, 152) + " " +
-              (string)rt_mem_load(lbe_regs.data, 32) + " " +
-              (string)rt_mem_load(lbe_regs.data, 80) + " " +
-              (string)rt_mem_load(lbe_regs.data, 40) + " " +
-              (string)rt_mem_load(lbe_regs.data, 88) + " " +
-              (string)rt_mem_load(lbe_regs.data, 96) + " " +
-              (string)rt_mem_load(lbe_regs.data, 104) + " " +
-              (string)rt_mem_load(lbe_regs.data, 112) + " " +
-              (string)rt_mem_load(lbe_regs.data, 72) + " " +
-              (string)rt_mem_load(lbe_regs.data, 64) + " " +
-              (string)rt_mem_load(lbe_regs.data, 56) + " " +
-              (string)rt_mem_load(lbe_regs.data, 48) + " " +
-              (string)rt_mem_load(lbe_regs.data, 24) + " " +
-              (string)rt_mem_load(lbe_regs.data, 16) + " " +
-              (string)rt_mem_load(lbe_regs.data, 8) + " " +
-              (string)rt_mem_load(lbe_regs.data, 0)
+    var out = (string)*((Ptr<int>)((int)lbe_regs.data + 128)) + " " +
+              (string)*((Ptr<int>)((int)lbe_regs.data + 152)) + " " +
+              (string)*((Ptr<int>)((int)lbe_regs.data + 32)) + " " +
+              (string)*((Ptr<int>)((int)lbe_regs.data + 80)) + " " +
+              (string)*((Ptr<int>)((int)lbe_regs.data + 40)) + " " +
+              (string)*((Ptr<int>)((int)lbe_regs.data + 88)) + " " +
+              (string)*((Ptr<int>)((int)lbe_regs.data + 96)) + " " +
+              (string)*((Ptr<int>)((int)lbe_regs.data + 104)) + " " +
+              (string)*((Ptr<int>)((int)lbe_regs.data + 112)) + " " +
+              (string)*((Ptr<int>)((int)lbe_regs.data + 72)) + " " +
+              (string)*((Ptr<int>)((int)lbe_regs.data + 64)) + " " +
+              (string)*((Ptr<int>)((int)lbe_regs.data + 56)) + " " +
+              (string)*((Ptr<int>)((int)lbe_regs.data + 48)) + " " +
+              (string)*((Ptr<int>)((int)lbe_regs.data + 24)) + " " +
+              (string)*((Ptr<int>)((int)lbe_regs.data + 16)) + " " +
+              (string)*((Ptr<int>)((int)lbe_regs.data + 8)) + " " +
+              (string)*((Ptr<int>)((int)lbe_regs.data + 0))
     return out
 }
 
@@ -294,7 +294,7 @@ function lbeBt(n: int): Vector<int> {
     if !lbeGetRegs() {
         return out
     }
-    var rbp = rt_mem_load(lbe_regs.data, 32)
+    var rbp = *((Ptr<int>)((int)lbe_regs.data + 32))
     var i = 0
     while i < n && rbp > 0 {
         var next = lbePeekWord(rbp)
@@ -367,18 +367,18 @@ function lbeStart(path: string, args: string): bool {
         b.resize(s.length + 1)
         var j = 0
         while j < s.length {
-            rt_mem_store(b.data, j, s.charCodeAt(j))
+            *((Ptr<int>)((int)b.data + j)) = s.charCodeAt(j)
             j += 1
         }
-        rt_mem_store(b.data, s.length, 0)
+        *((Ptr<int>)((int)b.data + s.length)) = 0
         keep.add(b)
-        rt_mem_store(argvBuf.data, i * 8, b.data)
+        *((Ptr<int>)((int)argvBuf.data + (i * 8))) = b.data
         i += 1
     }
-    rt_mem_store(argvBuf.data, n * 8, 0)
+    *((Ptr<int>)((int)argvBuf.data + (n * 8))) = 0
     var envBuf = new Buffer()
     envBuf.resize(8)
-    rt_mem_store(envBuf.data, 0, 0)
+    *((Ptr<int>)((int)envBuf.data + 0)) = 0
     var pathBuf = keep[0]
 
     var child = rt_sys_call(SysNo.Fork, 0, 0, 0, 0, 0, 0)

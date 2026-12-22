@@ -34,7 +34,7 @@ export function print_cstr(p: int): void {
 function print_newline(): void {
     if g_nl_buf == 0 {
         g_nl_buf = os.alloc(1)
-        rt_mem_store8(g_nl_buf, 0, '\n')
+        *((Ptr<byte>)((int)g_nl_buf + 0)) = '\n'
     }
     os.write(-11, g_nl_buf, 1)
 }
@@ -46,7 +46,8 @@ export function print(...v: any): void {
         if i > 0 {
             os.write_stdout(" ")
         }
-        print_depth(rt_mem_ptr(v[i]), 0)
+        /* 元素是 16 字节装箱值：取元素地址而不是解包后的载荷 */
+        print_depth((int)&v[i], 0)
         i += 1
     }
 }
@@ -58,7 +59,7 @@ export function println(...v: any): void {
         if i > 0 {
             os.write_stdout(" ")
         }
-        print_depth(rt_mem_ptr(v[i]), 0)
+        print_depth((int)&v[i], 0)
         i += 1
     }
     print_newline()
@@ -70,8 +71,8 @@ export function print_depth(box: int, depth: int): void {
         os.write_stdout("nil")
         return
     }
-    var tag = rt_mem_load(box, 0)
-    var v = rt_mem_load(box, 8)
+    var tag = *((Ptr<int>)((int)box + 0))
+    var v = *((Ptr<int>)((int)box + 8))
     if tag == reflect.Tag.Nil {
         os.write_stdout("nil")
         return
@@ -91,7 +92,7 @@ export function print_depth(box: int, depth: int): void {
         return
     }
     if tag == reflect.Tag.Float {
-        var d = rt_mem_bits_f64(v)
+        var d = strconv.bits_f64(v)
         var sf = strconv.format_float_g(d)
         prints(sf)
         rt_release(sf)
@@ -101,15 +102,15 @@ export function print_depth(box: int, depth: int): void {
         os.write_stdout("nil")
         return
     }
-    var kind = rt_mem_load(v, 24)
+    var kind = *((Ptr<int>)((int)v + 24))
     if kind == reflect.Kind.String {
         os.write_stdout(rt_mem_as_string(v))
         return
     }
     if kind == reflect.Kind.Vector {
         os.write_stdout("[")
-        var n = rt_mem_load(v, 32)
-        var d2 = rt_mem_load(v, 48)
+        var n = *((Ptr<int>)((int)v + 32))
+        var d2 = *((Ptr<int>)((int)v + 48))
         var i = 0
         while i < n {
             if i > 0 {
@@ -123,12 +124,12 @@ export function print_depth(box: int, depth: int): void {
     }
     if kind == reflect.Kind.Map {
         os.write_stdout("{")
-        var c3 = rt_mem_load(v, 40)
-        var d3 = rt_mem_load(v, 48)
+        var c3 = *((Ptr<int>)((int)v + 40))
+        var d3 = *((Ptr<int>)((int)v + 48))
         var first = 1
         var i3 = 0
         while i3 < c3 {
-            if rt_mem_load(d3, i3 * 32) != -1 {
+            if *((Ptr<int>)((int)d3 + (i3 * 32))) != -1 {
                 if first == 0 {
                     os.write_stdout(", ")
                 }
@@ -144,12 +145,12 @@ export function print_depth(box: int, depth: int): void {
     }
     if kind == reflect.Kind.Set {
         os.write_stdout("Set{")
-        var c4 = rt_mem_load(v, 40)
-        var d4 = rt_mem_load(v, 48)
+        var c4 = *((Ptr<int>)((int)v + 40))
+        var d4 = *((Ptr<int>)((int)v + 48))
         var first4 = 1
         var i4 = 0
         while i4 < c4 {
-            if rt_mem_load(d4, i4 * 32) != -1 {
+            if *((Ptr<int>)((int)d4 + (i4 * 32))) != -1 {
                 if first4 == 0 {
                     os.write_stdout(", ")
                 }
@@ -163,7 +164,7 @@ export function print_depth(box: int, depth: int): void {
     }
     if kind == reflect.Kind.Buffer {
         os.write_stdout("<Buffer len=")
-        prints(strconv.itoa(rt_mem_load(v, 32)))
+        prints(strconv.itoa(*((Ptr<int>)((int)v + 32))))
         os.write_stdout(">")
         return
     }
@@ -172,13 +173,13 @@ export function print_depth(box: int, depth: int): void {
         return
     }
     if kind == reflect.Kind.Error {
-        var nm = rt_mem_load(v, 56)
+        var nm = *((Ptr<int>)((int)v + 56))
         if nm != 0 {
             print_cstr(nm)
         } else {
             os.write_stdout("Error")
         }
-        var msg = rt_mem_load(v, 32)
+        var msg = *((Ptr<int>)((int)v + 32))
         if msg != 0 {
             os.write_stdout("(")
             prints(msg)

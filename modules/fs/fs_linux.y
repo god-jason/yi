@@ -14,12 +14,12 @@ function mode_flags(mode: string): int {
     var d = mode.cstr()
     var c = 0
     if n > 0 {
-        c = rt_mem_load8(d, 0)
+        c = *((Ptr<byte>)((int)d + 0))
     }
     var plus = 0
     var i = 0
     while i < n {
-        if rt_mem_load8(d, i) == '+' {
+        if *((Ptr<byte>)((int)d + i)) == '+' {
             plus = 1
         }
         i += 1
@@ -140,22 +140,22 @@ export function list(path: string): string {
         } else {
             var off = 0
             while off < n {
-                var reclen = (rt_mem_load8(buf, off + 16) & 255) +
-                             ((rt_mem_load8(buf, off + 17) & 255) << 8)
+                var reclen = (*((Ptr<byte>)((int)buf + (off + 16))) & 255) +
+                             ((*((Ptr<byte>)((int)buf + (off + 17))) & 255) << 8)
                 var np = buf + off + 19
                 var nl = 0
-                while rt_mem_load8(np, nl) != 0 {
+                while *((Ptr<byte>)((int)np + nl)) != 0 {
                     nl += 1
                 }
-                var dotOne = nl == 1 && rt_mem_load8(np, 0) == '.'
-                var dotTwo = nl == 2 && rt_mem_load8(np, 0) == '.' && rt_mem_load8(np, 1) == '.'
+                var dotOne = nl == 1 && *((Ptr<byte>)((int)np + 0)) == '.'
+                var dotTwo = nl == 2 && *((Ptr<byte>)((int)np + 0)) == '.' && *((Ptr<byte>)((int)np + 1)) == '.'
                 if nl > 0 && !dotOne && !dotTwo {
                     if first == 0 {
                         out.writeUint8(10)
                     }
                     var k = 0
                     while k < nl {
-                        out.writeUint8(rt_mem_load8(np, k))
+                        out.writeUint8(*((Ptr<byte>)((int)np + k)))
                         k += 1
                     }
                     first = 0

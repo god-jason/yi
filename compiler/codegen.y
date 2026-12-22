@@ -1027,10 +1027,17 @@ class Cg {
             /* 未捕获时的 panic 文本：Error 取 message()，其它值转字符串 */
             var t = n.a.ty
             if t != nil && t.cls != nil {
-                /* 抛出前采集调用栈（Error.capture()，见 modules/runtime/error.y） */
+                /* 抛出前采集调用栈（Error.capture(fp)，见 modules/runtime/error.y）：
+                 * 帧指针由这里传入（运行时没有取帧指针的内建了）。 */
                 var cp = t.cls.findMethod("capture")
                 if cp != nil {
-                    this.be.placeArgs([v], [false])
+                    if cp.ptypes.length == 1 {
+                        var fpr = this.allocTemp()
+                        this.be.addrOf(fpr, 0)
+                        this.be.placeArgs([v, fpr], [false, false])
+                    } else {
+                        this.be.placeArgs([v], [false])
+                    }
                     this.be.call(this.sym(this.methodSymbol(cp.owner, this.realSymName(cp))))
                     this.be.endArgs()
                 }
@@ -3569,49 +3576,12 @@ class Cg {
             var cci = this.genExpr(n.params[0])
             return this.inlineByteGet(ccv, cci, -1)
         }
-        /* 裸内存原语：直接编码为带索引的访存指令（不产生函数调用） */
-        if cname == "yi_mem_load" || cname == "yi_mem_load8" {
-            var mb = this.genExpr(n.params[0])
-            var mo = this.genExpr(n.params[1])
-            var md = this.allocTemp()
-            this.be.loadIdx(mb, mo, md, cname == "yi_mem_load8")
-            return md
-        }
-        if cname == "yi_mem_store" || cname == "yi_mem_store8" {
-            var sb = this.genExpr(n.params[0])
-            var so = this.genExpr(n.params[1])
-            var sv2 = this.genExpr(n.params[2])
-            this.be.storeIdx(sb, so, sv2, cname == "yi_mem_store8")
-            return this.zero
-        }
-        if cname == "yi_mem_f64bits" || cname == "yi_f64_bits" {
-            var fv = this.genExpr(n.params[0])
-            var fd = this.allocTemp()
-            this.be.copyW(fv, fd)
-            return fd
-        }
-        if cname == "yi_mem_bitsf64" {
-            var bv = this.genExpr(n.params[0])
-            var bd = this.allocTemp()
-            this.be.copyW(bv, bd)
-            return bd
-        }
+        /* 裸内存读写已改为语言级指针语法（`*p` / `&x`），不再有内建访存原语 */
         if cname == "yi_mem_asstr" {
             var asv = this.genExpr(n.params[0])
             var asd = this.allocTemp()
             this.be.copyW(asv, asd)
             return asd
-        }
-        if cname == "yi_mem_ptr" {
-            var pv = this.genExpr(n.params[0])
-            var pd = this.allocTemp()
-            this.be.copyW(pv, pd)
-            return pd
-        }
-        if cname == "yi_mem_frame" {
-            var fr = this.allocTemp()
-            this.be.addrOf(fr, 0)
-            return fr
         }
         if cname == "yi_addr_of" {
             var af = this.allocTemp()

@@ -109,9 +109,9 @@ export class UdpSocket {
             return nil
         }
         pkt.data.resize(n)
-        var hl = rt_mem_load(hostLen, 0)
+        var hl = *((Ptr<int>)((int)hostLen + 0))
         pkt.host = String.fromCStringN(hostBuf, hl)
-        pkt.port = rt_mem_load(portPtr, 0)
+        pkt.port = *((Ptr<int>)((int)portPtr + 0))
         return pkt
     }
 

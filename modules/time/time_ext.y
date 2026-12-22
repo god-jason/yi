@@ -35,7 +35,7 @@ function fmt_time(ms: int, fmt: string): string {
     while i < n && o < 500 {
         var c = fmt.charCodeAt(i)
         if c != '%' {
-            rt_mem_store8(buf, o, c)
+            *((Ptr<byte>)((int)buf + o)) = c
             o += 1
             i += 1
         } else {
@@ -64,7 +64,7 @@ function fmt_time(ms: int, fmt: string): string {
             } else if e == 'e' {
                 o = mem_put_num(buf, o, mem_ld32(tm, 12), 2)
             } else {
-                rt_mem_store8(buf, o, e)
+                *((Ptr<byte>)((int)buf + o)) = e
                 o += 1
             }
             i += 1

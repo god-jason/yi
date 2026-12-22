@@ -31,38 +31,42 @@ export class Error {
     }
 
     /* 抛出时由 throw 自动调用：采集调用栈（沿 rbp 链读返回地址）。
-     * 只做有界遍历（最多 32 帧、单帧跨度不超过 4MiB），避免读到栈顶后越界。 */
-    capture(): void {
+     * fp 由 codegen 在调用点传入（当前帧指针）；只做有界遍历（最多 32 帧、
+     * 单帧跨度不超过 4MiB），避免读到栈顶后越界。 */
+    capture(fp: int): void {
         var out = ""
-        var fp = rt_mem_frame()
+        var cur = fp
+        var p: Ptr<int> = (Ptr<int>)cur
         var n = 0
         /* 跳过采集器自身两帧（capture / throw 调用点） */
         var skip = 0
-        while fp != 0 && skip < 2 {
-            var nx = rt_mem_load(fp, 0)
-            if nx <= fp {
+        while cur != 0 && skip < 2 {
+            var nx = *p
+            if nx <= cur {
                 this.trace = out
                 return
             }
-            fp = nx
+            cur = nx
+            p = (Ptr<int>)cur
             skip += 1
         }
-        while fp != 0 && n < 32 {
-            var next = rt_mem_load(fp, 0)
-            var ra = rt_mem_load(fp, 8)
+        while cur != 0 && n < 32 {
+            var next = *p
+            var ra = *(p + 1)
             if ra != 0 {
                 out = out + "#" + strconv.itoa(n) + " 0x" + strconv.itoa_base(ra, 16) + "\n"
                 n += 1
             }
-            if next <= fp {
+            if next <= cur {
                 this.trace = out
                 return
             }
-            if next - fp > 4194304 {
+            if next - cur > 4194304 {
                 this.trace = out
                 return
             }
-            fp = next
+            cur = next
+            p = (Ptr<int>)cur
         }
         this.trace = out
     }

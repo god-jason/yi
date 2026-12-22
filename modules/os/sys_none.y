@@ -57,7 +57,7 @@ export function localtime(t: int): int {
     var tm = rt_alloc(48)
     var i = 0
     while i < 48 {
-        rt_mem_store8(tm, i, 0)
+        *((Ptr<byte>)((int)tm + i)) = 0
         i += 1
     }
     var days = t / 86400
@@ -66,9 +66,9 @@ export function localtime(t: int): int {
         rem = rem + 86400
         days = days - 1
     }
-    rt_mem_store(tm, 0, rem - (rem / 60) * 60)
-    rt_mem_store(tm, 4, (rem / 60) - (rem / 3600) * 60)
-    rt_mem_store(tm, 8, rem / 3600)
+    *((Ptr<int>)((int)tm + 0)) = rem - (rem / 60) * 60
+    *((Ptr<int>)((int)tm + 4)) = (rem / 60) - (rem / 3600) * 60
+    *((Ptr<int>)((int)tm + 8)) = rem / 3600
     /* days → 年月日 */
     var z = days + 719468
     var era = z / 146097
@@ -85,15 +85,15 @@ export function localtime(t: int): int {
     if m <= 2 {
         y = y + 1
     }
-    rt_mem_store(tm, 12, d)
-    rt_mem_store(tm, 16, m - 1)
-    rt_mem_store(tm, 20, y - 1900)
+    *((Ptr<int>)((int)tm + 12)) = d
+    *((Ptr<int>)((int)tm + 16)) = m - 1
+    *((Ptr<int>)((int)tm + 20)) = y - 1900
     var w = (days + 4) - ((days + 4) / 7) * 7
     if w < 0 {
         w = w + 7
     }
-    rt_mem_store(tm, 24, w)
-    rt_mem_store(tm, 28, days - days_from_civil(y, 1, 1))
+    *((Ptr<int>)((int)tm + 24)) = w
+    *((Ptr<int>)((int)tm + 28)) = days - days_from_civil(y, 1, 1)
     return tm
 }
 

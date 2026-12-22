@@ -16,8 +16,8 @@ import "strconv"
 export function rt_nil(): int {
     if g_nilbox == 0 {
         g_nilbox = rt_alloc(16)
-        rt_mem_store(g_nilbox, 0, reflect.Tag.Nil)
-        rt_mem_store(g_nilbox, 8, 0)
+        *((Ptr<int>)((int)g_nilbox + 0)) = reflect.Tag.Nil
+        *((Ptr<int>)((int)g_nilbox + 8)) = 0
     }
     return g_nilbox
 }
@@ -28,60 +28,60 @@ export function rt_nil(): int {
 export class Any {
     /* 标签：0 nil、1 bool、2 int、3 uint、4 float、5 ref */
     tag(): int {
-        return rt_mem_load(rt_mem_ptr(this), 0)
+        return *((Ptr<int>)((int)(((int)this)) + 0))
     }
 
     /* 载荷（整数/浮点位模式/对象指针） */
     value(): int {
-        return rt_mem_load(rt_mem_ptr(this), 8)
+        return *((Ptr<int>)((int)(((int)this)) + 8))
     }
 
     /* 直接写入标签与载荷 */
     set(tag: int, v: int): void {
-        var p = rt_mem_ptr(this)
-        rt_mem_store(p, 0, tag)
-        rt_mem_store(p, 8, v)
+        var p = ((int)this)
+        *((Ptr<int>)((int)p + 0)) = tag
+        *((Ptr<int>)((int)p + 8)) = v
     }
 
     /* 从另一个装箱值（地址 src）整箱复制 */
     copy(src: int): void {
-        var p = rt_mem_ptr(this)
-        rt_mem_store(p, 0, rt_mem_load(src, 0))
-        rt_mem_store(p, 8, rt_mem_load(src, 8))
+        var p = ((int)this)
+        *((Ptr<int>)((int)p + 0)) = *((Ptr<int>)((int)src + 0))
+        *((Ptr<int>)((int)p + 8)) = *((Ptr<int>)((int)src + 8))
     }
 
     /* 整箱复制并持有：目标槽是持有者（泛型字段/全局）时用。
      * 引用载荷必须 retain 一次，否则装箱来源的临时值被归还后，
      * 槽里的载荷就成了悬垂指针（Generic< string > 字段读出空串就是这么来的）。 */
     copyHold(src: int): void {
-        var p = rt_mem_ptr(this)
-        rt_mem_store(p, 0, rt_mem_load(src, 0))
-        rt_mem_store(p, 8, rt_mem_load(src, 8))
+        var p = ((int)this)
+        *((Ptr<int>)((int)p + 0)) = *((Ptr<int>)((int)src + 0))
+        *((Ptr<int>)((int)p + 8)) = *((Ptr<int>)((int)src + 8))
         rt_coll_retain_box(p)
     }
 
     /* 静态类型未知（any）时的装箱：按堆区间判断是否为对象指针 */
     setAuto(payload: int): void {
-        var p = rt_mem_ptr(this)
+        var p = ((int)this)
         if payload == 0 {
-            rt_mem_store(p, 0, reflect.Tag.Nil)
-            rt_mem_store(p, 8, 0)
+            *((Ptr<int>)((int)p + 0)) = reflect.Tag.Nil
+            *((Ptr<int>)((int)p + 8)) = 0
             return
         }
         if payload >= g_heap_lo && payload < g_heap_hi && (payload - (payload / 8) * 8) == 0 {
-            rt_mem_store(p, 0, reflect.Tag.Ref)
-            rt_mem_store(p, 8, payload)
+            *((Ptr<int>)((int)p + 0)) = reflect.Tag.Ref
+            *((Ptr<int>)((int)p + 8)) = payload
             return
         }
-        rt_mem_store(p, 0, reflect.Tag.Int)
-        rt_mem_store(p, 8, payload)
+        *((Ptr<int>)((int)p + 0)) = reflect.Tag.Int
+        *((Ptr<int>)((int)p + 8)) = payload
     }
 
     /* 转文本：按标签分派（泛型值拼接/打印用） */
     text(): string {
-        var p = rt_mem_ptr(this)
-        var tag = rt_mem_load(p, 0)
-        var v = rt_mem_load(p, 8)
+        var p = ((int)this)
+        var tag = *((Ptr<int>)((int)p + 0))
+        var v = *((Ptr<int>)((int)p + 8))
         if tag == reflect.Tag.Ref {
             /* 载荷就是对象指针：按位直通，不做数值格式化 */
             return rt_mem_as_string(v)
@@ -93,12 +93,12 @@ export class Any {
             return strconv.bool_text(v != 0)
         }
         if tag == reflect.Tag.Float {
-            return strconv.format_float_g(rt_mem_bits_f64(v))
+            return strconv.format_float_g(strconv.bits_f64(v))
         }
         return strconv.itoa(v)
     }
 
     isNil(): bool {
-        return rt_mem_load(rt_mem_ptr(this), 0) == reflect.Tag.Nil
+        return *((Ptr<int>)((int)(((int)this)) + 0)) == reflect.Tag.Nil
     }
 }

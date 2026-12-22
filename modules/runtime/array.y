@@ -21,6 +21,8 @@
 // （调用点负责装箱），方法体按 etag/esz 还原成原始值。
 // ============================================================================
 
+import "strconv"
+
 export class Array<T> {
     var kind: int = 10
     var length: int = 0
@@ -41,9 +43,9 @@ export class Array<T> {
         }
         var p = this.data + i * this.esz
         if this.esz == 1 {
-            return rt_mem_load8(p, 0)
+            return *((Ptr<byte>)((int)p + 0))
         }
-        return rt_mem_load(p, 0)
+        return *((Ptr<int>)((int)p + 0))
     }
 
     storeRaw(i: int, v: int): void {
@@ -52,17 +54,17 @@ export class Array<T> {
         }
         var p = this.data + i * this.esz
         if this.esz == 1 {
-            rt_mem_store8(p, 0, v & 255)
+            *((Ptr<byte>)((int)p + 0)) = v & 255
         } else {
-            rt_mem_store(p, 0, v)
+            *((Ptr<int>)((int)p + 0)) = v
         }
     }
 
     /* 把第 i 个元素装箱后返回 16 字节箱的指针（方法返回 T 的约定） */
     boxAt(i: int): T {
         var bp = rt_alloc(16)
-        rt_mem_store(bp, 0, this.etag)
-        rt_mem_store(bp, 8, this.loadRaw(i))
+        *((Ptr<int>)((int)bp + 0)) = this.etag
+        *((Ptr<int>)((int)bp + 8)) = this.loadRaw(i)
         /* 借用元素：补 retain，让调用方按"调用返回值自带计数"接管 */
         rt_coll_retain_box(bp)
         return bp
@@ -74,7 +76,7 @@ export class Array<T> {
             return true
         }
         if this.etag == reflect.Tag.Ref && a != 0 && b != 0 &&
-           rt_mem_load(a, 24) == 1 && rt_mem_load(b, 24) == 1 {
+           *((Ptr<int>)((int)a + 24)) == 1 && *((Ptr<int>)((int)b + 24)) == 1 {
             var sa = rt_mem_as_string(a)
             var sb = rt_mem_as_string(b)
             return sa.equals(sb)
@@ -109,7 +111,7 @@ export class Array<T> {
     }
 
     set(i: int, v: T): void {
-        var raw = rt_mem_load(v, 8)
+        var raw = *((Ptr<int>)((int)v + 8))
         /* 引用元素：数组持有引用，写入时 retain（覆盖旧值不释放，避免借用逃逸） */
         if this.etag == reflect.Tag.Ref {
             rt_retain(raw)
@@ -132,7 +134,7 @@ export class Array<T> {
     }
 
     indexOf(v: T): int {
-        var raw = rt_mem_load(v, 8)
+        var raw = *((Ptr<int>)((int)v + 8))
         var i = 0
         while i < this.length {
             if this.sameRaw(this.loadRaw(i), raw) {
@@ -258,7 +260,7 @@ export class Array<T> {
             return rt_mem_as_string(v)
         }
         if this.etag == reflect.Tag.Float {
-            return (string)rt_mem_bits_f64(v)
+            return (string)strconv.bits_f64(v)
         }
         if this.etag == reflect.Tag.Bool {
             return (string)(v != 0)
@@ -290,7 +292,7 @@ export class Array<T> {
             ln = this.length - st
         }
         var o = String.alloc(ln)
-        memcpy(rt_mem_load(o, 48), this.data + st * this.esz, ln)
+        memcpy(*((Ptr<int>)((int)o + 48)), this.data + st * this.esz, ln)
         return o
     }
 

@@ -17,35 +17,35 @@ export function plat_args(): int {
     var i = 0
     var k = 0
     while k < cap - 1 {
-        var c = rt_mem_load8(cmd, i)
+        var c = *((Ptr<byte>)((int)cmd + i))
         if c == 0 {
             break
         }
-        rt_mem_store8(buf, k, c)
+        *((Ptr<byte>)((int)buf + k)) = c
         i += 1
         k += 1
     }
-    rt_mem_store8(buf, k, 0)
+    *((Ptr<byte>)((int)buf + k)) = 0
     var n = 0
     i = 0
     while n < 1024 {
         while 1 == 1 {
-            var cc = rt_mem_load8(buf, i)
+            var cc = *((Ptr<byte>)((int)buf + i))
             if cc == ' ' || cc == '\t' {
                 i += 1
             } else {
                 break
             }
         }
-        if rt_mem_load8(buf, i) == 0 {
+        if *((Ptr<byte>)((int)buf + i)) == 0 {
             break
         }
         var start = i
-        if rt_mem_load8(buf, i) == '"' {
+        if *((Ptr<byte>)((int)buf + i)) == '"' {
             i += 1
             start = i
             while 1 == 1 {
-                var cq = rt_mem_load8(buf, i)
+                var cq = *((Ptr<byte>)((int)buf + i))
                 if cq == 0 || cq == '"' {
                     break
                 }
@@ -53,25 +53,25 @@ export function plat_args(): int {
             }
         } else {
             while 1 == 1 {
-                var cs = rt_mem_load8(buf, i)
+                var cs = *((Ptr<byte>)((int)buf + i))
                 if cs == 0 || cs == ' ' || cs == '\t' {
                     break
                 }
                 i += 1
             }
         }
-        rt_mem_store(argv, n * 8, buf + start)
+        *((Ptr<int>)((int)argv + (n * 8))) = buf + start
         n += 1
-        if rt_mem_load8(buf, i) != 0 {
-            rt_mem_store8(buf, i, 0)
+        if *((Ptr<byte>)((int)buf + i)) != 0 {
+            *((Ptr<byte>)((int)buf + i)) = 0
             i += 1
         }
     }
-    rt_mem_store(argv, n * 8, 0)
+    *((Ptr<int>)((int)argv + (n * 8))) = 0
     g_argc = n
     g_argv = argv
     var pair = rt_alloc(16)
-    rt_mem_store(pair, 0, n)
-    rt_mem_store(pair, 8, argv)
+    *((Ptr<int>)((int)pair + 0)) = n
+    *((Ptr<int>)((int)pair + 8)) = argv
     return pair
 }

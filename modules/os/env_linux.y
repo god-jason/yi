@@ -14,18 +14,18 @@ export function getenv(name: string): string {
     var wl = strlen(want)
     var i = 0
     while 1 == 1 {
-        var e = rt_mem_load(p, i * 8)
+        var e = *((Ptr<int>)((int)p + (i * 8)))
         if e == 0 {
             return ""
         }
         var j = 0
         while j < wl {
-            if rt_mem_load8(e, j) != rt_mem_load8(want, j) {
+            if *((Ptr<byte>)((int)e + j)) != *((Ptr<byte>)((int)want + j)) {
                 break
             }
             j += 1
         }
-        if j == wl && rt_mem_load8(e, j) == '=' {
+        if j == wl && *((Ptr<byte>)((int)e + j)) == '=' {
             return String.fromCString(e + wl + 1)
         }
         i += 1

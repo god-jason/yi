@@ -15,14 +15,14 @@ export function write_stdout(s: string): void {
     if s == nil {
         return
     }
-    write(-11, rt_mem_load(s, 48), rt_mem_load(s, 32))
+    write(-11, *((Ptr<int>)((int)s + 48)), *((Ptr<int>)((int)s + 32)))
 }
 
 export function write_stderr(s: string): void {
     if s == nil {
         return
     }
-    write(-12, rt_mem_load(s, 48), rt_mem_load(s, 32))
+    write(-12, *((Ptr<int>)((int)s + 48)), *((Ptr<int>)((int)s + 32)))
 }
 
 /* ---------------------------------------------------------------- Stdio */
@@ -40,13 +40,13 @@ export class Stdio {
         if b == nil {
             return 0
         }
-        var cap = rt_mem_load(b, 40)
+        var cap = *((Ptr<int>)((int)b + 40))
         if cap <= 0 {
             return 0
         }
-        var got = read(this.fd, rt_mem_load(b, 48), cap)
+        var got = read(this.fd, *((Ptr<int>)((int)b + 48)), cap)
         if got > 0 {
-            rt_mem_store(b, 32, got)
+            *((Ptr<int>)((int)b + 32)) = got
         }
         return got
     }
@@ -56,7 +56,7 @@ export class Stdio {
         if b == nil || b.length <= 0 {
             return 0
         }
-        return write(this.fd, rt_mem_load(b, 48), b.length)
+        return write(this.fd, *((Ptr<int>)((int)b + 48)), b.length)
     }
 
     /* 写字符串（按数据指针 + 字节长度写出，不复制） */
@@ -64,7 +64,7 @@ export class Stdio {
         if s == nil {
             return 0
         }
-        return write(this.fd, rt_mem_load(s, 48), rt_mem_load(s, 32))
+        return write(this.fd, *((Ptr<int>)((int)s + 48)), *((Ptr<int>)((int)s + 32)))
     }
 }
 

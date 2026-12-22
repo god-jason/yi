@@ -38,7 +38,7 @@ export function task_join(h: int): void {
 }
 
 export function thread_start(body: function(): void): int {
-    return task_start(rt_mem_ptr(body))
+    return task_start(((int)body))
 }
 
 export function thread_join(h: int): void {
