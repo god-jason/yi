@@ -12,7 +12,7 @@
 // 名字不带包名前缀：from_string / to_hex / index_of …
 // ============================================================================
 
-import "reflect"
+
 export function empty(n: int): byte[] {
     var cnt = n
     if cnt < 0 {
@@ -27,21 +27,10 @@ export function from(s: string): byte[] {
     if s != nil {
         n = *((Ptr<int>)((int)s + 32))
     }
-    var out = new Array<int>()
-    out.length = n
-    out.cap = n
-    out.esz = 1
-    out.etag = reflect.Tag.Uint
-    var bytes = n
-    if bytes < 8 {
-        bytes = 8
-    }
-    var d = rt_alloc(bytes)
-    memset(d, 0, bytes)
+    var out = new byte[](n)
     if n > 0 {
-        memcpy(d, *((Ptr<int>)((int)s + 48)), n)
+        memcpy(*((Ptr<int>)((int)out + 48)), *((Ptr<int>)((int)s + 48)), n)
     }
-    out.data = d
     return out
 }
 

@@ -399,7 +399,7 @@ export class String {
  * 所以这里临时建一个箱：add 内部会对载荷 retain，箱本身用完立即归还。 */
 function vec_add_str(out: Vector<string>, s: string): void {
     var b = rt_alloc(16)
-    *((Ptr<int>)((int)b + 0)) = reflect.Tag.Ref
+    *((Ptr<int>)((int)b + 0)) = Tag.Ref
     *((Ptr<int>)((int)b + 8)) = ((int)s)
     out.add(b)
     rt_free(b)

@@ -80,7 +80,6 @@ bash compiler/build.sh        # 根目录执行
 ./bin/y.exe --no-opt  examples/calc.y -o out/calc.exe      # 关闭优化器
 ./bin/y.exe -O2 examples/calc.y -o out/calc.exe            # -O0/-O1/-O2/-O3/-Os
 ./bin/y.exe --noabi examples/hello.y -o out/hello.elf      # 裸机 ELF（无 CRT/系统调用）
-./bin/y.exe --arc-off examples/hello.y -o out/hello.exe    # 目标程序入口关闭逐点回收（编译器自身构建用）
 ./bin/y.exe --cache-dir=build/mycache examples/calc.y -o out/calc.exe
 ```
 
@@ -119,9 +118,8 @@ AST 的 a/b/c/d/kids/params/tref/ty/sym、符号表的 decl/defNode/owner/ty、�
 > 标记），归零后的 `rt_destroy` 会归还字符串 / Buffer 的 data 缓冲、Vector/Map/Set
 > 的 data 与元素，并把对象块挂回分配器的空闲链表。
 >
-> 逐点回收由运行时开关 `g_arc_free` 控制，**默认 1（归零即回收）**，环境变量
-> `YI_ARC=0` 关闭（只记账不回收，直到进程结束）；`YI_ARC=dbg` 另开 ARC 事件日志，
-> `YI_ARC=quar` / `quar2` 是排查用后释放的隔离模式（详见 `modules/runtime/gc.y`）。
+> 逐点回收**始终开启、不提供关闭开关**：引用计数归零即归还 data 缓冲、容器元素
+> 与对象块（见 `modules/runtime/gc.y`）。
 > 代码生成侧的归属规则已经完整（写入方 retain、调用返回值由调用方接管、返回值
 > 移动语义、容器 `get`/`last` 返回借用值时补 retain、数组元素写入 retain）。
 >
@@ -146,11 +144,14 @@ AST 的 a/b/c/d/kids/params/tref/ty/sym、符号表的 decl/defNode/owner/ty、�
 >   全局后不 retain，随后的临时量归还会把它销毁，下一次接口派发查 itab 就踩到
 >   已回收对象（`rt_itab` 里 `desc` 读到字符串内容）。现在 iface 按引用类型计数。
 >
-> 仍未修完：**编译器自身在回收打开时仍会失败**（崩在用户单元的代码生成阶段；
-> 调试器里能追到某个对象在被回收后又当有效对象读字段，说明还有"持有方少 retain"
-> 的点，且不是某单一类 —— 逐个类钉住都不能消除）。因此 `compiler/build.sh` 用
-> `--arc-off` 构建自举链（入口桩把 `g_arc_free` 置 0），用户程序仍按运行时默认
-> 开启回收；`YI_ARC=1` 可以给编译器打开回收（复现该问题用）。
+> 还有一个"少 retain"是**泛型容器的内联下标写**：`v[i] = x` 走内联写元素，
+> 判定要不要补 retain 用的是 `target.ty`，而泛型 `Vector<T>` 的下标类型是擦除后的
+> `T<X>`（`isArcTy(gen)` 为 false），于是新元素没有计数，容器析构时把元素多减一次
+> → 元素被提前释放、内存被复用（表现为编译器在代码生成阶段读到坏寄存器名，写出
+> `movq :, %rax` 这样的非法汇编）。现在改为按**容器元素类型**判定，并从 16 字节箱
+> 里取载荷补 retain（`codegen.genAssign` 的 index 分支）。
+>
+> 修掉之后自举链**全程开启回收**（`compiler/build.sh` 不再传 `--arc-off`）。
 >
 > 打开回收后的收益很大：自举编译峰值从 ~4.0 GB 降到 **884 MB**（累计分配仍是
 > 4.8 GB，但空闲块会被复用），因此修掉这类少 retain 是把自举内存压到 1 GB 以内
@@ -246,10 +247,11 @@ interface Platform {              // 目标文件格式与工具链
 非 x64 后端用各自指令集实现同一语义（注意内置汇编器只接受寄存器操作数，且移位只支持
 `%cl` 计数形式，所以元素偏移用乘法算）。
 
-> 字节写（指针解引用 `*(Ptr<byte>)p = b` / `Buffer.setUint8`）受 x86 编码限制：字节源必须是 `%dl`，
-> base/index 又必须各占一个寄存器，三者不能重叠。`storeIdx` 的字节路径因此要同时
-> 避开 base 与 `%rdx`（`cRead2`/`cAlloc2`）；否则会编码出 `(%rax,%rax)` 这种把地址
-> 翻倍的野写。`Buffer.setUint8` 的调用点内联暂未启用，先保留方法调用。
+> 窄宽度写（指针解引用 `*(Ptr<byte>)p = b`、1/2/4 字节字段与数组元素）受 x86 编码限制：
+> 源值必须是 `%dl`/`%dx`/`%edx`。`storeFldN` 因此把源值搬进 `%rdx`，并且**必须**
+> 避开基址寄存器（`cRead2(baseSlot,"%rdx","")` 与 `cRead2(src, rb, "")`）；否则临时槽
+> 的"地址被取过"标记会让基址不走缓存，源值又落进同一个寄存器，基址被覆盖成源值。
+> `Buffer.setUint8` 的调用点内联暂未启用，先保留方法调用。
 
 #### 寄存器分配（x64 指令选择层）
 
@@ -376,7 +378,8 @@ Set/Map/string）、`break/continue/return`、`switch`（整数/字符串/枚举
 >
 > 原生数组 `type[]` / `type[n]` 在语义层是 `T.kind == "narr"`（`Array<T>` 实例，
 > 带 `esz` 元素宽度与 `etag` 装箱标签）；`new type[n]` 由代码生成分配紧凑缓冲，
-> 下标读写与 `for in` 直接按 `esz` 访存（1 字节用 `load8/store8`，其余 8 字节）。
+> 下标读写与 `for in` 直接按 `esz` 访存（1/2/4 字节走 `loadFldN/storeFldN`，
+> 8 字节走整字访存；`float32` 经 `f32_to_f64/f64_to_f32` 转换）。
 > 数组长度在 `new` 时固定（S0067 拒绝写 `length/cap/data/esz/etag`），没有原地增长；
 > `a + b` 走 `rt_narr_concat` 产生新数组，字面量在原生数组上下文里由
 > `adaptLit()` 改写成 `Array<T>` 字面量（声明/实参/返回/赋值/拼接五处）。
@@ -424,8 +427,8 @@ export var g_count: int = 0
   函数重载、可变参数 `...`；
   **命名函数赋给 `function(...)` 类型值**（函数类型值按闭包 `env[0]=代码地址`
   解释，裸函数名报 `S0062`；用匿名函数包装或接口）
-- 类型：`Ptr<T>`/`&`/`*`/`unsafe`、固定长度数组 `T[N]`（按动态数组处理）、
-  `Object` 根类型（按 `any`）、`int8/16/32`、`float32`（统一 64 位存储）
+- 类型：`unsafe` 块的强制检查（指针语法本身已实现）、固定长度数组 `T[N]`（按动态数组处理）、
+  `Object` 根类型（按 `any`）
 - 类与接口：泛型 Interface、循环引用的自动回收（ARC 已生效，环需 `weak` 手工断开）
 - 并发：`async/await` 语法（仅保留在语法说明中）、`run`、`Task` API、事件总线
 - 模块：ELF 导出表、导出名改写、Struct/Ptr 的 C 映射、链接外部静态库

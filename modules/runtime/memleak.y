@@ -10,7 +10,7 @@
 // ============================================================================
 
 import "os"
-import "reflect"
+
 import "strconv"
 
 export var g_memleak: int = 0
@@ -298,7 +298,7 @@ export function rt_leak_report(): void {
             } else {
                 os.write_stdout("，")
             }
-            os.write_stdout(reflect.rt_kind_name(q))
+            os.write_stdout(rt_kind_name(q))
             os.write_stdout("×")
             os.write_stdout(strconv.itoa(c2))
             shown += 1

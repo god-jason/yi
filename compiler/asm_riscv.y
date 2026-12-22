@@ -526,8 +526,8 @@ class RiscvAsm {
             return
         }
         if mn == "add" || mn == "sub" || mn == "and" || mn == "or" || mn == "xor" ||
-           mn == "sll" || mn == "sra" || mn == "slt" || mn == "sltu" || mn == "mul" ||
-           mn == "div" || mn == "rem" {
+           mn == "sll" || mn == "srl" || mn == "sra" || mn == "slt" || mn == "sltu" ||
+           mn == "mul" || mn == "div" || mn == "rem" {
             var f7 = 0
             var f33 = 0
             if mn == "add" {
@@ -550,6 +550,9 @@ class RiscvAsm {
                 f33 = 4
             } else if mn == "sra" {
                 f7 = 32
+                f33 = 5
+            } else if mn == "srl" {
+                f7 = 0
                 f33 = 5
             } else if mn == "or" {
                 f7 = 0

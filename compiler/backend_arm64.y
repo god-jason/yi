@@ -371,27 +371,47 @@ class Arm64Backend implements AsmBackend {
         this.e("  str x9, [x10, #" + (string)off + "]")
     }
 
-    loadIdx(baseSlot: int, offSlot: int, dst: int, byte: bool): void {
+    /* 按自然宽度读（1/2/4 字节）：逐字节取出后左移相加，有符号再算术右移回扩。
+     * 只用 ldrb/lsl/add/asr 这些已有指令，不依赖半字/整字访存与对齐。 */
+    loadFldN(baseSlot: int, off: int, dst: int, w: int, sgn: bool): void {
         this.ldSlot(baseSlot, "x10")
-        this.ldSlot(offSlot, "x11")
-        this.e("  add x10, x10, x11")
-        if byte {
-            this.e("  ldrb w9, [x10]")
-        } else {
-            this.e("  ldr x9, [x10]")
+        this.e("  mov x9, #0")
+        if w > 1 {
+            this.e("  mov x12, #8")
+        }
+        var i = 0
+        while i < w {
+            this.e("  ldrb w11, [x10, #" + (string)(off + i) + "]")
+            var s = 0
+            while s < i {
+                this.e("  lsl x11, x11, x12")
+                s += 1
+            }
+            this.e("  add x9, x9, x11")
+            i += 1
+        }
+        if sgn {
+            var sh = 64 - w * 8
+            this.e("  mov x12, #" + (string)sh)
+            this.e("  lsl x9, x9, x12")
+            this.e("  asr x9, x9, x12")
         }
         this.stSlot(dst, "x9")
     }
 
-    storeIdx(baseSlot: int, offSlot: int, src: int, byte: bool): void {
+    /* 按自然宽度写：逐字节 strb（低字节在前） */
+    storeFldN(baseSlot: int, off: int, src: int, w: int): void {
         this.ldSlot(baseSlot, "x10")
-        this.ldSlot(offSlot, "x11")
-        this.e("  add x10, x10, x11")
         this.ldSlot(src, "x9")
-        if byte {
-            this.e("  strb w9, [x10]")
-        } else {
-            this.e("  str x9, [x10]")
+        this.e("  strb w9, [x10, #" + (string)off + "]")
+        if w > 1 {
+            this.e("  mov x12, #8")
+            var i = 1
+            while i < w {
+                this.e("  lsr x9, x9, x12")
+                this.e("  strb w9, [x10, #" + (string)(off + i) + "]")
+                i += 1
+            }
         }
     }
 

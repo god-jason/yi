@@ -421,25 +421,37 @@ class X86Backend implements AsmBackend {
         this.e("  movl %ecx, " + (string)off + "(%eax)")
     }
 
-    loadIdx(baseSlot: int, offSlot: int, dst: int, byte: bool): void {
+    /* 按自然宽度读：1/2 字节扩展成 32 位槽值，4 字节直接 movl */
+    loadFldN(baseSlot: int, off: int, dst: int, w: int, sgn: bool): void {
         this.e("  movl " + (string)baseSlot + "(%ebp), %eax")
-        this.e("  movl " + (string)offSlot + "(%ebp), %ecx")
-        if byte {
-            this.e("  movzbl (%eax,%ecx), %edx")
+        if w == 1 {
+            if sgn {
+                this.e("  movsbl " + (string)off + "(%eax), %edx")
+            } else {
+                this.e("  movzbl " + (string)off + "(%eax), %edx")
+            }
+        } else if w == 2 {
+            if sgn {
+                this.e("  movswl " + (string)off + "(%eax), %edx")
+            } else {
+                this.e("  movzwl " + (string)off + "(%eax), %edx")
+            }
         } else {
-            this.e("  movl (%eax,%ecx), %edx")
+            this.e("  movl " + (string)off + "(%eax), %edx")
         }
         this.e("  movl %edx, " + (string)dst + "(%ebp)")
     }
 
-    storeIdx(baseSlot: int, offSlot: int, src: int, byte: bool): void {
+    /* 按自然宽度写：只写低 1/2/4 字节 */
+    storeFldN(baseSlot: int, off: int, src: int, w: int): void {
         this.e("  movl " + (string)baseSlot + "(%ebp), %eax")
-        this.e("  movl " + (string)offSlot + "(%ebp), %ecx")
         this.e("  movl " + (string)src + "(%ebp), %edx")
-        if byte {
-            this.e("  movb %dl, (%eax,%ecx)")
+        if w == 1 {
+            this.e("  movb %dl, " + (string)off + "(%eax)")
+        } else if w == 2 {
+            this.e("  movw %dx, " + (string)off + "(%eax)")
         } else {
-            this.e("  movl %edx, (%eax,%ecx)")
+            this.e("  movl %edx, " + (string)off + "(%eax)")
         }
     }
 

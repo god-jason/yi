@@ -401,27 +401,46 @@ class RiscvBackend implements AsmBackend {
         this.e("  sd t1, " + (string)off + "(t0)")
     }
 
-    loadIdx(baseSlot: int, offSlot: int, dst: int, byte: bool): void {
+    /* 按自然宽度读（1/2/4 字节）：逐字节取出后左移相加，有符号再算术右移回扩 */
+    loadFldN(baseSlot: int, off: int, dst: int, w: int, sgn: bool): void {
         this.ldSlot(baseSlot, "t0")
-        this.ldSlot(offSlot, "t1")
-        this.e("  add t0, t0, t1")
-        if byte {
-            this.e("  lbu t2, 0(t0)")
-        } else {
-            this.e("  ld t2, 0(t0)")
+        this.e("  li t2, 0")
+        if w > 1 {
+            this.e("  li t3, 8")
+        }
+        var i = 0
+        while i < w {
+            this.e("  lbu t1, " + (string)(off + i) + "(t0)")
+            var s = 0
+            while s < i {
+                this.e("  sll t1, t1, t3")
+                s += 1
+            }
+            this.e("  add t2, t2, t1")
+            i += 1
+        }
+        if sgn {
+            var sh = 64 - w * 8
+            this.e("  li t3, " + (string)sh)
+            this.e("  sll t2, t2, t3")
+            this.e("  sra t2, t2, t3")
         }
         this.stSlot(dst, "t2")
     }
 
-    storeIdx(baseSlot: int, offSlot: int, src: int, byte: bool): void {
+    /* 按自然宽度写：逐字节 sb（低字节在前，逻辑右移保证负数高位不被符号污染） */
+    storeFldN(baseSlot: int, off: int, src: int, w: int): void {
         this.ldSlot(baseSlot, "t0")
-        this.ldSlot(offSlot, "t1")
-        this.e("  add t0, t0, t1")
         this.ldSlot(src, "t2")
-        if byte {
-            this.e("  sb t2, 0(t0)")
-        } else {
-            this.e("  sd t2, 0(t0)")
+        this.e("  sb t2, " + (string)off + "(t0)")
+        if w > 1 {
+            this.e("  li t3, 8")
+            var i = 1
+            while i < w {
+                this.e("  srl t2, t2, t3")
+                this.e("  sb t2, " + (string)(off + i) + "(t0)")
+                i += 1
+            }
         }
     }
 

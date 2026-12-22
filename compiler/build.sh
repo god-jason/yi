@@ -29,9 +29,9 @@ if [ ! -x bootstrap/by.exe ]; then
 fi
 
 ./bootstrap/by.exe $SRC -o "$MID/y0.exe"
-"$MID/y0.exe" $SRC --arc-off -o "$MID/y1.exe"
-"$MID/y1.exe" $SRC --arc-off -o "$MID/y2.exe"
-"$MID/y2.exe" $SRC --arc-off -o "$MID/y3.exe"
+"$MID/y0.exe" $SRC -o "$MID/y1.exe"
+"$MID/y1.exe" $SRC -o "$MID/y2.exe"
+"$MID/y2.exe" $SRC -o "$MID/y3.exe"
 cmp "$MID/y2.exe" "$MID/y3.exe"
 cp "$MID/y3.exe" "$BIN/y.exe"
 echo "已生成 $BIN/y.exe（自举不动点校验通过）"

@@ -147,25 +147,37 @@ yi_type yi_buffer_type;
 yi_type yi_file_type;
 yi_type yi_error_type;
 
+/* 内建对象的析构：对象块本身由 yi_release 统一 free，这里负责归还
+ * 内部缓冲与元素引用。缺了这些析构，释放时只回收对象头，
+ * data/items/entries 全部泄漏（stage-0 自举时内存成倍增长）。 */
+static void string_dtor(void *obj);
+static void array_dtor(void *obj);
+static void map_dtor(void *obj);
+static void buffer_dtor(void *obj);
+
 static void init_types(void) {
     yi_string_type.vtable = yi_empty_vtable;
     yi_string_type.name = "string";
     yi_string_type.size = (int64_t)sizeof(yi_string);
     yi_string_type.kind = 1;
+    yi_string_type.dtor = string_dtor;
     yi_array_type.vtable = yi_empty_vtable;
     yi_array_type.name = "Vector";
     yi_array_type.size = (int64_t)sizeof(yi_array);
     yi_array_type.kind = 1;
+    yi_array_type.dtor = array_dtor;
     yi_map_type.vtable = yi_empty_vtable;
     yi_map_type.name = "Map";
     yi_map_type.size = (int64_t)sizeof(yi_map);
     yi_map_type.kind = 1;
+    yi_map_type.dtor = map_dtor;
     yi_set_type = yi_map_type;
     yi_set_type.name = "Set";
     yi_buffer_type.vtable = yi_empty_vtable;
     yi_buffer_type.name = "Buffer";
     yi_buffer_type.size = (int64_t)sizeof(yi_buffer);
     yi_buffer_type.kind = 1;
+    yi_buffer_type.dtor = buffer_dtor;
     yi_file_type.vtable = yi_empty_vtable;
     yi_file_type.name = "File";
     yi_file_type.size = (int64_t)sizeof(yi_file);
@@ -771,6 +783,38 @@ static void box_release(yi_value *v) {
     if (v && v->tag == YI_TAG_OBJ && v->payload) yi_release((void *)(intptr_t)v->payload);
 }
 
+/* ---------------------------------------------------------------- 析构实现 */
+
+static void string_dtor(void *obj) {
+    yi_string *s = (yi_string *)obj;
+    free(s->data);
+    s->data = NULL;
+}
+
+static void array_dtor(void *obj) {
+    yi_array *a = (yi_array *)obj;
+    for (int64_t i = 0; i < a->len; i++) box_release(&a->items[i]);
+    free(a->items);
+    a->items = NULL;
+}
+
+static void map_dtor(void *obj) {
+    yi_map *m = (yi_map *)obj;
+    for (int64_t i = 0; i < m->cap; i++) {
+        if (!m->entries[i].used) continue;
+        box_release(&m->entries[i].key);
+        box_release(&m->entries[i].val);
+    }
+    free(m->entries);
+    m->entries = NULL;
+}
+
+static void buffer_dtor(void *obj) {
+    yi_buffer *b = (yi_buffer *)obj;
+    free(b->data);
+    b->data = NULL;
+}
+
 void yi_array_add(void *arr, yi_value *v) {
     if (!arr) return;
     yi_array *a = (yi_array *)arr;
@@ -800,8 +844,7 @@ void *yi_array_get_box(void *arr, int64_t i) {
     return &a->items[i];
 }
 
-void yi_array_set(void *arr, int64_t i, yi_value *v) {
-    if (!arr) return;
+void yi_array_set(void *arr, int64_t i, yi_value *v) {    if (!arr) return;
     yi_array *a = (yi_array *)arr;
     if (i < 0 || i >= a->len) {
         if (i == a->len) {

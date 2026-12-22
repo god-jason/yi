@@ -1,14 +1,14 @@
 // ============================================================================
-// YI 标准库 —— reflect/type：类型与标签（基础库，随程序自动并入）
+// YI 运行时 —— 类型常量与对象模型
 //
-// 编译期整数常量（enum 成员零运行时开销）、kind → 类型名、类型/接口判定。
-// 所有内置类型共用同一套对象头：
-//   flags 16 / kind 24 / len 32 / cap 40 / data 48 / aux 56 / aux2 64
+// 反射模块已删除；这里只保留**对象模型本身需要**的最小集合：
+//   Kind / Tag / Off  对象头与装箱值的布局常量（运行时各模块共用）
+//   rt_kind_name      内置 kind → 类型名（诊断/泄漏报告用）
+//   rt_itab           接口表查找（接口派发用）
+//   rt_is_instance    is / as 的类型判定（沿类型描述符 parent 链）
+//   rt_type_name      类型描述符里的名字（默认 toString 用）
 //
-// 三套"标签"语义不同，命名上明确区分，避免同一个数字表示三种东西：
-//   Tag      装箱值 tag（16 字节箱：nil/bool/int/uint/float/ref）
-//   MetaTag  @meta 元数据字段标签（int/uint/float/bool/string/array/map/set/object/any）
-//   Kind     运行时对象 kind（string/vector/map/set/buffer/file/error/event/array）
+// 没有 @meta、没有 JSON/YAML 编解码、没有运行期字段元数据。
 // ============================================================================
 
 /* 运行时对象 kind（对象头 +16 的 flags；创建方写入，rt_destroy 据此回收元素） */
@@ -34,7 +34,10 @@ export enum Off: int {
     Cap = 40,
     Data = 48,
     Aux = 56,
-    Aux2 = 64
+    Aux2 = 64,
+    /* Vector / Array 的元素布局：Aux 槽放元素字节宽度，Aux2 槽放元素装箱标签 */
+    ESz = 56,
+    ETag = 64
 }
 
 /* 16 字节装箱值的 tag */
@@ -45,20 +48,6 @@ export enum Tag: int {
     Uint = 3,
     Float = 4,
     Ref = 5
-}
-
-/* @meta 字段标签（与 modules/reflect/meta.y 的 tagName 一致） */
-export enum MetaTag: int {
-    Int = 0,
-    Uint = 1,
-    Float = 2,
-    Bool = 3,
-    String = 4,
-    Array = 5,
-    Map = 6,
-    Set = 7,
-    Object = 8,
-    Any = 9
 }
 
 /* 内置 kind → 类型名（泄漏报告 / 诊断用；用户类 flags=0 记为 Object） */
@@ -96,7 +85,7 @@ export function rt_kind_name(k: int): string {
     return "Object"
 }
 
-/* ---------------------------------------------------------------- 类型判定 */
+/* ---------------------------------------------------------------- 对象模型 */
 
 /* 接口表查找：沿类型描述符的 parent 链找匹配的 iface id */
 export function rt_itab(obj: int, ifaceId: int): int {
@@ -161,25 +150,6 @@ export function rt_box_is_iface(b: int, ifaceId: int): int {
         return 0
     }
     if rt_itab(obj, ifaceId) != 0 {
-        return 1
-    }
-    return 0
-}
-
-/* any 值的类型判定：any 变量里可能是裸数值也可能是对象指针，
- * 先用分配器标记判定"是不是对象块"，是才比较描述符。 */
-export function rt_any_is_instance(v: int, desc: int): int {
-    if v == 0 || !rt_is_obj(v) {
-        return 0
-    }
-    return rt_is_instance(v, desc)
-}
-
-export function rt_any_is_iface(v: int, ifaceId: int): int {
-    if v == 0 || !rt_is_obj(v) {
-        return 0
-    }
-    if rt_itab(v, ifaceId) != 0 {
         return 1
     }
     return 0

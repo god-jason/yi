@@ -138,18 +138,18 @@ export function set_level(level: LogLevel): void {
 
 /* ------------------------------------------------------------ 变参入口 */
 
-export function debug(format: string, ...args: any): void {
+export function debug(format: string, ...args: string): void {
     default_logger().debug(fmt.sprintf_va(format, args))
 }
 
-export function info(format: string, ...args: any): void {
+export function info(format: string, ...args: string): void {
     default_logger().info(fmt.sprintf_va(format, args))
 }
 
-export function warn(format: string, ...args: any): void {
+export function warn(format: string, ...args: string): void {
     default_logger().warn(fmt.sprintf_va(format, args))
 }
 
-export function error(format: string, ...args: any): void {
+export function error(format: string, ...args: string): void {
     default_logger().error(fmt.sprintf_va(format, args))
 }

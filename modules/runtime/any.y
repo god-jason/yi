@@ -9,14 +9,14 @@
 // 运行期的容器则用 common.y 的 coll_box_copy 做裸 16 字节复制。
 // ============================================================================
 
-import "reflect"
+
 import "strconv"
 
 /* 全局共享的 nil 箱（首次使用时分配） */
 export function rt_nil(): int {
     if g_nilbox == 0 {
         g_nilbox = rt_alloc(16)
-        *((Ptr<int>)((int)g_nilbox + 0)) = reflect.Tag.Nil
+        *((Ptr<int>)((int)g_nilbox + 0)) = Tag.Nil
         *((Ptr<int>)((int)g_nilbox + 8)) = 0
     }
     return g_nilbox
@@ -64,16 +64,16 @@ export class Any {
     setAuto(payload: int): void {
         var p = ((int)this)
         if payload == 0 {
-            *((Ptr<int>)((int)p + 0)) = reflect.Tag.Nil
+            *((Ptr<int>)((int)p + 0)) = Tag.Nil
             *((Ptr<int>)((int)p + 8)) = 0
             return
         }
         if payload >= g_heap_lo && payload < g_heap_hi && (payload - (payload / 8) * 8) == 0 {
-            *((Ptr<int>)((int)p + 0)) = reflect.Tag.Ref
+            *((Ptr<int>)((int)p + 0)) = Tag.Ref
             *((Ptr<int>)((int)p + 8)) = payload
             return
         }
-        *((Ptr<int>)((int)p + 0)) = reflect.Tag.Int
+        *((Ptr<int>)((int)p + 0)) = Tag.Int
         *((Ptr<int>)((int)p + 8)) = payload
     }
 
@@ -82,23 +82,23 @@ export class Any {
         var p = ((int)this)
         var tag = *((Ptr<int>)((int)p + 0))
         var v = *((Ptr<int>)((int)p + 8))
-        if tag == reflect.Tag.Ref {
+        if tag == Tag.Ref {
             /* 载荷就是对象指针：按位直通，不做数值格式化 */
             return rt_mem_as_string(v)
         }
-        if tag == reflect.Tag.Nil {
+        if tag == Tag.Nil {
             return "nil"
         }
-        if tag == reflect.Tag.Bool {
+        if tag == Tag.Bool {
             return strconv.bool_text(v != 0)
         }
-        if tag == reflect.Tag.Float {
+        if tag == Tag.Float {
             return strconv.format_float_g(strconv.bits_f64(v))
         }
         return strconv.itoa(v)
     }
 
     isNil(): bool {
-        return *((Ptr<int>)((int)(((int)this)) + 0)) == reflect.Tag.Nil
+        return *((Ptr<int>)((int)(((int)this)) + 0)) == Tag.Nil
     }
 }

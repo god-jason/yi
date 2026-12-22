@@ -403,27 +403,46 @@ class ArmBackend implements AsmBackend {
         this.e("  str r5, [r4, #" + (string)off + "]")
     }
 
-    loadIdx(baseSlot: int, offSlot: int, dst: int, byte: bool): void {
+    /* 按自然宽度读（1/2/4 字节）：逐字节取出后左移相加，有符号再算术右移回扩 */
+    loadFldN(baseSlot: int, off: int, dst: int, w: int, sgn: bool): void {
         this.ldSlot(baseSlot, "r4")
-        this.ldSlot(offSlot, "r5")
-        this.e("  add r4, r4, r5")
-        if byte {
-            this.e("  ldrb r5, [r4]")
-        } else {
-            this.e("  ldr r5, [r4]")
+        this.e("  mov r6, #0")
+        if w > 1 {
+            this.e("  mov r7, #8")
         }
-        this.stSlot(dst, "r5")
+        var i = 0
+        while i < w {
+            this.e("  ldrb r5, [r4, #" + (string)(off + i) + "]")
+            var s = 0
+            while s < i {
+                this.e("  lsl r5, r5, r7")
+                s += 1
+            }
+            this.e("  add r6, r6, r5")
+            i += 1
+        }
+        if sgn {
+            var sh = 32 - w * 8
+            this.e("  mov r7, #" + (string)sh)
+            this.e("  lsl r6, r6, r7")
+            this.e("  asr r6, r6, r7")
+        }
+        this.stSlot(dst, "r6")
     }
 
-    storeIdx(baseSlot: int, offSlot: int, src: int, byte: bool): void {
+    /* 按自然宽度写：逐字节 strb（低字节在前） */
+    storeFldN(baseSlot: int, off: int, src: int, w: int): void {
         this.ldSlot(baseSlot, "r4")
-        this.ldSlot(offSlot, "r5")
-        this.e("  add r4, r4, r5")
         this.ldSlot(src, "r6")
-        if byte {
-            this.e("  strb r6, [r4]")
-        } else {
-            this.e("  str r6, [r4]")
+        this.e("  strb r6, [r4, #" + (string)off + "]")
+        if w > 1 {
+            this.e("  mov r7, #8")
+            var i = 1
+            while i < w {
+                this.e("  lsr r6, r6, r7")
+                this.e("  strb r6, [r4, #" + (string)(off + i) + "]")
+                i += 1
+            }
         }
     }
 

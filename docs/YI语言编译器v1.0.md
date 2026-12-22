@@ -186,6 +186,23 @@ codegen.y（AST → 抽象操作）
 
 对象 kind（`ObjKind`）：1=String 2=Vector 3=Map 4=Set 5=Buffer 8=Error 9=Event 10=Array。
 
+### 7.1 字段与元素的宽度
+
+基础类型不装箱，按自然宽度存字段与数组元素（`sema.y` 的 `primWidth` / `T.bwidth`）：
+`bool/byte/uint8/int8` = 1、`uint16/int16` = 2、`uint32/int32/float32` = 4，其余
+（`int/uint/int64/uint64/isize/size_t/float/float64/double` 与所有引用类型）= 8。
+
+- 字段布局（`resolveClass`）：按自身宽度紧密排布，偏移按宽度对齐（装箱的泛型字段
+  16 字节、按 8 对齐）；因此 `class P { var ok: bool; var n: int }` 里 `n` 在 +32。
+- `Array<T>` 元素：`T.esz` 取 `elemSizeOf`，数据区按 `len * esz` 紧凑分配，
+  元素地址 = `data + i * esz`。
+- 访存：宽度 1/2/4 走 `loadFldN/storeFldN`（x64 用 `movzbq/movsbq/movzwq/movswq/
+  movslq/movl` 与 `movb/movw/movl`；其余后端用字节搬运拼装）。读入时按符号/零
+  扩展到 64 位，算术按 64 位进行，写回截断到字段宽度。
+- `float32`：内存里是 32 位位模式，读写时经运行期 `f32_to_f64` / `f64_to_f32`
+  （`modules/runtime/mem.y`，按位重排）与双精度互转。
+- 局部变量、参数、全局变量仍用 8 字节槽；`Vector<T>` 元素仍是 16 字节装箱值。
+
 ---
 
 ## 8. 指针与内存访问
@@ -210,10 +227,10 @@ store8/ptr/frame` 这类原语：读 `*((Ptr<int>)addr)`、写 `*((Ptr<byte>)add
 - 取地址 `&x`：`parser.y:1341` 生成 `addrof` 节点；`sema.y:2574` 返回 `Ptr<elem>`；
   `codegen.y` 的 `genAddrOf` 把变量/字段/数组元素的地址装入栈槽。
 - 解引用 `*p`：`parser.y:1350` 生成 `deref` 节点；`sema.y:2581` 令结果类型为 `Ptr<T>.elem`；
-  读在 `codegen.y:1917-1920` 按 `T` 宽度选择 `loadFld`（8 字节）或 `load8`（1 字节），
-  写 `*p = v` 在 `codegen.y:1647-1656` 按宽度选 `storeFld` / `store8`。
+  读写统一走 `codegen.y` 的 `loadAt` / `storeAt`：按 `T` 的自然宽度选整字或
+  `loadFldN` / `storeFldN`（见 7.1）。
 
-元素宽度判定复用 `sema.y` 的 `elemSizeOf`：`byte/uint8/int8/bool` → 1，其余 → 8。
+元素宽度判定复用 `sema.y` 的 `elemSizeOf`：取类型的 `bwidth`（1/2/4/8，见 7.1）。
 
 ### 8.3 sizeof(T)
 
@@ -255,7 +272,7 @@ store8/ptr/frame` 这类原语：读 `*((Ptr<int>)addr)`、写 `*((Ptr<byte>)add
 | `mem.y` | 内存工具：字符串视图 `rt_mem_as_string`（编译器内联为位直通）、浮点位模式 `rt_mem_f64_bits`（普通函数，stage-0 兼容名）+ 堆分配器 `rt_alloc/rt_free` + `memcpy/memset/memcmp/strlen`（纯 YI）+ 小工具 `mem_put_num`（十进制补零写入缓冲）/`mem_ld32`（读 C 结构体 32 位有符号字段）。裸内存读写直接用指针语法，不再有 `rt_mem_load/store/...` 原语 |
 | `any.y` | `any` 的装箱值类 `Any`（实例方法：`tag/value/set/copy/setAuto/text/isNil`）+ 全局 `rt_nil_box` |
 | `modules/reflect/type.y`（基础库） | 类型与标签：`Kind`/`Off`/`Tag`/`MetaTag` 枚举、`rt_kind_name`、类型/接口判定（`rt_itab`/`rt_is_instance`/`rt_box_*`/`rt_any_*`/`rt_type_name`） |
-| `gc.y` | 引用计数回收（ARC）：`rt_retain`/`rt_release`/`rt_destroy`、自检统计 `g_arc_*`（`g_arc_free` 默认 1 = 归零即回收，`YI_ARC=0` 关闭） |
+| `gc.y` | 引用计数回收（ARC）：`rt_retain`/`rt_release`/`rt_destroy`、自检统计 `g_arc_*`（归零即回收，不提供关闭开关） |
 | `print.y` | 值格式化/打印：`print(...v)` / `println(...v)`（变参 any，空格分隔，后者带换行）、`prints`（字符串）、`print_cstr`（C 字符串）、`print_depth` 递归展开容器 |
 | `memleak.y` | `--memleak` 泄漏跟踪与报告（原 core.y 内） |
 | `modules/runtime/common.y` | 容器公共逻辑（装箱值相等/哈希/引用计数） |
@@ -316,7 +333,6 @@ file:line:col: error[CODE]: message
   --test             启用 test 块
   --leak-check       目标程序退出前打印内存分配统计
   --memleak          检测内存泄漏
-  --arc-off          生成的程序在入口关闭逐点回收（编译器自身构建用）
   --keep             保留 .s/.o 中间文件
   -v, --verbose      显示过程
   --version          显示版本
@@ -361,6 +377,6 @@ sources:
 - 仅 x64 的 Windows/Linux 全链路可用，其它架构只有汇编器（链接器未实现）。
 - 无独立 IR：AST 直接生成机器码（设计文档规划 HIR/YIR/LIR 三层，尚未落地）。
 - 泛型按擦除处理，无单态化专门优化。
-- 内存用引用计数回收（`g_arc_free` 默认开启，`YI_ARC=0` 关闭）；循环引用不回收。
-  编译器自身在大规模单元里还有少量借用点未记账，因此编译期默认先关回收（`YI_ARC=1` 打开）。
+- 内存用引用计数回收（始终开启：归零即归还缓冲/元素/对象块，不提供关闭开关）；循环引用不回收。
+  自举链全程开启回收（`compiler/build.sh` 不再需要 `--arc-off`）。
 - `async/await` 语法暂未实现（只保留语法说明），并发请直接用 `thread` 包或阻塞接口。

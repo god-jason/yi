@@ -225,6 +225,19 @@ static void owned_flush(Gen *G) {
     vec_clear(&G->owned);
 }
 
+/* 释放 owned 里从 mark 起的临时：用于"临时只在某个分支块内产生"的场合
+ * （如 && / || 的右操作数）。若留到合流块再释放，那条没走过该分支的路径
+ * 上这些槽位从未赋值，release 会拿到垃圾指针 → 段错误。 */
+static void owned_flush_from(Gen *G, int32_t mark) {
+    if (mark < 0 || mark > G->owned.len) return;
+    for (int32_t i = mark; i < G->owned.len; i++) {
+        int32_t v = *(int32_t *)vec_at(&G->owned, i);
+        YirInst *r = ei(G, YI_RELEASE);
+        r->a = v;
+    }
+    G->owned.len = mark;
+}
+
 /* ============================================================ 类型转换 */
 
 static int32_t box_value(Gen *G, int32_t v, Type *t) {
@@ -368,8 +381,11 @@ static int32_t gen_binary(Gen *G, Node *e) {
             c->label2 = blk_rhs;
         }
         set_block(G, blk_rhs);
+        int32_t owned_mark = G->owned.len;
         int32_t rhs = gen_expr(G, e->b);
         emit_store(G, tmp, rhs, G->S->t_bool);
+        /* 右操作数的临时只在本块存在：离开本块前必须收尾 */
+        owned_flush_from(G, owned_mark);
         int32_t br = new_block(G);
         YirInst *b = ei(G, YI_BR);
         b->label = blk_end;

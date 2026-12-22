@@ -7,14 +7,11 @@
 //   rt_retain / rt_release   计数增减；归零后交给 rt_destroy
 //   rt_destroy               按对象头 flags 回收 data 缓冲与容器元素
 //
-// 逐点回收默认**开启**（rt_init 置 g_arc_free = 1）：归零即归还 data 缓冲、
-// 容器元素与对象块；环境变量 YI_ARC=0 关闭（只计数不回收，直到进程结束）。
+// 逐点回收**始终开启**：引用计数归零即归还 data 缓冲、容器元素与对象块
+// （不提供关闭开关；内存用完就释放）。
 // ============================================================================
 
-import "reflect"
 
-/* 归零后是否真正回收（1 = 回收）：由 rt_init 赋值，见 core.y 的说明 */
-export var g_arc_free: int = 0
 
 /* 引用计数保留：rc++（rc <= 0 视为静态/常量对象，不计数） */
 export function rt_retain(o: int): void {
@@ -35,18 +32,12 @@ export function rt_release(o: int): void {
     }
     if !rt_is_obj(o) {
         g_arc_bare += 1
-        if g_arc_dbg != 0 {
-            os.write_stdout("arc: non-object release\n")
-        }
         return
     }
     var rc = *((Ptr<int>)((int)o + 8))
     if rc <= 0 {
         /* 已经归零还来 release：说明前面有地方多减了一次 */
         g_arc_over += 1
-        if g_arc_dbg != 0 {
-            os.write_stdout("arc: over-release\n")
-        }
         return
     }
     rc -= 1
@@ -54,12 +45,7 @@ export function rt_release(o: int): void {
     if rc > 0 {
         return
     }
-    if g_arc_dbg != 0 {
-        os.write_stdout("arc: rc0\n")
-    }
-    if g_arc_free != 0 {
-        rt_destroy(o)
-    }
+    rt_destroy(o)
 }
 
 /* 回收统计（--leak-check 观察用）：归零销毁次数 / 调用字段助手次数 */
@@ -69,12 +55,10 @@ export var g_arc_fields: int = 0
  * 归零销毁如果踩到"还有人引用"的对象，通常先在这里留下痕迹。 */
 export var g_arc_over: int = 0
 export var g_arc_bare: int = 0
-/* ARC 自检输出开关（0 关，非 0 打印 over-release / non-object / rc0 诊断） */
-export var g_arc_dbg: int = 0
-/* 隔离模式（YI_ARC=quar / quar2）：回收时把块填成 0xDD 且不放回空闲链表，
- * 用后释放会稳定读到垃圾值；quar2 额外保留对象块本身（判断悬垂引用是对象还是缓冲）。 */
-export var g_arc_quar: int = 0
-
+/* 字段回收开关：由编译器在 main 入口置 1。stage-0（C 实现）生成的二进制
+ * 没有该语句，且它写出的描述符只有 7 个字，读 +72 会越界，
+ * 因此必须用开关隔离，只对 YI 自己生成的二进制启用。 */
+export var g_field_rel_on: int = 0
 /* 归零销毁：按对象头 flags（+16）里的内置 kind 归还 data 缓冲与元素。
  * 这个标记由创建方写入（codegen 建容器/原生数组时写，运行时分配字符串时写）；
  * 用户类保持 0，此时只回收对象块本身 —— 不会把普通字段当成容器字段去释放。
@@ -82,28 +66,35 @@ export var g_arc_quar: int = 0
  * 也可能有同名同值的第一个字段，会被误判成容器。 */
 function rt_destroy(o: int): void {
     g_arc_destroy += 1
-    var kind = *((Ptr<int>)((int)o + reflect.Off.Flags))
+    var kind = *((Ptr<int>)((int)o + Off.Flags))
     var d = 0
     if kind != 0 {
-        d = *((Ptr<int>)((int)o + reflect.Off.Data))
+        d = *((Ptr<int>)((int)o + Off.Data))
         if d != 0 && (d < g_heap_lo || d >= g_heap_hi) {
             /* 缓冲指针不在堆内（已损坏/非本分配器）：只回收对象块本身 */
             d = 0
         }
     }
-    if kind == reflect.Kind.String {
+    if kind == Kind.String {
         /* 数字格式化把 data 指针前移过：aux 保存原始块起点 */
-        var orig = *((Ptr<int>)((int)o + reflect.Off.Aux))
+        var orig = *((Ptr<int>)((int)o + Off.Aux))
         if orig != 0 {
             d = orig
         }
-    } else if kind == reflect.Kind.Vector {
-        var nv = *((Ptr<int>)((int)o + reflect.Off.Len))
-        if nv > 0 && nv <= 1048576 && d != 0 {
-            rt_coll_release_range(d, nv)
+    } else if kind == Kind.Vector {
+        var nv = *((Ptr<int>)((int)o + Off.Len))
+        /* 元素宽度/标签：紧凑存放时按 esz 逐个 release，整箱（16）走老路径。
+         * 宽度不在 1/2/4/8/16 之内说明不是本运行时的容器（防御性按整箱处理）。 */
+        var ev = *((Ptr<int>)((int)o + Off.ESz))
+        var tv = *((Ptr<int>)((int)o + Off.ETag))
+        if ev != 1 && ev != 2 && ev != 4 && ev != 8 && ev != 16 {
+            ev = 16
         }
-    } else if kind == reflect.Kind.Map {
-        var nm = *((Ptr<int>)((int)o + reflect.Off.Cap))
+        if nv > 0 && nv <= 1048576 && d != 0 {
+            rt_coll_release_range_esz(d, nv, ev, tv)
+        }
+    } else if kind == Kind.Map {
+        var nm = *((Ptr<int>)((int)o + Off.Cap))
         if nm < 0 || nm > 1048576 || d == 0 {
             nm = 0
         }
@@ -116,8 +107,8 @@ function rt_destroy(o: int): void {
             }
             i += 1
         }
-    } else if kind == reflect.Kind.Set {
-        var ns = *((Ptr<int>)((int)o + reflect.Off.Cap))
+    } else if kind == Kind.Set {
+        var ns = *((Ptr<int>)((int)o + Off.Cap))
         if ns < 0 || ns > 1048576 || d == 0 {
             ns = 0
         }
@@ -130,15 +121,32 @@ function rt_destroy(o: int): void {
             j += 1
         }
     }
+    /* 用户类对象（flags=0）：按描述符 +72 的字段回收表释放持有引用的字段。
+     * 表由编译器生成，只含 isArcTy 的字段（泛型擦除字段已排除），
+     * 与字段赋值的 retain 配平。 */
+    if kind == 0 && g_field_rel_on != 0 {
+        var desc = *((Ptr<int>)((int)o + 0))
+        if desc != 0 {
+            var tab = *((Ptr<int>)((int)desc + 72))
+            if tab != 0 {
+                var nf = *((Ptr<int>)((int)tab + 0))
+                if nf > 0 && nf < 1024 {
+                    g_arc_fields += nf
+                    var fi = 0
+                    while fi < nf {
+                        var fo = *((Ptr<int>)((int)tab + 8 + fi * 8))
+                        rt_release(*((Ptr<int>)((int)o + fo)))
+                        fi += 1
+                    }
+                }
+            }
+        }
+    }
     /* 原生数组（Array）：元素所有权没有逐点记账（字面量填充不 retain），
      * 只归还 data 缓冲，元素留给上层显式释放，避免误杀仍在使用的对象。 */
     if d != 0 {
         rt_free(d)
     }
     *((Ptr<int>)((int)o + 8)) = 0
-    if g_arc_quar == 2 {
-        /* 诊断模式 quar2：只回收缓冲，不回收对象块（判断悬垂引用是对象还是缓冲） */
-        return
-    }
     rt_free(o)
 }

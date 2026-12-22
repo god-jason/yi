@@ -18,6 +18,11 @@ export class Map<K, V> {
         return this.len
     }
 
+    /* 文本形式：{k: v, ...}（与打印一致） */
+    toString(): string {
+        return rt_obj_text((int)this)
+    }
+
     isEmpty(): bool {
         return this.len == 0
     }
@@ -126,7 +131,10 @@ export class Map<K, V> {
                 if ev == kv {
                     return i * 2 + 1
                 }
-                if kt == 5 && ev != 0 && kv != 0 && *((Ptr<int>)((int)ev + 24)) == 1 {
+                /* 只有两侧都是字符串对象时才按内容比较：查询键可能是其它
+                 * 引用类型（容器/对象），把它们当字符串读会越界取字段。 */
+                if kt == 5 && ev != 0 && kv != 0 && *((Ptr<int>)((int)ev + 24)) == 1 &&
+                   *((Ptr<int>)((int)kv + 24)) == 1 {
                     var se = rt_mem_as_string(ev)
                     var sk = rt_mem_as_string(kv)
                     if se.equals(sk) {

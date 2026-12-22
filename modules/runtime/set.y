@@ -17,6 +17,11 @@ export class Set<T> {
         return this.len
     }
 
+    /* 文本形式：{a, b}（与打印一致） */
+    toString(): string {
+        return rt_obj_text((int)this)
+    }
+
     isEmpty(): bool {
         return this.len == 0
     }
@@ -169,7 +174,7 @@ export class Set<T> {
         return out
     }
 
-    static from(src: Vector<any>): Set<T> {
+    static from(src: Vector<T>): Set<T> {
         var out = new Set<T>()
         var n = src.length
         var i = 0

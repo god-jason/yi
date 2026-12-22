@@ -14,12 +14,12 @@
 // rt_is_obj 判定指针是否为本分配器给出的对象块起点（ARC 的 retain/release 用）。
 // ============================================================================
 
-import "reflect"
+
 
 export class Object {
     /* 类型名（类型描述符里的名字；无描述符返回空串） */
     typeName(): string {
-        var tn = reflect.rt_type_name(this)
+        var tn = rt_type_name(this)
         if tn == 0 {
             return ""
         }

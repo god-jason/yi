@@ -24,9 +24,9 @@ export function rt_coll_same_box(a: int, b: int): bool {
     if va == vb {
         return true
     }
-    if ta == reflect.Tag.Ref && va != 0 && vb != 0 &&
-       *((Ptr<int>)((int)va + reflect.Off.Kind)) == reflect.Kind.String &&
-       *((Ptr<int>)((int)vb + reflect.Off.Kind)) == reflect.Kind.String {
+    if ta == Tag.Ref && va != 0 && vb != 0 &&
+       *((Ptr<int>)((int)va + Off.Kind)) == Kind.String &&
+       *((Ptr<int>)((int)vb + Off.Kind)) == Kind.String {
         var sa = rt_mem_as_string(va)
         var sb = rt_mem_as_string(vb)
         return sa.equals(sb)
@@ -36,8 +36,8 @@ export function rt_coll_same_box(a: int, b: int): bool {
 
 /* 字符串对象 → FNV-1a（按 UTF-8 字节） */
 export function rt_coll_hash_str(s: int): int {
-    var n = *((Ptr<int>)((int)s + reflect.Off.Len))
-    var d = *((Ptr<int>)((int)s + reflect.Off.Data))
+    var n = *((Ptr<int>)((int)s + Off.Len))
+    var d = *((Ptr<int>)((int)s + Off.Data))
     var h = 2166136261
     var i = 0
     while i < n {
@@ -51,11 +51,11 @@ export function rt_coll_hash_str(s: int): int {
 export function rt_coll_hash_box(b: int): int {
     var t = *((Ptr<int>)((int)b + 0))
     var v = *((Ptr<int>)((int)b + 8))
-    if t == reflect.Tag.Nil {
+    if t == Tag.Nil {
         return 0
     }
-    if t == reflect.Tag.Ref {
-        if v != 0 && *((Ptr<int>)((int)v + reflect.Off.Kind)) == reflect.Kind.String {
+    if t == Tag.Ref {
+        if v != 0 && *((Ptr<int>)((int)v + Off.Kind)) == Kind.String {
             return rt_coll_hash_str(v)
         }
         return v
@@ -71,7 +71,7 @@ export function rt_coll_retain_box(b: int): void {
     if b == 0 {
         return
     }
-    if *((Ptr<int>)((int)b + 0)) == reflect.Tag.Ref {
+    if *((Ptr<int>)((int)b + 0)) == Tag.Ref {
         rt_retain(*((Ptr<int>)((int)b + 8)))
     }
 }
@@ -80,7 +80,7 @@ export function rt_coll_release_box(b: int): void {
     if b == 0 {
         return
     }
-    if *((Ptr<int>)((int)b + 0)) == reflect.Tag.Ref {
+    if *((Ptr<int>)((int)b + 0)) == Tag.Ref {
         rt_release(*((Ptr<int>)((int)b + 8)))
     }
 }
@@ -92,6 +92,90 @@ export function rt_coll_release_range(base: int, n: int): void {
         rt_coll_release_box(base + i * 16)
         i += 1
     }
+}
+
+/* 一段连续元素的批量 release：元素按 esz 宽度紧凑存放（esz == 16 为整箱）。
+ * 只有引用元素（tag = Ref）才需要减计数。销毁 Vector 时用。 */
+export function rt_coll_release_range_esz(base: int, n: int, esz: int, tag: int): void {
+    if esz == 16 {
+        rt_coll_release_range(base, n)
+        return
+    }
+    if tag != Tag.Ref {
+        return
+    }
+    var i = 0
+    while i < n {
+        rt_release(*((Ptr<int>)((int)base + i * esz)))
+        i += 1
+    }
+}
+
+/* ---------------------------------------------------- 紧凑元素 ↔ 装箱值
+ * 容器的元素按自然宽度紧凑存放（1/2/4/8 字节），esz == 16 表示整箱存放。
+ * 装箱值（16 字节箱）是所有泛型接口的交换格式，宽度/标签的分派只写这一份：
+ *   rt_coll_elem_load   紧凑元素 → 载荷值（扩展到 64 位槽）
+ *   rt_coll_elem_store  载荷值 → 紧凑元素
+ *   rt_coll_elem_box    紧凑元素 → 16 字节箱
+ *   rt_coll_box_elem    16 字节箱 → 紧凑元素
+ * float32 元素在槽里是双精度位模式，收窄/展开走 f64_to_f32 / f32_to_f64。 */
+
+/* 位模式 → 浮点值（按存储重新解释） */
+function rt_bits_f64(b: int): float {
+    var v = b
+    var p: Ptr<float> = (Ptr<float>)&v
+    return *p
+}
+
+export function rt_coll_elem_load(e: int, esz: int, tag: int): int {
+    if esz == 8 {
+        return *((Ptr<int>)((int)e + 0))
+    }
+    if esz == 4 {
+        if tag == Tag.Float {
+            return rt_mem_f64_bits(f32_to_f64(*((Ptr<uint32>)((int)e + 0))))
+        }
+        if tag == Tag.Int {
+            return *((Ptr<int32>)((int)e + 0))
+        }
+        return *((Ptr<uint32>)((int)e + 0))
+    }
+    if esz == 2 {
+        if tag == Tag.Int {
+            return *((Ptr<int16>)((int)e + 0))
+        }
+        return *((Ptr<uint16>)((int)e + 0))
+    }
+    return *((Ptr<byte>)((int)e + 0))
+}
+
+export function rt_coll_elem_store(e: int, v: int, esz: int, tag: int): void {
+    if esz == 8 {
+        *((Ptr<int>)((int)e + 0)) = v
+        return
+    }
+    if esz == 4 {
+        if tag == Tag.Float {
+            *((Ptr<uint32>)((int)e + 0)) = f64_to_f32(rt_bits_f64(v))
+            return
+        }
+        *((Ptr<uint32>)((int)e + 0)) = v & 4294967295
+        return
+    }
+    if esz == 2 {
+        *((Ptr<uint16>)((int)e + 0)) = v & 65535
+        return
+    }
+    *((Ptr<byte>)((int)e + 0)) = v & 255
+}
+
+export function rt_coll_elem_box(box: int, e: int, esz: int, tag: int): void {
+    *((Ptr<int>)((int)box + 0)) = tag
+    *((Ptr<int>)((int)box + 8)) = rt_coll_elem_load(e, esz, tag)
+}
+
+export function rt_coll_box_elem(box: int, e: int, esz: int, tag: int): void {
+    rt_coll_elem_store(e, *((Ptr<int>)((int)box + 8)), esz, tag)
 }
 
 /* ---------------------------------------------------- 裸装箱复制（16 字节）

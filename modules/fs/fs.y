@@ -14,7 +14,7 @@
 // 整体读进内存；需要更细的控制时直接用 File。
 // ============================================================================
 
-import "reflect"
+
 /* 默认块大小 */
 const FILE_CHUNK: int = 8192
 
@@ -82,7 +82,7 @@ export function write_bytes(path: string, buf: Buffer): void {
     }
     var off = 0
     var n = buf.length()
-    var data = *((Ptr<int>)((int)buf + reflect.Off.Data))
+    var data = *((Ptr<int>)((int)buf + Off.Data))
     while off < n {
         var w = write(f.h, data + off, n - off)
         if w <= 0 {
@@ -101,7 +101,7 @@ export function append_bytes(path: string, buf: Buffer): void {
     }
     var off = 0
     var n = buf.length()
-    var data = *((Ptr<int>)((int)buf + reflect.Off.Data))
+    var data = *((Ptr<int>)((int)buf + Off.Data))
     while off < n {
         var w = write(f.h, data + off, n - off)
         if w <= 0 {

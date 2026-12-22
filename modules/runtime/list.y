@@ -4,7 +4,9 @@
 // 容器已并入 runtime：编译任何程序都会自动并入，不需要 import。
 //
 // 保持与 Vector<T> 相同的对象布局与接口，便于互换使用：
-//   kind 24（2） len 32  cap 40  data 48（指向连续的 16 字节装箱值）
+//   kind 24（2） len 32  cap 40  data 48  esz 56  etag 64
+// 元素仍固定整箱（16 字节）存放，esz 恒为 16：放进这两个槽是为了与 Vector
+// 布局一致（销毁容器时按 ESz/ETag 分派），List 自身不使用。
 // ============================================================================
 
 export class List<T> {
@@ -12,6 +14,8 @@ export class List<T> {
     var len: int = 0
     var cap: int = 0
     var data: int = 0
+    var esz: int = 16
+    var etag: int = 5
 
     length(): int {
         return this.len
@@ -121,7 +125,7 @@ export class List<T> {
         return this.indexOf(v) >= 0
     }
 
-    static from(src: Vector<any>): List<T> {
+    static from(src: Vector<T>): List<T> {
         var out = new List<T>()
         var n = src.length
         var i = 0

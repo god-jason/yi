@@ -148,6 +148,31 @@ class X86Asm {
         if n == "bl" {
             return 3
         }
+        /* 16 位写法（访存宽度 2 用） */
+        if n == "ax" {
+            return 0
+        }
+        if n == "cx" {
+            return 1
+        }
+        if n == "dx" {
+            return 2
+        }
+        if n == "bx" {
+            return 3
+        }
+        if n == "sp" {
+            return 4
+        }
+        if n == "bp" {
+            return 5
+        }
+        if n == "si" {
+            return 6
+        }
+        if n == "di" {
+            return 7
+        }
         return -1
     }
 
@@ -614,8 +639,21 @@ class X86Asm {
             this.flush()
             return
         }
-        if mn == "movzbl" {
-            this.movzbl(ops[0], ops[1])
+        if mn == "movzbl" || mn == "movsbl" || mn == "movzwl" || mn == "movswl" {
+            var opx = 0xB6
+            if mn == "movsbl" {
+                opx = 0xBE
+            } else if mn == "movzwl" {
+                opx = 0xB7
+            } else if mn == "movswl" {
+                opx = 0xBF
+            }
+            this.movzx(opx, ops[0], ops[1])
+            this.flush()
+            return
+        }
+        if mn == "movw" {
+            this.movw(ops[0], ops[1])
             this.flush()
             return
         }
@@ -926,9 +964,14 @@ class X86Asm {
     }
 
     movzbl(a: string, b: string): void {
+        this.movzx(0xB6, a, b)
+    }
+
+    /* 扩展传送：op=0xB6/0xBE（1 字节）、0xB7/0xBF（2 字节） */
+    movzx(op: int, a: string, b: string): void {
         var rd = this.regNum(b)
         this.b8(0x0F)
-        this.b8(0xB6)
+        this.b8(op)
         if this.isReg(a) {
             this.modrm(3, rd, this.regNum(a))
         } else if this.isMem(a) {
@@ -938,6 +981,19 @@ class X86Asm {
             } else {
                 this.memOperand(rd, base, this.memDisp(a))
             }
+        }
+    }
+
+    /* 16 位写：0x66 前缀 + 0x89 /r */
+    movw(a: string, b: string): void {
+        var rs = this.regNum(a)
+        var base = this.regNum(this.memBase(b))
+        this.b8(0x66)
+        this.b8(0x89)
+        if this.hasIndex(b) {
+            this.memOperandIdx(rs, base, this.regNum(this.memIndexReg(b)), this.memDisp(b))
+        } else {
+            this.memOperand(rs, base, this.memDisp(b))
         }
     }
 

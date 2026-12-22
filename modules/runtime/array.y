@@ -35,6 +35,11 @@ export class Array<T> {
         return this.length == 0
     }
 
+    /* 是否为空（isEmpty 的简写，与 empty 系列容器方法保持一致） */
+    empty(): bool {
+        return this.length == 0
+    }
+
     /* ---------------------------------------------------- 原始值读写（内部） */
 
     loadRaw(i: int): int {
@@ -42,8 +47,21 @@ export class Array<T> {
             return 0
         }
         var p = this.data + i * this.esz
+        /* 元素按自然宽度紧凑存放：1/2/4 字节有符号时符号扩展，其余零扩展 */
         if this.esz == 1 {
             return *((Ptr<byte>)((int)p + 0))
+        }
+        if this.esz == 2 {
+            if this.etag == Tag.Int {
+                return *((Ptr<int16>)((int)p + 0))
+            }
+            return *((Ptr<uint16>)((int)p + 0))
+        }
+        if this.esz == 4 {
+            if this.etag == Tag.Int {
+                return *((Ptr<int32>)((int)p + 0))
+            }
+            return *((Ptr<uint32>)((int)p + 0))
         }
         return *((Ptr<int>)((int)p + 0))
     }
@@ -55,6 +73,10 @@ export class Array<T> {
         var p = this.data + i * this.esz
         if this.esz == 1 {
             *((Ptr<byte>)((int)p + 0)) = v & 255
+        } else if this.esz == 2 {
+            *((Ptr<uint16>)((int)p + 0)) = v & 65535
+        } else if this.esz == 4 {
+            *((Ptr<uint32>)((int)p + 0)) = v & 4294967295
         } else {
             *((Ptr<int>)((int)p + 0)) = v
         }
@@ -75,7 +97,7 @@ export class Array<T> {
         if a == b {
             return true
         }
-        if this.etag == reflect.Tag.Ref && a != 0 && b != 0 &&
+        if this.etag == Tag.Ref && a != 0 && b != 0 &&
            *((Ptr<int>)((int)a + 24)) == 1 && *((Ptr<int>)((int)b + 24)) == 1 {
             var sa = rt_mem_as_string(a)
             var sb = rt_mem_as_string(b)
@@ -103,6 +125,22 @@ export class Array<T> {
 
     /* -------------------------------------------------------------- 常规操作 */
 
+    /* 复制一份：元素按 esz 整段拷贝，引用元素补一次计数（新数组是所有者） */
+    clone(): Array<T> {
+        var out = this.makeLike(this.length)
+        if this.length > 0 {
+            memcpy(out.data, this.data, this.length * this.esz)
+            var i = 0
+            while i < this.length {
+                if this.etag == Tag.Ref {
+                    rt_retain(this.loadRaw(i))
+                }
+                i += 1
+            }
+        }
+        return out
+    }
+
     get(i: int): T {
         if i < 0 || i >= this.length {
             return rt_nil()
@@ -113,7 +151,7 @@ export class Array<T> {
     set(i: int, v: T): void {
         var raw = *((Ptr<int>)((int)v + 8))
         /* 引用元素：数组持有引用，写入时 retain（覆盖旧值不释放，避免借用逃逸） */
-        if this.etag == reflect.Tag.Ref {
+        if this.etag == Tag.Ref {
             rt_retain(raw)
         }
         this.storeRaw(i, raw)
@@ -256,13 +294,13 @@ export class Array<T> {
     }
 
     textOf(v: int): string {
-        if this.etag == reflect.Tag.Ref {
-            return rt_mem_as_string(v)
+        if this.etag == Tag.Ref {
+            return rt_obj_text(v)
         }
-        if this.etag == reflect.Tag.Float {
+        if this.etag == Tag.Float {
             return (string)strconv.bits_f64(v)
         }
-        if this.etag == reflect.Tag.Bool {
+        if this.etag == Tag.Bool {
             return (string)(v != 0)
         }
         return (string)v
@@ -298,6 +336,11 @@ export class Array<T> {
 
     text(): string {
         return this.textAt(0, this.length)
+    }
+
+    /* 文本形式：与 Vector<T> 的打印形式一致（[a, b, c]） */
+    toString(): string {
+        return "[" + this.join(", ") + "]"
     }
 }
 

@@ -93,9 +93,9 @@ var f   = 3.14        // 浮点
 
 | 类型 | 说明 |
 | --- | --- |
-| `int` `uint` | 目标字长有符号/无符号整数 |
-| `bool` | 布尔，取值 `true` / `false` |
-| `float` | 浮点 |
+| `int` `uint` | 8 字节有符号/无符号整数（宽度见 2.2） |
+| `bool` | 布尔，取值 `true` / `false`，占 1 字节 |
+| `float` | 双精度浮点（8 字节） |
 | `string` | 字符串（对象）；运行时类为 `String`，可写 `String` 或 `string`，`x is String` 判定字符串实例 |
 | `void` | 无返回值 |
 | `any` | 任意类型（16 字节装箱 + tag） |
@@ -111,12 +111,31 @@ indexOf/.../repeat/equals`）在类里实现，构造用静态工厂
 `Object`（`modules/runtime/object.y`，无字段，提供 `toString/typeName/equals`），
 因此 `x is Object` 对任何对象为真，`Object` 可作为通用形参类型。
 
-### 2.2 类型别名（同一语义的不同写法）
+### 2.2 基础类型的宽度
 
-`int8 int16 int32 int64 isize` → `int`；`uint8 uint16 uint32 uint64 size_t` → `uint`；
-`float32 float64 double` → `float`；`bytes Object` → `any`。
+基础类型都是**不装箱的值类型**，在内存里按自然宽度存放（与 C 一致，不随目标字长变化）：
 
-### 2.3 容器与内建类
+| 写法 | 宽度 | 说明 |
+| --- | --- | --- |
+| `bool` | 1 | 布尔 |
+| `byte` `uint8` `int8` | 1 | 有符号/无符号 1 字节整数 |
+| `uint16` `int16` | 2 | 2 字节整数 |
+| `uint32` `int32` | 4 | 4 字节整数 |
+| `float32` | 4 | 单精度浮点（存取时在 32 位位模式与双精度之间转换） |
+| `uint64` `int64` `uint` `int` `isize` `size_t` | 8 | 8 字节整数 |
+| `float64` `float` `double` | 8 | 双精度浮点 |
+
+宽度决定类/结构体字段、`Array<T>` 元素与指针解引用（`*p`、`p[i]`）的访存宽度：
+读入时按符号/零扩展到 64 位寄存器，算术统一按 64 位进行，写回时截断到字段宽度
+（`int32` 溢出不回绕）。局部变量与函数参数仍用 8 字节槽，因此数值语义不受影响。
+
+### 2.3 类型别名（同一语义的不同写法）
+
+`int8 int16 int32 int64 isize size_t` 与 `int` 同属有符号整数（宽度见 2.2）；
+`uint8 uint16 uint32 uint64` 与 `uint` 同属无符号整数；`float32 float64 double`
+与 `float` 同属浮点；`bytes Object` → `any`。
+
+### 2.4 容器与内建类
 
 | 类型 | 语义 | 布局 |
 | --- | --- | --- |
@@ -130,14 +149,14 @@ indexOf/.../repeat/equals`）在类里实现，构造用静态工厂
 | `Error` | 错误基类 | kind=8 |
 | `Event` | 单线程信号 | kind=9 |
 
-### 2.4 其它类型
+### 2.5 其它类型
 
 - 函数类型 `function(A, B): R`
-- 裸指针 `Ptr<T>` / `&T`（见 2.5）
+- 裸指针 `Ptr<T>` / `&T`（见 2.6）
 - 定长数组 `T[N]`、动态数组 `T[]`
 - `Task<R>`：`async` 函数返回的任务句柄（**语法规划中，尚未实现**）
 
-### 2.5 指针类型与内存访问
+### 2.6 指针类型与内存访问
 
 裸指针 `Ptr<T>`（等价写法 `&T`）以 64 位整数承载地址，用于直接读写内存。
 指针运算**无需 `unsafe` 块**（`unsafe` 关键字保留，但当前不做检查）。
@@ -181,8 +200,8 @@ var p2: Ptr<int> = (Ptr<int>)0x1234
 
 - `*p`、`p[i]`、`p.f`、`p ± n` 要求接收者是 `Ptr<T>`；语义阶段按类型分派，
   与容器下标 `a[i]`（`Vector/Array`）、对象字段 `o.f`（类实例）不冲突。
-- 元素宽度由 `sizeof(T)` 决定：`byte/uint8/int8/bool` 为 1 字节，其余为 8 字节
-  （与原生数组 `Array<T>` 的紧凑存储规则一致）。
+- 元素宽度由 `sizeof(T)` 决定，即类型的自然宽度 1/2/4/8（见 2.2，与原生数组
+  `Array<T>` 的紧凑存储规则一致）。
 - 运行时不再有裸内存原语（原 `rt_mem_load/load8/store/store8/ptr/frame` 已删除）：
   读写内存直接用上面的运算符语法，例如 `*((Ptr<int>)addr)`、`*((Ptr<byte>)addr) = b`。
 - `(int)p` 与 `(Ptr<T>)addr` 是纯位直通转换，不加任何检查。

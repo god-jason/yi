@@ -75,10 +75,10 @@ interface AsmBackend {
     // ---- 对象与符号 ----
     loadFld(baseSlot: int, off: int, dst: int): void
     storeFld(baseSlot: int, off: int, src: int): void
-
-    // 带运行时索引的访存（byte=true 读/写 1 字节，否则 8 字节）
-    loadIdx(baseSlot: int, offSlot: int, dst: int, byte: bool): void
-    storeIdx(baseSlot: int, offSlot: int, src: int, byte: bool): void
+    /* 按自然宽度访存（w = 1/2/4；w = 8 用上面的整字版本）：
+     * sgn = true 时读入按符号扩展，否则零扩展；写回只写低 w 字节。 */
+    loadFldN(baseSlot: int, off: int, dst: int, w: int, sgn: bool): void
+    storeFldN(baseSlot: int, off: int, src: int, w: int): void
     /* 容器元素寻址：越界（无符号 idx >= len，一并覆盖 idx < 0）跳到 lbad，
      * 否则 dst = 容器数据区 + idx * stride。
      * Vector/Array/Set 的元素是 16 字节装箱值（stride=16），

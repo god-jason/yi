@@ -8,7 +8,7 @@
 //     * 值装箱：yi_value = { tag, payload } 共 16 字节；
 //     * 内存分配与 memcpy/memset 等原语：mem.y；目标常量：const.y；
 //     * 字符串 → string.y，原生数组 → array.y，打印 → print.y，ARC → gc.y，
-//       any → any.y，类型判定 → reflect/type.y；
+//       装箱值 → any.y，类型常量与对象模型 → type.y；
 //     * 标准输出/标准错误 → os 包的 write_stdout / write_stderr（os/io.y）；
 //     * 与系统交互只通过平台层（alloc/write/exit…，见 modules/os/plat_<os>.y）：
 //       Windows 走 msvcrt/kernel32 导入，Linux 走 rt_sys_call 系统调用。
@@ -56,20 +56,8 @@ export function rt_init(): void {
      * 这两个标记在 mem.y。 */
     RT_BLOCK_MAGIC = 0x59494F424C4B
     RT_OBJ_MAGIC = 0x59494F424F424A
-    /* 逐点回收默认开启：引用计数归零即销毁对象（归还 data 缓冲、容器元素与对象块）。
-     * 环境开关 YI_ARC=0 关闭回收（只记账不回收，直到程序结束）；YI_ARC=dbg 另开
-     * ARC 事件日志（归零销毁、多释放）。变量本身在 gc.y（引用计数回收）。 */
-    g_arc_free = 1
-    var arcEnv = os.getenv("YI_ARC")
-    if arcEnv == "0" {
-        g_arc_free = 0
-    } else if arcEnv == "dbg" {
-        g_arc_dbg = 1
-    } else if arcEnv == "quar" {
-        g_arc_quar = 1
-    } else if arcEnv == "quar2" {
-        g_arc_quar = 2
-    }
+    /* 逐点回收始终开启（gc.y）：引用计数归零即销毁对象（归还 data 缓冲、
+     * 容器元素与对象块），没有关闭开关。 */
 }
 
 /* ---------------------------------------------------------------- 断言 */

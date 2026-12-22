@@ -193,6 +193,31 @@ class X64Asm {
         if n == "dl" {
             return 2
         }
+        /* 16/32 位写法（同一寄存器的低位视图，访存宽度 2/4 用） */
+        if n == "ax" || n == "eax" {
+            return 0
+        }
+        if n == "cx" || n == "ecx" {
+            return 1
+        }
+        if n == "dx" || n == "edx" {
+            return 2
+        }
+        if n == "bx" || n == "ebx" {
+            return 3
+        }
+        if n == "sp" || n == "esp" {
+            return 4
+        }
+        if n == "bp" || n == "ebp" {
+            return 5
+        }
+        if n == "si" || n == "esi" {
+            return 6
+        }
+        if n == "di" || n == "edi" {
+            return 7
+        }
         return -1
     }
 
@@ -448,6 +473,57 @@ class X64Asm {
         this.err("无法编码的 movq 操作数：" + a + " → " + b)
     }
 
+    /* 扩展传送（内存/寄存器 → 64 位寄存器）：
+     *   movzbq 0F B6 /r  零扩展 1 字节    movsbq 0F BE /r  符号扩展 1 字节
+     *   movzwq 0F B7 /r  零扩展 2 字节    movswq 0F BF /r  符号扩展 2 字节
+     *   movslq 63 /r     符号扩展 4 字节（REX.W） */
+    movExt(mn: string, a: string, b: string): void {
+        var op = 0x63
+        var two = false
+        if mn == "movzbq" {
+            op = 0xB6
+            two = true
+        } else if mn == "movzwq" {
+            op = 0xB7
+            two = true
+        } else if mn == "movsbq" {
+            op = 0xBE
+            two = true
+        } else if mn == "movswq" {
+            op = 0xBF
+            two = true
+        }
+        var d = this.regNum(b)
+        if this.isMem(a) {
+            var base = this.regNum(this.memBase(a))
+            var disp = this.memDisp(a)
+            if this.hasIndex(a) {
+                var idx = this.regNum(this.memIndexReg(a))
+                this.rex3(true, d, idx, base)
+                if two {
+                    this.b8(0x0F)
+                }
+                this.b8(op)
+                this.memOperandIdx(d, base, idx, disp)
+                return
+            }
+            this.rex(true, d, base)
+            if two {
+                this.b8(0x0F)
+            }
+            this.b8(op)
+            this.memOperand(d, base, disp)
+            return
+        }
+        var s = this.regNum(a)
+        this.rex(true, d, s)
+        if two {
+            this.b8(0x0F)
+        }
+        this.b8(op)
+        this.modrm(3, d, s)
+    }
+
     parenAt(s: string): int {
         var i = 0
         while i < s.length {
@@ -699,7 +775,8 @@ class X64Asm {
     defineLabel(name: string): void {
         this.labels[name] = this.cur.name + "|" + (string)this.curOff()
         /* 代码符号进调试符号表 */
-        if this.cur == this.text && (name.startsWith("_YI_F_") || name.startsWith("_YI_T_")) {
+        if this.cur == this.text && (name.startsWith("_YI_F_") || name.startsWith("_YI_T_") ||
+                                     name.startsWith("_YI_M_")) {
             this.dbgSyms.add(name + " " + (string)this.curOff())
             if this.curFileIdx >= 0 {
                 this.dbgLocs.add((string)this.curOff() + " " + (string)this.curFileIdx + " 1")
@@ -1056,31 +1133,42 @@ class X64Asm {
             this.flush()
             return
         }
-        if mn == "movzbq" {
-            var d = this.regNum(ops[1])
+        if mn == "movzbq" || mn == "movzwq" || mn == "movsbq" || mn == "movswq" ||
+           mn == "movslq" {
+            this.movExt(mn, ops[0], ops[1])
+            this.flush()
+            return
+        }
+        if mn == "movw" {
+            /* movw %dx, off(%base)：16 位写（0x66 操作数大小前缀） */
+            var sw = this.regNum(ops[0])
+            var bw = this.regNum(this.memBase(ops[1]))
+            var dw2 = this.memDisp(ops[1])
+            this.b8(0x66)
+            this.rex(false, sw, bw)
+            this.b8(0x89)
+            this.memOperand(sw, bw, dw2)
+            this.flush()
+            return
+        }
+        if mn == "movl" {
+            /* movl off(%base), %eax（零扩展） / movl %edx, off(%base) */
             if this.isMem(ops[0]) {
-                var base = this.regNum(this.memBase(ops[0]))
-                var disp = this.memDisp(ops[0])
-                if this.hasIndex(ops[0]) {
-                    var idx = this.regNum(this.memIndexReg(ops[0]))
-                    this.rex3(true, d, idx, base)
-                    this.b8(0x0F)
-                    this.b8(0xB6)
-                    this.memOperandIdx(d, base, idx, disp)
-                } else {
-                    this.rex(true, d, base)
-                    this.b8(0x0F)
-                    this.b8(0xB6)
-                    this.memOperand(d, base, disp)
-                }
+                var dl4 = this.regNum(ops[1])
+                var bl4 = this.regNum(this.memBase(ops[0]))
+                var dp4 = this.memDisp(ops[0])
+                this.rex(false, dl4, bl4)
+                this.b8(0x8B)
+                this.memOperand(dl4, bl4, dp4)
                 this.flush()
                 return
             }
-            var s = this.regNum(ops[0])
-            this.rex(true, d, s)
-            this.b8(0x0F)
-            this.b8(0xB6)
-            this.modrm(3, d, s)
+            var sl4 = this.regNum(ops[0])
+            var bl5 = this.regNum(this.memBase(ops[1]))
+            var dp5 = this.memDisp(ops[1])
+            this.rex(false, sl4, bl5)
+            this.b8(0x89)
+            this.memOperand(sl4, bl5, dp5)
             this.flush()
             return
         }

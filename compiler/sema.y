@@ -14,10 +14,16 @@ class T {
     /* 泛型实参（class Vector<string> 的 args[0] 是 string） */
     var args: Vector<T>
     /* 原生数组（kind == "narr"）的元素字节宽度与装箱标签：
-     *   esz  1（byte/bool/uint8/int8）或 8（其余受支持类型）
+     *   esz  元素的自然宽度 1/2/4/8（见 bwidth）
      *   etag 元素装箱标签（0 nil、1 bool、2 int、3 uint、4 float、5 ref） */
     var esz: int = 8
     var etag: int = 5
+    /* 自然存储宽度（字节）：基本类型 1/2/4/8，引用类型与指针一律 8。
+     * 类/结构体字段、原生数组元素、指针解引用都按这个宽度读写；
+     * 局部变量与参数仍用 8 字节栈槽（读入即扩展），运算是 64 位。 */
+    var bwidth: int = 8
+    /* 读入时是否符号扩展（有符号整数为 true；float/bool/无符号为 false） */
+    var bsign: bool = false
 
     init(kind: string, name: string) {
         this.kind = kind
@@ -158,7 +164,8 @@ class KClass {
     var resolving: bool = false
     /* 类型声明带 export：跨包可见 */
     var exported: bool = false
-    /* @meta 注解：生成类型元数据（反射 / JSON·YAML 编解码用） */
+
+    /* @meta 注解（反射元数据）：注解仍会被解析，但反射已移除，恒为 false */
     var meta: bool = false
 
     init(name: string, kind: string) {
@@ -259,6 +266,8 @@ class Sema {
     var t_any: T
     var t_nil: T
     var t_err: T
+    /* 基本类型实例缓存：书写形式（int8/uint16/float32…）→ 带自然宽度的 T */
+    var prim_map: Map<string, T>
 
     init(path: string, prog: Node, bag: DiagBag, word: int, hdr: int) {
         this.path = path
@@ -290,14 +299,60 @@ class Sema {
         this.reported_noexport = new Map<string, bool>()
 
         this.t_void = new T("void", "void")
-        this.t_int = new T("int", "int")
-        this.t_uint = new T("uint", "uint")
-        this.t_bool = new T("bool", "bool")
-        this.t_float = new T("float", "float")
+        this.prim_map = new Map<string, T>()
+        this.t_int = this.primType("int")
+        this.t_uint = this.primType("uint")
+        this.t_bool = this.primType("bool")
+        this.t_float = this.primType("float")
         this.t_string = new T("string", "string")
         this.t_any = new T("any", "any")
         this.t_nil = new T("nil", "nil")
         this.t_err = new T("err", "<error>")
+    }
+
+    /* 基本类型的自然字节宽度（与 C 一致，不随目标字长变化）：
+     *   bool / byte / uint8 / int8      → 1
+     *   uint16 / int16                  → 2
+     *   uint32 / int32 / float32        → 4
+     *   int / uint / int64 / uint64 / isize / size_t / float / float64 → 8 */
+    primWidth(name: string): int {
+        if name == "bool" || name == "byte" || name == "uint8" || name == "int8" {
+            return 1
+        }
+        if name == "uint16" || name == "int16" {
+            return 2
+        }
+        if name == "uint32" || name == "int32" || name == "float32" {
+            return 4
+        }
+        return 8
+    }
+
+    /* 基本类型实例（按书写形式缓存）；不是基本类型返回 nil。
+     * kind 仍归为 int/uint/float/bool 四类，宽度与符号性单独记在 bwidth/bsign，
+     * 因此赋值/算术/强转的判定不受影响。 */
+    primType(name: string): T {
+        if this.prim_map.has(name) {
+            return this.prim_map[name]
+        }
+        var t = new T("", name)
+        if name == "bool" {
+            t.kind = "bool"
+        } else if name == "byte" || name == "uint8" || name == "uint16" || name == "uint32" ||
+                  name == "uint" || name == "uint64" {
+            t.kind = "uint"
+        } else if name == "float" || name == "float32" || name == "float64" || name == "double" {
+            t.kind = "float"
+        } else if name == "int" || name == "int8" || name == "int16" || name == "int32" ||
+                  name == "int64" || name == "isize" || name == "size_t" {
+            t.kind = "int"
+            t.bsign = true
+        } else {
+            return nil
+        }
+        t.bwidth = this.primWidth(name)
+        this.prim_map[name] = t
+        return t
     }
 
     /* ------------------------------------------------------------ 诊断 */
@@ -690,12 +745,13 @@ class Sema {
         return t
     }
 
-    /* 原生数组元素字节宽度（按类型书写形式判定；未知类型按引用 8 字节）。
-     * 当前只区分 1 字节（byte/uint8/int8/bool）与 8 字节（其余），
-     * uint16/int16/uint32/int32/float32 也按 8 字节存储。 */
+    /* 元素字节宽度（按类型书写形式判定；未知类型按引用 8 字节）。
+     * 基本类型取自然宽度：bool/byte/int8/uint8 为 1，int16/uint16 为 2，
+     * int32/uint32/float32 为 4，其余 8。 */
     elemSizeOf(name: string): int {
-        if name == "byte" || name == "uint8" || name == "int8" || name == "bool" {
-            return 1
+        var t = this.primType(name)
+        if t != nil {
+            return t.bwidth
         }
         return 8
     }
@@ -713,7 +769,7 @@ class Sema {
         if name == "bool" {
             return BoxTag.Bool
         }
-        if name == "float" || name == "float64" || name == "double" {
+        if name == "float" || name == "float32" || name == "float64" || name == "double" {
             return BoxTag.Float
         }
         return BoxTag.Ref
@@ -780,24 +836,12 @@ class Sema {
         if n == "void" {
             return this.t_void
         }
-        if n == "int" || n == "int64" || n == "isize" || n == "size_t" {
-            return this.t_int
-        }
-        if n == "int8" || n == "int16" || n == "int32" {
-            return this.t_int
-        }
-        if n == "uint" || n == "uint64" || n == "uint8" || n == "uint16" || n == "uint32" {
-            return this.t_uint
-        }
-        if n == "bool" {
-            return this.t_bool
-        }
-        /* byte 等价 uint8（原生数组里按 1 字节元素处理） */
-        if n == "byte" {
-            return this.t_uint
-        }
-        if n == "float" || n == "float32" || n == "float64" || n == "double" {
-            return this.t_float
+        /* 基本类型：按书写形式返回带自然宽度的实例（int8/uint16/float32…）。
+         * int8/int16/int32 等虽然宽度不同，kind 仍分别是 int/uint/float，
+         * 因此算术与强转语义与 64 位版本一致（读入即扩展、写回截断）。 */
+        var ptb = this.primType(n)
+        if ptb != nil {
+            return ptb
         }
         if n == "string" {
             return this.t_string
@@ -806,8 +850,15 @@ class Sema {
         if n == "String" && this.class_map.has("String") {
             return this.t_string
         }
-        if n == "any" || n == "bytes" {
+        if n == "bytes" {
             return this.t_any
+        }
+        /* any 已从语言层移除：用户代码没有任何"任意值"静态类型。
+         * 运行时自身（modules/runtime）也不再使用 any：变参统一收 string，
+         * 泛型擦除的装箱值只在编译器内部表示。 */
+        if n == "any" {
+            this.err(nil, "S0071", "any 类型已移除：请写具体类型，或用泛型 <T>")
+            return this.t_err
         }
         /* Object 是运行时类（所有类的基类）；没有运行时类时退回 any */
         if n == "Object" {
@@ -876,6 +927,12 @@ class Sema {
         }
         /* 用户/运行时定义的类优先（泛型容器 Vector/Map/Set/Buffer 亦由
          * runtime/ 以类形式提供） */
+        /* 原生数组的语言层写法只有 T[]：Array 是编译器为 T[] 生成的运行时类，
+         * 不开放给用户直接书写（运行库自身构造用） */
+        if n == "Array" && this.cur_pkg != "runtime" {
+            this.err(nil, "S0070", "原生数组请写 'T[]'（Array 只作为 T[] 的运行时实现）")
+            return this.t_err
+        }
         if this.class_map.has(n) {
             var kcb = this.class_map[n]
             if !this.bareVisible(n, kcb.pkg) {
@@ -1264,11 +1321,7 @@ class Sema {
                     kc.node = d
                     kc.tparams = d.tparams
                     kc.exported = d.exported
-                    for an in d.annotations {
-                        if an == "meta" {
-                            kc.meta = true
-                        }
-                    }
+                    /* @meta（反射元数据）已移除：注解本身保留解析，但不再生效 */
                     this.classes.add(kc)
                     this.class_map[d.name] = kc
                     if d.pkg.length > 0 {
@@ -1827,15 +1880,26 @@ class Sema {
                 f.owner = kc
                 f.priv = mem.priv
                 if !mem.flag {
-                    f.off = kc.size
-                    if f.ty != nil && f.ty.kind == "float" {
-                        kc.size += 8
-                    } else if f.ty != nil && (f.ty.kind == "tparam" || f.ty.kind == "gen") {
-                        /* 泛型擦除字段：存 16 字节装箱值（tag + payload） */
-                        kc.size += 16
-                    } else {
-                        kc.size += this.word
+                    /* 字段按自然宽度紧密排布：
+                     *   泛型擦除字段（T / T<X>）存 16 字节装箱值
+                     *   基本类型取自然宽度（bool 1、int16 2、int32 4…）
+                     *   引用类型（类实例/字符串/容器/指针/原生数组）8 字节
+                     * 偏移按自身宽度对齐（装箱值按 8 对齐）。 */
+                    var fw = 8
+                    if f.ty != nil && (f.ty.kind == "tparam" || f.ty.kind == "gen") {
+                        fw = 16
+                    } else if f.ty != nil {
+                        fw = f.ty.bwidth
                     }
+                    var fal = fw
+                    if fal > 8 {
+                        fal = 8
+                    }
+                    if kc.size % fal != 0 {
+                        kc.size += fal - kc.size % fal
+                    }
+                    f.off = kc.size
+                    kc.size += fw
                 }
                 kc.fields.add(f)
                 kc.member_map[mem.name] = f
@@ -3330,6 +3394,53 @@ class Sema {
             if bt.kind == "gen" && bt.elem != nil {
                 bt = bt.elem
             }
+            /* 基础类型的方法：编译期绑定到 Boolean / Integer / Float 的静态方法
+             * （modules/runtime/bool.y · int.y · float.y），接收者作为第一个实参。
+             * 基础值是原始值不是对象，这里不装箱、不做运行期派发。 */
+            if bt.cls == nil && (bt.kind == "int" || bt.kind == "uint" ||
+                                 bt.kind == "float" || bt.kind == "bool") {
+                var bindName = "Integer"
+                if bt.kind == "float" {
+                    bindName = "Float"
+                } else if bt.kind == "bool" {
+                    bindName = "Boolean"
+                }
+                if this.class_map.has(bindName) {
+                    var bk = this.class_map[bindName]
+                    this.resolveClass(bk)
+                    var bm = bk.findMethod(callee.name)
+                    if bm != nil && bm.is_static {
+                        var np: Vector<Node> = []
+                        np.add(base)
+                        var qi = 0
+                        while qi < n.params.length {
+                            np.add(n.params[qi])
+                            qi += 1
+                        }
+                        n.params = np
+                        /* base 已经分析过，不能重复；其余实参照常检查 */
+                        var qj = 1
+                        while qj < n.params.length {
+                            this.semaExpr(n.params[qj])
+                            qj += 1
+                        }
+                        callee.sym = bm
+                        n.sym = bm
+                        n.ty = bm.ret
+                        n.ptys = []
+                        var pk = 0
+                        while pk < n.params.length {
+                            if pk < bm.ptypes.length {
+                                n.ptys.add(bm.ptypes[pk])
+                            } else {
+                                n.ptys.add(nil)
+                            }
+                            pk += 1
+                        }
+                        return n.ty
+                    }
+                }
+            }
             /* super.method(...) */
             var is_super = base.kind == "super"
             /* where T: I 约束下的方法调用：按接口派发 */
@@ -3441,6 +3552,78 @@ class Sema {
         return ft
     }
 
+    /* 把实参包装成"字符串表达式"（print 的变参只接受 string）。
+     * 实参已经分析过：这里只做符号绑定，不再二次走 semaExpr，
+     * 否则调用类实参（如 f(x)）会被重复分析、实参被重排。
+     *   string 原样；基础类型 → Boolean/Integer/Float.toString（静态绑定）；
+     *   容器/对象 → 各自的 toString()（实例方法）；泛型擦除值 → rt_box_text(box)。 */
+    textNode(a: Node): Node {
+        var t = a.ty
+        if t == nil || t.kind == "string" {
+            return a
+        }
+        if t.kind == "nil" {
+            var lit = new Node("string", a.line, a.col)
+            lit.text = "nil"
+            lit.ty = this.t_string
+            return lit
+        }
+        var call = new Node("call", a.line, a.col)
+        if t.kind == "gen" || t.kind == "tparam" || t.kind == "any" {
+            var idn = new Node("ident", a.line, a.col)
+            idn.name = "rt_box_text"
+            call.a = idn
+            var ps: Vector<Node> = []
+            ps.add(a)
+            call.params = ps
+            var fs = this.lookup("rt_box_text")
+            if fs == nil {
+                return a
+            }
+            call.sym = fs
+            call.ty = fs.ret
+            return call
+        }
+        var mem = new Node("member", a.line, a.col)
+        mem.a = a
+        mem.name = "toString"
+        mem.ty = t
+        call.a = mem
+        call.params = []
+        var kc: KClass = nil
+        if t.cls != nil {
+            kc = t.cls
+            this.resolveClass(kc)
+        } else if t.kind == "int" || t.kind == "uint" || t.kind == "float" || t.kind == "bool" {
+            var bn = "Integer"
+            if t.kind == "float" {
+                bn = "Float"
+            } else if t.kind == "bool" {
+                bn = "Boolean"
+            }
+            if this.class_map.has(bn) {
+                kc = this.class_map[bn]
+                this.resolveClass(kc)
+            }
+        }
+        if kc == nil {
+            return a
+        }
+        var m = kc.findMethod("toString")
+        if m == nil {
+            this.err(a, "S0072", "类型 '" + t.describe() + "' 没有 toString，不能传给 print")
+            return a
+        }
+        call.sym = m
+        call.ty = m.ret
+        if m.is_static {
+            var ps2: Vector<Node> = []
+            ps2.add(a)
+            call.params = ps2
+        }
+        return call
+    }
+
     /* 原生数组的元信息只读：数组长度在 new 时确定，用户代码不能写 length/cap 等字段 */
     checkArrayFieldWrite(n: Node): void {
         var t = n.a
@@ -3464,14 +3647,22 @@ class Sema {
     /* 上下文类型是原生数组时，把数组字面量的静态类型改成 Array<T>，
      * 代码生成据此直接构造紧凑数组（元素逐个写入）。 */
     adaptLit(n: Node, want: T): void {
-        if n == nil || want == nil || want.kind != "narr" {
+        if n == nil || want == nil || n.kind != "arraylit" {
             return
         }
-        if n.kind != "arraylit" {
+        if want.kind == "narr" {
+            if n.ty != nil && n.ty.kind == "array" {
+                n.ty = want
+            }
             return
         }
-        if n.ty != nil && n.ty.kind == "array" {
-            n.ty = want
+        /* 上下文类型是 Vector<T>：空字面量（元素推断为 any）按上下文类型定布局，
+         * 否则 codegen 会按 Vector<any> 生成整箱元素，紧凑存放就落空了。 */
+        if want.kind == "array" && want.cls != nil && want.cls.name == "Vector" {
+            if n.ty == nil || (n.ty.kind == "array" &&
+               (n.ty.elem == nil || n.ty.elem.kind == "any")) {
+                n.ty = want
+            }
         }
     }
 

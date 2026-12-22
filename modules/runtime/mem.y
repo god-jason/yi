@@ -37,6 +37,62 @@ export function rt_mem_f64_bits(f: float): int {
     return *p
 }
 
+/* 32 位单精度位模式 → 双精度值（按位重排，纯整数运算）。
+ * float32 字段/数组元素在内存里只占 4 字节，读入 64 位槽后用它展开：
+ * 编译器对 float32 的读写会调用本函数（写回时用下面的 f64_to_f32）。 */
+export function f32_to_f64(b: int): float {
+    var sign = (b >> 31) & 1
+    var exp = (b >> 23) & 255
+    var man = b & 8388607
+    var bits = 0
+    if exp == 0 {
+        if man == 0 {
+            bits = sign << 63
+        } else {
+            /* 次正规数：左移到位直到隐含位出现，指数随之下移 */
+            var m = man
+            var e = 0
+            while (m & 8388608) == 0 {
+                m = m << 1
+                e += 1
+            }
+            bits = (sign << 63) | ((1023 - 126 - e) << 52) | ((m & 8388607) << 29)
+        }
+    } else if exp == 255 {
+        /* inf / NaN：指数全 1，尾数左移到双精度尾数区 */
+        bits = (sign << 63) | (2047 << 52) | (man << 29)
+    } else {
+        bits = (sign << 63) | ((exp - 127 + 1023) << 52) | (man << 29)
+    }
+    var v = bits
+    var p: Ptr<float> = (Ptr<float>)&v
+    return *p
+}
+
+/* 双精度值 → 32 位单精度位模式（尾数直接截断，不做舍入） */
+export function f64_to_f32(v: float): int {
+    var t = v
+    var p: Ptr<int> = (Ptr<int>)&t
+    var b = *p
+    var sign = (b >> 63) & 1
+    var exp = (b >> 52) & 2047
+    var man = b & 4503599627370495
+    if exp == 2047 {
+        return (sign << 31) | (255 << 23) | (man >> 29)
+    }
+    if exp == 0 {
+        return sign << 31
+    }
+    var e = exp - 1023 + 127
+    if e <= 0 {
+        return sign << 31
+    }
+    if e >= 255 {
+        return (sign << 31) | (255 << 23)
+    }
+    return (sign << 31) | (e << 23) | (man >> 29)
+}
+
 /* ---------------------------------------------------------------- C 库同名原语 */
 
 export function memcpy(dst: int, src: int, n: int): int {
@@ -337,16 +393,6 @@ export function rt_free(p: int): void {
         return
     }
     var sz = rt_class_size(cls)
-    if g_arc_quar != 0 {
-        /* 隔离模式（YI_ARC=quar）：把块填成 0xDD 且不放回空闲链表。
-         * 用后释放会稳定读到垃圾值，便于复现和定位；只在排查时打开。 */
-        var pz = 0
-        while pz + 8 <= sz {
-            *((Ptr<int>)((int)p + pz)) = 0xDDDDDDDD
-            pz += 8
-        }
-        return
-    }
     os.heap_lock()
     *((Ptr<int>)((int)base + 8)) = *((Ptr<int>)((int)g_free_tab + (cls * 8)))
     *((Ptr<int>)((int)g_free_tab + (cls * 8))) = base

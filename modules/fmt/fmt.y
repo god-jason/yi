@@ -287,10 +287,12 @@ function quote_text(s: string): string {
     return out + "\""
 }
 
-/* printf 风格格式化：
- *   %d %i 整数、%x %X %o %b 进制、%f %e %g 浮点、%s 字符串、%q 引号转义、%c 字符、%% 百分号
- *   支持 - 左对齐、0 补零、+ 正号、宽度、.精度 */
-export function sprintf_va(format: string, args: Vector<any>): string {
+/* 格式化拼接：
+ *   %s 原样、%q 引号转义、%c 原样、%% 百分号
+ *   支持 - 左对齐、0 补零、+ 正号、宽度、.精度
+ * 变参只接受 string：数值请先在调用点用 Integer/Float.toString 转换，
+ * 语言层不再有 any 类型，因此这里不做按类型分派的数值格式化。 */
+export function sprintf_va(format: string, args: Vector<string>): string {
     var out = ""
     var ai = 0
     var i = 0
@@ -358,51 +360,20 @@ export function sprintf_va(format: string, args: Vector<any>): string {
             i += 1
             continue
         }
-        var arg: any = nil
+        var arg = ""
         if ai < args.length {
             arg = args[ai]
         }
         ai += 1
         var text = ""
-        if ch == 'd' || ch == 'i' {
-            var iv = arg as int
-            if plus && iv >= 0 {
-                text = "+" + (string)iv
-            } else {
-                text = (string)iv
-            }
-        } else if ch == 'x' {
-            text = num_hex(arg as int, 0)
-        } else if ch == 'X' {
-            text = num_hex(arg as int, 0).toUpperCase()
-        } else if ch == 'o' {
-            text = num_oct(arg as int, 0)
-        } else if ch == 'b' {
-            text = num_bin(arg as int, 0)
-        } else if ch == 'f' || ch == 'F' {
-            var pf = prec
-            if pf < 0 {
-                pf = 6
-            }
-            text = num_float(arg as float, pf)
-        } else if ch == 'e' || ch == 'E' {
-            var pe = prec
-            if pe < 0 {
-                pe = 6
-            }
-            text = num_sci(arg as float, pe)
-        } else if ch == 'g' || ch == 'G' {
-            var pg = prec
-            if pg < 0 {
-                pg = 6
-            }
-            text = num_float(arg as float, pg)
-        } else if ch == 'q' {
-            text = quote_text(arg as string)
-        } else if ch == 'c' {
-            text = arg as string
-        } else if ch == 's' {
-            text = arg as string
+        if ch == 'q' {
+            text = quote_text(arg)
+        } else if ch == 's' || ch == 'c' || ch == 'd' || ch == 'i' ||
+                  ch == 'x' || ch == 'X' || ch == 'o' || ch == 'b' ||
+                  ch == 'f' || ch == 'F' || ch == 'e' || ch == 'E' ||
+                  ch == 'g' || ch == 'G' {
+            /* 值已在调用点转成文本：这里按原样输出（宽度/对齐照常生效） */
+            text = arg
         } else {
             text = "%" + format.substring(i, 1)
         }
@@ -412,12 +383,12 @@ export function sprintf_va(format: string, args: Vector<any>): string {
     return out
 }
 
-/* 变参版本：把实参当作 Vector<any> 传入（便于转发） */
-export function sprintf(format: string, ...args: any): string {
+/* 变参版本：把实参当作 Vector<string> 传入（便于转发） */
+export function sprintf(format: string, ...args: string): string {
     return sprintf_va(format, args)
 }
 
 /* 格式化并输出到标准输出（不带换行，与 C 的 printf 一致） */
-export function printf(format: string, ...args: any): void {
+export function printf(format: string, ...args: string): void {
     os.write_stdout(sprintf_va(format, args))
 }

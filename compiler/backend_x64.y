@@ -923,38 +923,53 @@ class X64Backend implements AsmBackend {
         this.e("  movq " + rs + ", " + (string)off + "(" + rb + ")")
     }
 
-    /* 带运行时索引的访存：地址 = base + off（1 或 8 字节） */
-    loadIdx(baseSlot: int, offSlot: int, dst: int, byte: bool): void {
+    /* 按自然宽度读：1/2 字节用 movs?q / movz?q 扩展成 64 位，
+     * 4 字节有符号用 movslq、无符号用 movl（32 位写寄存器自动零扩展）。 */
+    loadFldN(baseSlot: int, off: int, dst: int, w: int, sgn: bool): void {
         var rb = this.cRead(baseSlot, "")
-        var ri = this.cRead(offSlot, rb)
-        var rd = this.cAlloc("")
-        if byte {
-            this.e("  movzbq (" + rb + "," + ri + "), " + rd)
+        var mem = (string)off + "(" + rb + ")"
+        if w == 4 && !sgn {
+            this.cEvict("%rax")
+            this.e("  movl " + mem + ", %eax")
+            this.cBind(dst, "%rax")
+            return
+        }
+        var rd = this.cAlloc(rb)
+        if w == 1 {
+            if sgn {
+                this.e("  movsbq " + mem + ", " + rd)
+            } else {
+                this.e("  movzbq " + mem + ", " + rd)
+            }
+        } else if w == 2 {
+            if sgn {
+                this.e("  movswq " + mem + ", " + rd)
+            } else {
+                this.e("  movzwq " + mem + ", " + rd)
+            }
         } else {
-            this.e("  movq (" + rb + "," + ri + "), " + rd)
+            this.e("  movslq " + mem + ", " + rd)
         }
         this.cBind(dst, rd)
     }
 
-    storeIdx(baseSlot: int, offSlot: int, src: int, byte: bool): void {
-        if byte {
-            /* 字节写只能编码低 8 位寄存器的编号：源值必须落到 %rdx（%dl）。
-             * base / index 必须拿到既不是对方、也不是 %rdx 的寄存器，
-             * 否则会编码出 (%rax,%rax) 这种把地址翻倍的野写。 */
-            var rb = this.cRead2(baseSlot, "%rdx", "")
-            var ri = this.cRead2(offSlot, rb, "%rdx")
-            var rs = this.cRead(src, "")
-            if rs != "%rdx" {
-                this.cEvict("%rdx")
-                this.e("  movq " + rs + ", %rdx")
-            }
-            this.e("  movb %dl, (" + rb + "," + ri + ")")
-            return
+    /* 按自然宽度写：只写低 1/2/4 字节（x86 编码要求源在 %dl/%dx/%edx） */
+    storeFldN(baseSlot: int, off: int, src: int, w: int): void {
+        var rb = this.cRead2(baseSlot, "%rdx", "")
+        /* 源值必须避开基址寄存器：临时槽的"地址被取过"标记会让基址不走缓存，
+         * 此时若源值又落进同一个寄存器，基址就被覆盖成源值（野写）。 */
+        var rs = this.cRead2(src, rb, "")
+        if rs != "%rdx" {
+            this.cEvict("%rdx")
+            this.e("  movq " + rs + ", %rdx")
         }
-        var rb2 = this.cRead(baseSlot, "")
-        var ri2 = this.cRead(offSlot, rb2)
-        var rs2 = this.cRead(src, "")
-        this.e("  movq " + rs2 + ", (" + rb2 + "," + ri2 + ")")
+        if w == 1 {
+            this.e("  movb %dl, " + (string)off + "(" + rb + ")")
+        } else if w == 2 {
+            this.e("  movw %dx, " + (string)off + "(" + rb + ")")
+        } else {
+            this.e("  movl %edx, " + (string)off + "(" + rb + ")")
+        }
     }
 
     addrOf(dst: int, off: int): void {
