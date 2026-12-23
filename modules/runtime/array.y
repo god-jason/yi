@@ -257,16 +257,17 @@ export class Array<T> {
         return acc
     }
 
+    /* 切片：从 begin 起 cnt 个元素（与 Vector.slice 一致） */
     slice(begin: int, cnt: int): Array<T> {
         var st = begin
         if st < 0 {
             st = 0
         }
-        var end = begin + cnt
-        if cnt < 0 || end > this.length {
-            end = this.length
+        var ed = begin + cnt
+        if cnt < 0 || ed > this.length {
+            ed = this.length
         }
-        var n = end - st
+        var n = ed - st
         if n < 0 {
             n = 0
         }
@@ -295,6 +296,11 @@ export class Array<T> {
 
     textOf(v: int): string {
         if this.etag == Tag.Ref {
+            /* 字符串对象按内容取文本（rt_obj_text 只认 +16 的 flags，
+             * y2 生成的字符串 flags=0，会退化成 <object>） */
+            if v != 0 && rt_kind_of(v) == Kind.String {
+                return rt_mem_as_string(v)
+            }
             return rt_obj_text(v)
         }
         if this.etag == Tag.Float {

@@ -274,7 +274,7 @@ export class Map<K, V> {
         var i = 0
         while i < this.cap {
             if *((Ptr<int>)((int)(this.data + i * 32) + 0)) != -1 {
-                out.add(this.data + i * 32)
+                rt_vec_add_box((int)out, this.data + i * 32)
             }
             i += 1
         }
@@ -286,7 +286,7 @@ export class Map<K, V> {
         var i = 0
         while i < this.cap {
             if *((Ptr<int>)((int)(this.data + i * 32) + 0)) != -1 {
-                out.add(this.data + i * 32 + 16)
+                rt_vec_add_box((int)out, this.data + i * 32 + 16)
             }
             i += 1
         }
@@ -301,8 +301,7 @@ export class Map<K, V> {
 
 /* 按装箱键值插入（kb / vb 指向 16 字节箱：[0]=标签 [8]=载荷） */
 export function coll_map_put(mp: int, kb: int, vb: int): void {
-    var m = mp as Map<string, string>
-    m.set(kb, vb)
+    rt_map_set_box(mp, kb, vb)
 }
 
 /* 按键装箱值查找，返回值的装箱地址；没有则返回 0 */

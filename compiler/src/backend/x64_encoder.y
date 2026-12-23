@@ -466,11 +466,9 @@ class X64Encoder {
         this.emitByte(0x99)                 /* cqo */
         this.emitRex(1, 0, reg)
         this.emitByte(0xF7)
-        if is_mod {
-            this.emitModRm(3, 6, reg)       /* /6 = idiv */
-        } else {
-            this.emitModRm(3, 7, reg)       /* /7 = idiv */
-        }
+        /* /7 = idiv（有符号）：商在 RAX、余数在 RDX。求模也必须用 idiv，
+         * 用 /6 的无符号 div 会让负数（cqo 之后的 RDX）触发 #DE。 */
+        this.emitModRm(3, 7, reg)
     }
 
     negReg(reg: int): void {

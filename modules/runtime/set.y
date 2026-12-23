@@ -167,7 +167,7 @@ export class Set<T> {
         var i = 0
         while i < this.cap {
             if *((Ptr<int>)((int)(this.data + i * 32) + 0)) != -1 {
-                out.add(this.data + i * 32)
+                rt_vec_add_box((int)out, this.data + i * 32)
             }
             i += 1
         }
@@ -189,6 +189,5 @@ export class Set<T> {
 /* ---------------------------------------------------------------- 装箱桥接
  * 参数是 16 字节装箱值的地址（见 map.y 的说明：int → 泛型形参位直通）。 */
 export function coll_set_put(sp: int, vb: int): void {
-    var s = sp as Set<string>
-    s.add(vb)
+    rt_set_add_box(sp, vb)
 }

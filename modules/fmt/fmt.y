@@ -368,11 +368,37 @@ export function sprintf_va(format: string, args: Vector<string>): string {
         var text = ""
         if ch == 'q' {
             text = quote_text(arg)
-        } else if ch == 's' || ch == 'c' || ch == 'd' || ch == 'i' ||
-                  ch == 'x' || ch == 'X' || ch == 'o' || ch == 'b' ||
-                  ch == 'f' || ch == 'F' || ch == 'e' || ch == 'E' ||
+        } else if ch == 'x' || ch == 'X' || ch == 'o' || ch == 'b' {
+            /* 实参在调用点已转成十进制文本：这里解析回整数再按进制输出 */
+            var base = 16
+            if ch == 'o' {
+                base = 8
+            } else if ch == 'b' {
+                base = 2
+            }
+            text = strconv.itoa_base(strconv.atoi(arg), base)
+            if ch == 'X' {
+                text = text.toUpperCase()
+            }
+        } else if ch == 'f' || ch == 'F' || ch == 'e' || ch == 'E' ||
                   ch == 'g' || ch == 'G' {
-            /* 值已在调用点转成文本：这里按原样输出（宽度/对齐照常生效） */
+            var float_prec = prec
+            if float_prec < 0 {
+                float_prec = 6
+            }
+            var float_value = strconv.parse_float(arg)
+            if ch == 'f' || ch == 'F' {
+                text = strconv.format_float(float_value, float_prec)
+            } else if ch == 'e' || ch == 'E' {
+                text = strconv.format_sci(float_value, float_prec)
+            } else {
+                text = strconv.format_float_g(float_value)
+            }
+            if ch == 'F' || ch == 'E' || ch == 'G' {
+                text = text.toUpperCase()
+            }
+        } else if ch == 's' || ch == 'c' || ch == 'd' || ch == 'i' {
+            /* 整型/字符串/字符：调用点已转成文本，按原样输出 */
             text = arg
         } else {
             text = "%" + format.substring(i, 1)

@@ -356,9 +356,9 @@ class AccessChecker {
                 if !length_type.isInteger() {
                     this.errorAt(length_expr, "S0060", "数组长度必须是整数")
                 }
-                if this.context.isNodeConstant(length_expr.nodeId) {
-                    length = this.context.nodeConstant(length_expr.nodeId)
-                }
+                /* 注意：`new T[](n)` 无论 n 是不是常量，结果都是**堆上的动态数组**
+                 * （长度存在对象头的 +32），类型必须保持 fixedLength = -1；
+                 * 只有源码里写 `new T[N]`（类型里带长度）才是定长内联数组。 */
             }
             return this.context.types.nativeArrayType(element_type, length)
         }
@@ -483,6 +483,10 @@ class AccessChecker {
             var chosen = this.resolveOverload(function_symbol, function_arguments, call)
             if chosen != nil {
                 this.context.setNodeSymbol(callee.nodeId, chosen)
+                var inferred_type = this.inferGenericReturnType(chosen, function_arguments)
+                if inferred_type != nil {
+                    return inferred_type
+                }
                 if chosen.type != nil && chosen.type.returnType != nil {
                     return chosen.type.returnType
                 }
@@ -519,6 +523,11 @@ class AccessChecker {
                     var module_chosen = this.resolveOverload(module_function, module_arguments, call)
                     if module_chosen != nil {
                         this.context.setNodeSymbol(callee.nodeId, module_chosen)
+                        var module_inferred = this.inferGenericReturnType(module_chosen,
+                                                                         module_arguments)
+                        if module_inferred != nil {
+                            return module_inferred
+                        }
                         if module_chosen.type != nil && module_chosen.type.returnType != nil {
                             return module_chosen.type.returnType
                         }
@@ -604,28 +613,144 @@ class AccessChecker {
         return this.context.types.voidType()
     }
 
-    /* 泛型类实例方法的返回类型里可能出现类的类型参数（Map<K, V> 的 get 返回 V）。
-     * 用接收者的类型实参替换它（Map<string, int>.get → int），否则调用点拿到的是
-     * 未绑定的类型参数，"整数值当字符串"之类的转换会被静默跳过。 */
+    /* 泛型类实例方法的返回类型里可能出现类的类型参数（Map<K, V> 的 get 返回 V、
+     * keys 返回 Vector<K>）。用接收者的类型实参替换它（Map<string, int>.keys →
+     * Vector<string>、values → Vector<int>），否则调用点拿到的是未绑定的类型参数，
+     * "整数值当字符串"之类的转换会被静默跳过。 */
     bindReceiverTypeArguments(receiver_type: TypeInfo, return_type: TypeInfo): TypeInfo {
         if receiver_type == nil || return_type == nil {
-            return return_type
-        }
-        if !return_type.isTypeParameter() {
             return return_type
         }
         if !receiver_type.isClassType() || receiver_type.classInfo == nil {
             return return_type
         }
         var names = receiver_type.classInfo.typeParameters
+        if names.length == 0 || receiver_type.typeArguments.length == 0 {
+            return return_type
+        }
+        var mapping: Map<string, TypeInfo> = new Map<string, TypeInfo>()
         var index = 0
-        while index < names.length {
-            if names[index] == return_type.name && index < receiver_type.typeArguments.length {
-                return receiver_type.typeArguments[index]
-            }
+        while index < names.length && index < receiver_type.typeArguments.length {
+            mapping.set(names[index], receiver_type.typeArguments[index])
             index += 1
         }
-        return return_type
+        return this.substituteTypeParameters(return_type, mapping)
+    }
+
+    /* 泛型自由函数（function gmap<T, U>(...)）的返回类型：
+     * 签名里的返回类型在解析阶段被擦成 any，这里按实参类型推导类型实参，
+     * 再把声明里的返回类型（nodeType(returnType) 保留了 Vector<U> 的写法）
+     * 替换成具体类型（gmap(xs, f) → Vector<int>）。推导不全时返回 nil，
+     * 调用方回退到擦除后的 any。 */
+    inferGenericReturnType(chosen: Symbol, argument_types: Vector<TypeInfo>): TypeInfo {
+        if chosen == nil || chosen.type == nil {
+            return nil
+        }
+        var declaration = chosen.declaration
+        if declaration == nil || !(declaration is FunctionDeclNode) {
+            return nil
+        }
+        var function_decl = declaration as FunctionDeclNode
+        if function_decl.typeParameters.length == 0 || function_decl.returnType == nil {
+            return nil
+        }
+        var declared_return = this.context.nodeType(function_decl.returnType.nodeId)
+        if declared_return == nil {
+            return nil
+        }
+        var mapping: Map<string, TypeInfo> = new Map<string, TypeInfo>()
+        var parameter_types = chosen.type.parameterTypes
+        var index = 0
+        while index < parameter_types.length && index < argument_types.length {
+            this.unifyTypeParameters(parameter_types[index], argument_types[index], mapping)
+            index += 1
+        }
+        for parameter in function_decl.typeParameters {
+            if !mapping.has(parameter.name) {
+                return nil
+            }
+        }
+        return this.substituteTypeParameters(declared_return, mapping)
+    }
+
+    /* 形参类型 × 实参类型 → 类型参数绑定（递归进类实参 / 指针 / 数组 / 函数签名） */
+    unifyTypeParameters(parameter: TypeInfo, argument: TypeInfo,
+                        mapping: Map<string, TypeInfo>): void {
+        if parameter == nil || argument == nil {
+            return
+        }
+        if parameter.isTypeParameter() {
+            if !mapping.has(parameter.name) {
+                mapping.set(parameter.name, argument)
+            }
+            return
+        }
+        if parameter.isClassType() && argument.isClassType() &&
+           parameter.typeArguments.length > 0 &&
+           parameter.typeArguments.length == argument.typeArguments.length {
+            var index = 0
+            while index < parameter.typeArguments.length {
+                this.unifyTypeParameters(parameter.typeArguments[index],
+                                         argument.typeArguments[index], mapping)
+                index += 1
+            }
+            return
+        }
+        if parameter.isFunction() && argument.isFunction() {
+            var parameter_count = parameter.parameterTypes.length
+            if parameter_count == argument.parameterTypes.length {
+                var position = 0
+                while position < parameter_count {
+                    this.unifyTypeParameters(parameter.parameterTypes[position],
+                                             argument.parameterTypes[position], mapping)
+                    position += 1
+                }
+            }
+            this.unifyTypeParameters(parameter.returnType, argument.returnType, mapping)
+            return
+        }
+        if parameter.isPointer() && argument.isPointer() {
+            this.unifyTypeParameters(parameter.elementType, argument.elementType, mapping)
+            return
+        }
+        if parameter.isNativeArray() && argument.isNativeArray() {
+            this.unifyTypeParameters(parameter.elementType, argument.elementType, mapping)
+        }
+    }
+
+    /* 递归替换类型里的类型参数（返回新类型对象，不改动共享的方法签名类型） */
+    substituteTypeParameters(type_info: TypeInfo, mapping: Map<string, TypeInfo>): TypeInfo {
+        if type_info == nil {
+            return nil
+        }
+        if type_info.isTypeParameter() {
+            if mapping.has(type_info.name) {
+                return mapping[type_info.name]
+            }
+            return type_info
+        }
+        if type_info.isClassType() && type_info.typeArguments.length > 0 {
+            var replaced: Vector<TypeInfo> = []
+            for argument in type_info.typeArguments {
+                replaced.add(this.substituteTypeParameters(argument, mapping))
+            }
+            return this.context.types.classType(type_info.classInfo, replaced)
+        }
+        if type_info.isPointer() && type_info.elementType != nil {
+            var pointee = this.substituteTypeParameters(type_info.elementType, mapping)
+            if pointee == type_info.elementType {
+                return type_info
+            }
+            return this.context.types.pointerType(pointee)
+        }
+        if type_info.isNativeArray() && type_info.elementType != nil {
+            var element = this.substituteTypeParameters(type_info.elementType, mapping)
+            if element == type_info.elementType {
+                return type_info
+            }
+            return this.context.types.nativeArrayType(element, type_info.fixedLength)
+        }
+        return type_info
     }
 
     moduleHasMember(package_name: string, member_name: string): bool {

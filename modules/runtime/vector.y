@@ -300,16 +300,17 @@ export class Vector<T> {
         return out
     }
 
+    /* 切片：从 begin 起 cnt 个元素 */
     slice(begin: int, cnt: int): Vector<T> {
         var st = begin
         if st < 0 {
             st = 0
         }
-        var end = begin + cnt
-        if cnt < 0 || end > this.len {
-            end = this.len
+        var ed = begin + cnt
+        if cnt < 0 || ed > this.len {
+            ed = this.len
         }
-        var n = end - st
+        var n = ed - st
         if n < 0 {
             n = 0
         }
@@ -378,6 +379,10 @@ export class Vector<T> {
     /* 载荷值 → 文本（引用元素按对象展开：字符串取内容，容器逐层展开） */
     textOf(v: int): string {
         if this.etag == Tag.Ref {
+            /* 字符串对象按内容取文本（rt_obj_text 只认 +16 的 flags） */
+            if v != 0 && rt_kind_of(v) == Kind.String {
+                return rt_mem_as_string(v)
+            }
             return rt_obj_text(v)
         }
         if this.etag == Tag.Float {

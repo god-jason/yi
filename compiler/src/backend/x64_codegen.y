@@ -496,7 +496,14 @@ class X64CodeGenerator implements MirCodeGenerator {
         }
         if opcode == MirOpcode.MoNeg {
             this.loadTo(instr.src1, REG_RAX)
-            this.encoder.negReg(REG_RAX)
+            if instr.typeName == "float" {
+                /* 浮点取负 = 翻转符号位（-x == x ^ (1 << 63)） */
+                this.encoder.movRegImm(REG_RCX, 1)
+                this.encoder.shlRegImm(REG_RCX, 63)
+                this.encoder.xorRegReg(REG_RAX, REG_RCX)
+            } else {
+                this.encoder.negReg(REG_RAX)
+            }
             this.storeFrom(instr.dest, REG_RAX)
             return
         }

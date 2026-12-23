@@ -179,6 +179,13 @@ for group in basics stdlib apps; do
             fi
             continue
         fi
+        # 61_meta_reflect 依赖 @meta 元数据与运行期字段描述符（modules/reflect），
+        # 该子系统已在「删除反射」的改动里整体移除，示例保留作语法参考但不再纳入回归。
+        if [ "$base" = "61_meta_reflect" ]; then
+            echo "SKIP: $base（反射子系统已移除，见 modules/runtime/type.y 说明）"
+            skip=$((skip + 1))
+            continue
+        fi
         run_one "$src"
     done
 done

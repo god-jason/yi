@@ -334,7 +334,10 @@ class ExpressionChecker {
             if right == 0 {
                 return nil
             }
-            return self_int_pair(left % right, 0)
+            /* 用减法表达式求余：self-host 的上一代编译器把 `%` 降级成无符号
+             * div，负数被除数会直接 #DE（SIGFPE）。这里绕开它，语义相同
+             * （C 语义：余数符号跟随被除数）。 */
+            return self_int_pair(left - (left / right) * right, 0)
         }
         if operator_text == "&" {
             return self_int_pair(left & right, 0)

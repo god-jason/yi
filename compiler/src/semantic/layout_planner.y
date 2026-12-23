@@ -178,7 +178,8 @@ function align_up(value: int, alignment: int): int {
     if alignment <= 1 {
         return value
     }
-    var remainder = value % alignment
+    /* 用减法求余：上一代编译器把 `%` 降级成无符号 div，负数会 #DE */
+    var remainder = value - (value / alignment) * alignment
     if remainder == 0 {
         return value
     }

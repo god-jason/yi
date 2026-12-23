@@ -274,6 +274,11 @@ export function json_get_float(text: string, key: string, fallback: float): floa
 
 export function json_get_bool(text: string, key: string, fallback: bool): bool {
     var v = json_get_raw(text, key)
+    /* 缺键时 json_get_raw 返回 nil：必须先判 nil 再按字符串比较，
+     * 否则比较指令会去读 nil 的 data 指针（+48）直接崩。 */
+    if v == nil {
+        return fallback
+    }
     if v == "true" {
         return true
     }
