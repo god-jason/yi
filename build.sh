@@ -8,13 +8,14 @@
 #
 # 产物统一在 bin/：
 #   bin/by.exe    stage-0 初代编译器（C 实现，运行时由 bootstrap/runtime 源码构建）
-#   bin/y.exe     YI 正式编译器（自举，编译器自身也是 YI 程序）
+#   bin/y.exe     YI 正式编译器（自举，编译器自身也是 YI 程序，源码在 old/）
+#   bin/y2.exe    YI 新一代编译器（分层 MIR + 多目标后端，源码在 compiler/）
 #   bin/ydb.exe   调试器前端（本地调试 / 远程调试客户端）
 #   bin/ydbd.exe  远程调试服务（IDE 通过 TCP 文本协议驱动调试）
 #
 # 仓库不携带预编译运行时库：bootstrap/libyirt.a 由 bootstrap/runtime/*.c
 # 现场编译（xmake target yirt，或 build.sh 里的 gcc 备用流程）。
-# 中间产物与缓存在 compiler/build/（y0..y3、cache/、tmp/）。
+# 中间产物与缓存在 old/build/（y0..y3、cache/、tmp/）与 compiler/build/。
 # ============================================================================
 set -e
 cd "$(dirname "$0")" || exit 1
@@ -68,7 +69,8 @@ fi
 cp bootstrap/by.exe "$BIN/by.exe"
 echo "已生成 $BIN/by.exe"
 
-echo "=== [2/3] 编译器自举 → $BIN/y.exe ==="
+echo "=== [2/3] 编译器自举 → $BIN/y.exe（old/，v1）→ $BIN/y2.exe（compiler/，新一代） ==="
+bash old/build.sh
 bash compiler/build.sh
 
 if [ "${1:-all}" = "compiler" ]; then

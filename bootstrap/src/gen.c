@@ -587,6 +587,35 @@ static int32_t gen_call(Gen *G, Node *e) {
         return -1;
     }
 
+    /* super(args)：调用父类构造函数（语义层已在 callee->info2 填好父类 init） */
+    if (callee->kind == N_SUPER) {
+        /* 用 G->owner 而不是 S->cur_class：构造函数体独立发射时不设置 cur_class */
+        ClassInfo *cur = G->owner ? G->owner : G->S->cur_class;
+        if (!cur || !cur->parent) return -1;
+        ClassInfo *parent = cur->parent;
+        MethodInfo *init = (MethodInfo *)callee->info2;
+        int32_t args[16];
+        int32_t n = 0;
+        /* callee->sym 是当前方法的 self 符号，直接求值得到自指针 */
+        args[n++] = gen_expr(G, callee);
+        Type *ft = init ? init->fn_type : NULL;
+        int32_t i = 0;
+        for (Node *a = e->b; a; a = a->next, i++) {
+            Type *at = (Type *)a->type;
+            int32_t v = gen_expr(G, a);
+            Type *pt = (ft && i < ft->nparams) ? ft->params[i] : at;
+            args[n++] = convert(G, v, at, pt);
+        }
+        YirInst *ci = ei(G, YI_CALL);
+        ci->str = init ? sema_method_symbol(G->S, parent, init->decl)
+                       : arena_printf(G->S->a, "_YI_M_%s_init", parent->mangled);
+        ci->type = G->S->t_void;
+        ci->dst = -1;
+        ci->nargs = n;
+        ci->args = copy_args(G, args, n);
+        return -1;
+    }
+
     /* 内建函数 */
     if (e->info) {
         BuiltinFn *bf = (BuiltinFn *)e->info;
@@ -1661,8 +1690,18 @@ static void gen_foreach(Gen *G, Node *s) {
     }
 
     /* 集合 / 字符串迭代：使用索引循环 */
+    int32_t coll_mark = G->owned.len;
     int32_t coll = gen_expr(G, s->b);
     int32_t orig_coll = coll;
+    /* 集合表达式产生的临时（数组字面量 / 函数返回 / map.keys()）必须活过整个循环：
+     * 循环体里每条语句后的 owned_flush 会把它们提前 release，导致第二次迭代读到
+     * 已释放的容器。这里把它们从 owned 取出，改在循环结束后统一释放。 */
+    int32_t loop_temps[8];
+    int32_t loop_temp_count = 0;
+    for (int32_t k = coll_mark; k < G->owned.len && loop_temp_count < 8; k++) {
+        loop_temps[loop_temp_count++] = *(int32_t *)vec_at(&G->owned, k);
+    }
+    G->owned.len = coll_mark;
     const char *lenfn = "yi_array_len";
     const char *getfn = "yi_array_get_box";
     bool is_map = it && it->kind == TY_CLASS && it->cls && it->cls->builtin == BI_MAP;
@@ -1763,6 +1802,11 @@ static void gen_foreach(Gen *G, Node *s) {
     G->breaks.len--;
     G->continues.len--;
     set_block(G, blk_end);
+    /* 循环结束：释放集合表达式产生的临时 */
+    for (int32_t k = 0; k < loop_temp_count; k++) {
+        YirInst *r = ei(G, YI_RELEASE);
+        r->a = loop_temps[k];
+    }
 }
 
 static void gen_switch(Gen *G, Node *s) {
@@ -2462,6 +2506,90 @@ static void emit_static_globals(Gen *G) {
     }
 }
 
+/* 常量初值（int/float/bool/string/nil）直接写进数据段；其余需要运行期求值。 */
+static bool global_init_is_static(Node *init) {
+    if (!init) return true;
+    return init->kind == N_INT || init->kind == N_FLOAT || init->kind == N_BOOL ||
+           init->kind == N_STRING || init->kind == N_NIL;
+}
+
+/* 模块初始化：全局变量的"非字面量"初值（new Map() / [..] / 函数调用）
+ * 必须有一个运行期入口按顺序求值，否则它们永远是 nil。
+ * 生成的函数名固定为 _YI_I_<模块>，由入口桩在 main 之前调用。 */
+static void emit_global_init_fn(Gen *G, Node *program, const char *sym) {
+    bool any = false;
+    for (Node *d = program->a; d; d = d->next) {
+        Node *decl = d;
+        if (d->kind == N_EXPORT || d->kind == N_EXTERN_DECL) decl = d->a;
+        if (!decl || decl->kind != N_VAR_DECL) continue;
+        if (decl->flags & NF_EXTERN) continue;
+        if (!global_init_is_static(decl->b)) {
+            any = true;
+            break;
+        }
+    }
+    if (!any) return;
+
+    YirFunc *f = yir_func_new(G->a, G->m, sym, "__modinit", G->S->t_void);
+    YirFunc *saved_f = G->f;
+    Vec saved_locals = G->locals;
+    Vec saved_scopes = G->scopes;
+    Vec saved_owned = G->owned;
+    ClassInfo *saved_owner = G->owner;
+    Node *saved_fn = G->fn;
+    int32_t saved_mark = G->base_mark;
+    int32_t saved_trys = G->active_trys;
+    const char *saved_prefix = G->fn_prefix;
+    int32_t saved_env = G->env;
+
+    G->f = f;
+    G->owner = NULL;
+    G->fn = NULL;
+    G->base_mark = -1;
+    G->active_trys = 0;
+    G->env = -1;
+    G->fn_prefix = sym;
+    vec_init(&G->locals, sizeof(LocalPtr));
+    vec_init(&G->scopes, sizeof(ScopeLocals *));
+    vec_init(&G->owned, sizeof(int32_t));
+    scope_push(G);
+
+    for (Node *d = program->a; d; d = d->next) {
+        Node *decl = d;
+        if (d->kind == N_EXPORT || d->kind == N_EXTERN_DECL) decl = d->a;
+        if (!decl || decl->kind != N_VAR_DECL) continue;
+        if (decl->flags & NF_EXTERN) continue;
+        if (global_init_is_static(decl->b)) continue;
+        Type *t = (Type *)decl->type;
+        if (!t) continue;
+        int32_t v = gen_expr(G, decl->b);
+        int32_t cv = convert(G, v, (Type *)decl->b->type, t);
+        int32_t gaddr = nv(G, t);
+        YirInst *ga = ei(G, YI_GLOBAL_ADDR);
+        ga->dst = gaddr;
+        ga->str = decl->name;
+        ga->type = t;
+        store_value(G, gaddr, cv, t, false);
+        owned_flush(G);
+    }
+    pop_scopes_silent(G);
+    if (!blk_terminated(G)) {
+        YirInst *r = ei(G, YI_RET);
+        r->a = -1;
+    }
+
+    G->f = saved_f;
+    G->locals = saved_locals;
+    G->scopes = saved_scopes;
+    G->owned = saved_owned;
+    G->owner = saved_owner;
+    G->fn = saved_fn;
+    G->base_mark = saved_mark;
+    G->active_trys = saved_trys;
+    G->fn_prefix = saved_prefix;
+    G->env = saved_env;
+}
+
 YirModule *gen_module(Arena *a, Sema *S, Node *program, bool include_tests) {    YirModule *m = yir_module_new(a, S->module);
     Gen G;
     memset(&G, 0, sizeof(G));
@@ -2479,6 +2607,7 @@ YirModule *gen_module(Arena *a, Sema *S, Node *program, bool include_tests) {   
 
     emit_globals(&G, program);
     emit_static_globals(&G);
+    emit_global_init_fn(&G, program, arena_printf(a, "_YI_I_%s", S->module ? S->module : "m"));
     emit_type_descs(&G);
 
     /* 顶层函数 */

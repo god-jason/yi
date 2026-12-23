@@ -13,6 +13,23 @@
 
 
 
+/* 打开字段回收开关。由编译器（YI 自身生成的二进制）在 main 入口调用：
+ * 描述符带 +72 字段回收表时才能安全启用，否则会按错误的偏移去释放字段。 */
+export function rt_enable_field_release(): void {
+    if g_field_rel_on < 0 {
+        /* 该产物没有字段回收表（见 rt_disable_field_release），保持关闭 */
+        return
+    }
+    g_field_rel_on = 1
+}
+
+/* 关闭字段回收：y2 生成的二进制里对象头 [0] 是类 id 哈希而不是类型描述符指针，
+ * 读 +72 的字段回收表会解引用一个非法地址。所以 y2 的入口桩在 main 之前调它，
+ * 把开关钉成"永不打开"（-1），main 里的 rt_enable_field_release 会直接返回。 */
+export function rt_disable_field_release(): void {
+    g_field_rel_on = -1
+}
+
 /* 引用计数保留：rc++（rc <= 0 视为静态/常量对象，不计数） */
 export function rt_retain(o: int): void {
     if !rt_is_obj(o) {
@@ -124,7 +141,7 @@ function rt_destroy(o: int): void {
     /* 用户类对象（flags=0）：按描述符 +72 的字段回收表释放持有引用的字段。
      * 表由编译器生成，只含 isArcTy 的字段（泛型擦除字段已排除），
      * 与字段赋值的 retain 配平。 */
-    if kind == 0 && g_field_rel_on != 0 {
+    if kind == 0 && g_field_rel_on > 0 {
         var desc = *((Ptr<int>)((int)o + 0))
         if desc != 0 {
             var tab = *((Ptr<int>)((int)desc + 72))

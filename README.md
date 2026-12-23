@@ -7,7 +7,8 @@ YI 是一门静态类型的编译型语言。本仓库是它的**完整自举工
 | 目录 | 内容 | 说明 |
 | --- | --- | --- |
 | [bootstrap/](bootstrap/README.md) | 初代编译器（C11） | `bootstrap/by.exe`，stage-0；运行时 `bootstrap/runtime/*.c` |
-| [compiler/](compiler/README.md) | **正式编译器（YI 实现）** | `bin/y.exe`，自带五架构汇编器与 PE/ELF 链接器，可自举 |
+| [compiler/](compiler/) | **新一代编译器（YI 实现，分层 MIR）** | `bin/y2.exe`，前端/语义/MIR/优化/多目标后端 + PE/ELF 链接，可自举 |
+| [old/](old/README.md) | 上一代编译器（YI 实现，即原 `compiler/`） | `bin/y.exe`，自带五架构汇编器与 PE/ELF 链接器，可自举；用于引导新一代编译器 |
 | [debugger/](debugger/README.md) | 调试器 | `bin/ydb.exe`（前端）+ `bin/ydbd.exe`（远程代理） |
 | [modules/runtime/](modules/runtime/) | 运行时 + 容器（YI，基础库） | `Array/Error/Event`、`String/Object`、`Buffer`、`Vector/Set/Map/List`、裸内存、打印、panic、启动 |
 | [modules/](modules/) | 标准库（YI） | 流/文件/编码/日志/网络/线程/同步… 按一级目录分包 |
@@ -22,9 +23,12 @@ bootstrap/src/*.c + bootstrap/runtime/*.c
         │  xmake -P bootstrap（或 build.sh 的 gcc 流程）
         ▼
    bootstrap/libyirt.a + bootstrap/by.exe          ← stage-0（C 实现）
-        │  by.exe compiler/*.y → y0
+        │  by.exe old/*.y → y0
         ▼
-   y0 → y1 → y2 → y3（cmp y2 y3 校验）→ bin/y.exe  ← 正式编译器（YI 实现）
+   y0 → y1 → y2 → y3（cmp y2 y3 校验）→ bin/y.exe  ← 上一代编译器（old/）
+        │  bin/y.exe 编译 compiler/ 工程
+        ▼
+   bin/y2.exe                                      ← 新一代编译器（分层 MIR，可自举）
 ```
 
 - 仓库**不携带任何预编译二进制库**：`libyirt.a` 由 `bootstrap/runtime/*.c`
@@ -40,7 +44,8 @@ bootstrap/src/*.c + bootstrap/runtime/*.c
 # 一键构建：stage-0 → 自举编译器 → 调试器（产物统一在 bin/）
 bash build.sh
 
-# 只构建编译器（自举链）
+# 只构建编译器（先 old/ 引导出 bin/y.exe，再用它构建 compiler/ → bin/y2.exe）
+bash old/build.sh
 bash compiler/build.sh
 
 # 只构建调试器（需要 bin/y.exe）

@@ -65,6 +65,20 @@ export function rt_new_object(desc: int): int {
     return p
 }
 
+/* 编译器内联对象统一走此分配器：rt_alloc 后写对象头——块标记改写成
+ * RT_OBJ_MAGIC（rt_is_obj 据此认可）、rc=1（此后归 ARC 管）、flags=kind
+ * （rt_destroy 据此分派释放 data 缓冲与元素）。kind=0 表示普通对象/字符串
+ * 或原生数组（只按整块回收），kind!=0 表示 Vector/Map 等容器。
+ * 注意：closure 这类"裸块"不走这里（它的 +8 是外层帧指针），直接用 rt_alloc。 */
+export function rt_obj_alloc(n: int, kind: int): int {
+    var p = rt_alloc(n)
+    *((Ptr<int>)((int)p + 8)) = 1
+    *((Ptr<int>)((int)p + 16)) = kind
+    /* 块标记改成对象标记：rt_retain/rt_release 只认这个标记 */
+    *((Ptr<int>)((int)(p - 16) + 8)) = RT_OBJ_MAGIC
+    return p
+}
+
 /* 指针是否是本分配器给出的"对象块起点"。
  * 装箱值、数据缓冲、内部指针的块标记不是 RT_OBJ_MAGIC，一律拒绝，
  * 这样 ARC 的漏 retain / 多 release 只会造成泄漏，不会踩坏内存。 */

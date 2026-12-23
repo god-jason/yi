@@ -177,6 +177,22 @@ export class Vector<T> {
         this.len = 0
     }
 
+    /* 清空并**释放**元素引用（ARC 用完就释放）。
+     * 与 clear() 的区别：clear() 只把 len 归零，缓冲里每个元素仍各占一个
+     * 引用计数（等价于泄漏）；releaseAll() 先把元素逐个 release，再归零 len。
+     * 调用方必须保证：此后不再使用从本容器借出的元素引用。 */
+    releaseAll(): void {
+        if this.len > 0 && this.data != 0 {
+            var w = this.esz
+            /* 宽度不在 1/2/4/8/16 之内说明布局异常，按整箱（16）处理 */
+            if w != 1 && w != 2 && w != 4 && w != 8 && w != 16 {
+                w = 16
+            }
+            rt_coll_release_range_esz(this.data, this.len, w, this.etag)
+        }
+        this.len = 0
+    }
+
     /* ------------------------------------------------------ 变长数组扩展接口 */
 
     /* 尾部追加（add 的别名，与 push/pop 成对） */

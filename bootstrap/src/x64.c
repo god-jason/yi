@@ -193,6 +193,21 @@ static void layout(X64 *X) {
             }
         }
     }
+    /* 出参区：栈上传参写在 32(%rsp) 起，必须比所有 spill 槽更深，
+     * 否则会被覆盖（曾导致 for 循环只跑一次、局部变量莫名变值的怪现象）。 */
+    int32_t max_out = 0;
+    for (int32_t b = 0; b < f->blocks.len; b++) {
+        YirBlock *blk = *(YirBlock **)vec_at(&f->blocks, b);
+        for (int32_t i = 0; i < blk->insts.len; i++) {
+            YirInst *in = (YirInst *)vec_at(&blk->insts, i);
+            if (in->op == YI_CALL || in->op == YI_CALL_C || in->op == YI_CALL_VIRT ||
+                in->op == YI_CALL_IFACE || in->op == YI_CALL_IND) {
+                int32_t extra = in->nargs - 4;
+                if (extra > max_out) max_out = extra;
+            }
+        }
+    }
+    X->frame = (X->frame + 32 + 8 * max_out + 15) / 16 * 16;
 }
 
 /* ============================================================ 调用参数编排 */
@@ -766,7 +781,7 @@ static void emit_data(X64 *X, YirModule *m) {
     }
 }
 
-static void emit_main_wrapper(X64 *X, const char *main_sym) {
+static void emit_main_wrapper(X64 *X, YirModule *m, const char *main_sym) {
     of(X, "\n  .globl main\nmain:\n");
     of(X, "  pushq %%rbp\n  movq %%rsp, %%rbp\n  subq $64, %%rsp\n");
     /* 保存 argc/argv（Win64: rcx/rdx）以注入运行时 */
@@ -781,6 +796,25 @@ static void emit_main_wrapper(X64 *X, const char *main_sym) {
     of(X, "  call yi_set_error_descs\n");
     of(X, "  movq -8(%%rbp), %%rcx\n  movq -16(%%rbp), %%rdx\n");
     of(X, "  call yi_rt_set_args\n");
+    /* 全局变量的运行期初值（new Map() / [..] / 函数调用）在这里补上 */
+    if (m) {
+        for (int32_t i = 0; i < m->funcs.len; i++) {
+            YirFunc *f = *(YirFunc **)vec_at(&m->funcs, i);
+            if (f->name && strncmp(f->name, "_YI_I_", 6) == 0) {
+                of(X, "  call %s\n", f->name);
+            }
+        }
+        /* 模块级初始化函数（源码里的 function init()）：语言规定在 main 之前
+         * 自动运行，用于给全局量赋运行期初值（编码器寄存器常量等）。漏掉它们
+         * 会让全局保持 0，生成出来的机器码全部错编（例：sub %rsp 编成 sub %rax）。 */
+        for (int32_t i = 0; i < m->funcs.len; i++) {
+            YirFunc *f = *(YirFunc **)vec_at(&m->funcs, i);
+            if (!f->name || !f->display_name) continue;
+            if (strcmp(f->display_name, "init") != 0) continue;
+            if (strncmp(f->name, "_YI_F_", 6) != 0) continue;
+            of(X, "  call %s\n", f->name);
+        }
+    }
     of(X, "  call %s\n", main_sym);
     of(X, "  xorl %%eax, %%eax\n  leave\n  ret\n");
 }
@@ -833,7 +867,7 @@ bool x64_emit(YirModule *m, const char *main_sym, StrBuf *out, Diag *diag) {
     emit_data(&X, m);
     if (main_sym) {
         of(&X, "\n  .text\n");
-        emit_main_wrapper(&X, main_sym);
+        emit_main_wrapper(&X, m, main_sym);
     } else {
         of(&X, "\n  .text\n");
         emit_test_wrapper(&X, m);

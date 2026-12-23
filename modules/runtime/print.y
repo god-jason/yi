@@ -71,6 +71,12 @@ export function println(...v: string): void {
     print_newline()
 }
 
+/* double 的位模式 → 文本。编译器在 (string)浮点表达式 与 print 的浮点实参上
+ * 调用它：按位传递可以绕开"浮点实参寄存器"的 ABI 细节。 */
+export function rt_float_text(bits: int): string {
+    return strconv.format_float_g(strconv.bits_f64(bits))
+}
+
 /* ------------------------------------------------------------ 装箱值 → 文本 */
 
 /* 紧凑元素还原成箱（sz/tag 来自容器头） */

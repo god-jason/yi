@@ -261,6 +261,10 @@ const char *sema_func_symbol(Sema *S, Node *decl) {
         sb_printf(&sb, "_YI_M_%s_%s", sanitize(S, S->cur_class->name), decl->name);
     } else {
         sb_printf(&sb, "_YI_F_%s_%s", sanitize(S, S->module ? S->module : "m"), decl->name);
+        /* stage-0 把多个源文件拼成一个编译单元，模块名只有一个；
+         * 不同文件里同签名的顶层函数（例如各后端的 init()）会撞符号。
+         * 用声明行号做后缀保证唯一（泛型实例名里已含 '$'，保持原样）。 */
+        if (!decl->name || !strchr(decl->name, '$')) sb_printf(&sb, "_L%d", decl->line);
         if (decl->flags & NF_EXTERN) {
             /* 外部符号保持原名 */
         } else {
@@ -458,6 +462,8 @@ static Type *type_from_code(Sema *S, const char *c) {
         case 'p': return ty_ptr(S, S->t_void);
         case 'A': return S->t_any;   /* 数组实参（any 视图） */
         case 'B': return S->t_any;
+        /* 'V' = byte[]（新型语言的原生字节数组）：stage-0 用 Vector<uint8> 表示 */
+        case 'V': return sema_array_type(S, S->t_u8);
         /* 'R' = Buffer 内建类：不装箱，按原始对象指针传递 */
         case 'R': {
             Sym *bs = sema_lookup(S, S->global, "Buffer");
@@ -479,6 +485,7 @@ static const BMethod kBMethods[] = {
     {BI_ARRAY, "indexOf", "yi_array_index_of", "i", "a", NULL, NULL, 1},
     {BI_ARRAY, "length", "yi_array_len", "i", NULL, NULL, NULL, 0},
     {BI_ARRAY, "capacity", "yi_array_len", "i", NULL, NULL, NULL, 0},
+    {BI_ARRAY, "releaseAll", "yi_array_release_all", "v", NULL, NULL, NULL, 0},
     /* Map */
     {BI_MAP, "get", "yi_map_get_box", "a", "a", NULL, NULL, 1},
     {BI_MAP, "set", "yi_map_set", "v", "a", "a", NULL, 2},
@@ -488,6 +495,7 @@ static const BMethod kBMethods[] = {
     {BI_MAP, "size", "yi_map_len", "i", NULL, NULL, NULL, 0},
     {BI_MAP, "keys", "yi_map_keys", "a", NULL, NULL, NULL, 0},
     {BI_MAP, "values", "yi_map_values", "a", NULL, NULL, NULL, 0},
+    {BI_MAP, "releaseAll", "yi_map_release_all", "v", NULL, NULL, NULL, 0},
     /* List */
     {BI_LIST, "add", "yi_array_add", "v", "a", NULL, NULL, 1},
     {BI_LIST, "get", "yi_array_get_box", "a", "i", NULL, NULL, 1},
@@ -531,10 +539,19 @@ static const BMethod kBMethods[] = {
     {BI_BUFFER, "setUint64", "yi_buffer_set_u64", "v", "i", "i", NULL, 2},
     {BI_BUFFER, "appendBytes", "yi_buffer_append_bytes", "v", "R", "i", "i", 3},
     {BI_BUFFER, "textAt", "yi_buffer_text_at", "s", "i", "i", NULL, 2},
+    /* 文本/字节级追加与整体取出（TextSink、后端合并代码段用） */
+    {BI_BUFFER, "text", "yi_buffer_text", "s", NULL, NULL, NULL, 0},
+    {BI_BUFFER, "writeString", "yi_buffer_write_string", "v", "s", NULL, NULL, 1},
+    {BI_BUFFER, "writeBytes", "yi_buffer_write_bytes", "v", "V", NULL, NULL, 1},
+    {BI_BUFFER, "bytes", "yi_buffer_bytes", "V", NULL, NULL, NULL, 0},
     /* File */
     {BI_FILE, "readAll", "yi_file_read_all", "s", NULL, NULL, NULL, 0},
     {BI_FILE, "writeAll", "yi_file_write_all", "v", "s", NULL, NULL, 1},
     {BI_FILE, "close", "yi_file_close", "v", NULL, NULL, NULL, 0},
+    /* 新一代编译器的 fs.File 实例接口（source_file / text_sink 使用） */
+    {BI_FILE, "readText", "yi_file_read_all", "s", NULL, NULL, NULL, 0},
+    {BI_FILE, "writeText", "yi_file_write_all", "v", "s", NULL, NULL, 1},
+    {BI_FILE, "isOpen", "yi_file_is_open", "b", NULL, NULL, NULL, 0},
     /* 内建方法结束 */
     {BI_NONE, NULL, NULL, NULL, NULL, NULL, NULL, 0},
 };
@@ -626,6 +643,8 @@ BuiltinFn *sema_find_string_method(Sema *S, const char *name) {
         return make_string_method(S, name, "yi_string_at", "s", one_i, 1);
     if (strcmp(name, "charCodeAt") == 0)
         return make_string_method(S, name, "yi_string_char_code_at", "i", one_i, 1);
+    if (strcmp(name, "compareTo") == 0)
+        return make_string_method(S, name, "yi_string_cmp", "i", one_s, 1);
     (void)one_i;
     return NULL;
 }
@@ -771,6 +790,11 @@ Sema *sema_new(Arena *a, SourceFile *sf, bool color) {
     def_type(S, "int", S->t_int);
     def_type(S, "uint", S->t_uint);
     def_type(S, "size_t", S->t_uint);
+    /* 宽度别名：新一代编译器源码直接用 byte / isize 标注（与 modules/runtime 一致） */
+    def_type(S, "byte", S->t_u8);
+    def_type(S, "isize", S->t_i64);
+    def_type(S, "intptr", S->t_i64);
+    def_type(S, "uintptr", S->t_u64);
 
     /* 内建类 */
     builtin_class(S, "Vector", BI_ARRAY);
@@ -944,6 +968,34 @@ Sema *sema_new(Arena *a, SourceFile *sf, bool color) {
          * stage-0 编译编译器源码时映射到 C 运行时的同名实现 */
         def_builtin_fn(S, "atoi", "yi_string_to_int", S->t_i64, anps, 1);
         def_builtin_fn(S, "parse_float", "yi_string_to_float", S->t_f64, anps, 1);
+
+        /* 新一代编译器直接以"包.成员"书写的入口（与 modules 下各包的正式接口同名） */
+        def_builtin_fn(S, "os.write_stdout", "yi_os_write_stdout", S->t_void, anps, 1);
+        def_builtin_fn(S, "os.write_stderr", "yi_os_write_stderr", S->t_void, anps, 1);
+        def_builtin_fn(S, "os.args", "yi_os_args", sema_array_type(S, S->t_string), NULL, 0);
+        def_builtin_fn(S, "os.heap_lock", "yi_os_heap_lock", S->t_void, NULL, 0);
+        def_builtin_fn(S, "os.heap_unlock", "yi_os_heap_unlock", S->t_void, NULL, 0);
+        def_builtin_fn(S, "os.plat_args", "yi_rt_args", S->t_any, NULL, 0);
+        def_builtin_fn(S, "strconv.f64_bits", "yi_f64_bits", S->t_i64, anpf, 1);
+        def_builtin_fn(S, "strconv.atoi", "yi_string_to_int", S->t_i64, anps, 1);
+        def_builtin_fn(S, "strconv.parse_float", "yi_string_to_float", S->t_f64, anps, 1);
+        def_builtin_fn(S, "time.now", "yi_time_now", S->t_i64, NULL, 0);
+        def_builtin_fn(S, "File.create", "yi_file_create", S->t_any, anps, 1);
+        /* thread：stage-0 同步执行（见 runtime 的 yi_thread_start） */
+        def_builtin_fn(S, "thread.Thread.start", "yi_thread_start", S->t_i64,
+                       (const char *[]){"a"}, 1);
+        def_builtin_fn(S, "thread.Thread.join", "yi_thread_join", S->t_void, anpi, 1);
+        /* 运行时内存统计：stage-0 只保留接口（实现见 runtime/yi_rt.c 的占位） */
+        def_builtin_fn(S, "rt_mem_live_kb", "rt_mem_live_kb", S->t_i64, NULL, 0);
+        def_builtin_fn(S, "rt_mem_chunk_mb", "rt_mem_chunk_mb", S->t_i64, NULL, 0);
+        def_builtin_fn(S, "rt_mem_calls", "rt_mem_calls", S->t_i64, NULL, 0);
+        def_builtin_fn(S, "rt_mem_hist", "rt_mem_hist", S->t_void, NULL, 0);
+        def_builtin_fn(S, "rt_mem_diag", "rt_mem_diag", S->t_void, NULL, 0);
+        def_builtin_fn(S, "rt_mem_report", "rt_mem_report", S->t_void, NULL, 0);
+        def_builtin_fn(S, "rt_enable_leak_tracking", "rt_enable_leak_tracking", S->t_void, NULL, 0);
+        def_builtin_fn(S, "rt_enable_field_release", "rt_enable_field_release", S->t_void, NULL, 0);
+        def_builtin_fn(S, "rt_disable_field_release", "rt_disable_field_release", S->t_void,
+                       NULL, 0);
     }
     return S;
 }
@@ -990,6 +1042,13 @@ Type *sema_resolve_type_node(Sema *S, Node *n) {
         }
         case N_TYPE_ARRAY: {
             Type *elem = sema_resolve_type_node(S, n->a);
+            /* T[]（未给长度）在新一代语言里是运行期长度的原生数组；
+             * stage-0 用 Vector<T> 承载，方法集与索引语义都一致。 */
+            if (n->ival <= 0) {
+                Type *t = sema_array_type(S, elem);
+                n->info = t;
+                return t;
+            }
             Type *t = ty_fixed_array(S, elem, n->ival);
             n->info = t;
             return t;

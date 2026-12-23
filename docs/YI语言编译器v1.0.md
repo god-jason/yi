@@ -84,8 +84,8 @@ bash compiler/build.sh        # 一键构建到 bin/y.exe
 
 | 平台 | x64 | x86 | arm64 | arm | riscv |
 | --- | --- | --- | --- | --- | --- |
-| windows-gnu | ✅ 全链路 | 汇编 | 汇编 | 汇编 | 汇编 |
-| linux-gnu | 链接 ELF | 汇编 | 汇编 | 汇编 | 汇编 |
+| windows | ✅ 全链路 | 汇编 | 汇编 | 汇编 | 汇编 |
+| linux | 链接 ELF | 汇编 | 汇编 | 汇编 | 汇编 |
 | darwin | 汇编 | 汇编 | 汇编 | 汇编 | 汇编 |
 | none（裸机） | 链接 ELF | 汇编 | 汇编 | 汇编 | 汇编 |
 
@@ -343,6 +343,10 @@ file:line:col: error[CODE]: message
 
 ## 12. 工程文件（y.mod）
 
+`y.mod`（兼容旧名 `yi.mod`）放在工程根目录，使用 YAML 子集描述工程。`mod.y` 的
+`ModFile.find()` 从当前目录向上查找两级：每级先找 `y.mod`，再找 `yi.mod`
+（当前目录、上级、上上级）。
+
 ```yaml
 name: ydb
 version: 1.0.0
@@ -354,14 +358,114 @@ output: ../bin/ydb.exe
 sources:
   - yidbg.y
   - dbg_sym.y
+  - "*.y"
   - ../modules/net/net.y
+modules:
+  - runtime
 ```
 
-平台相关源文件按后缀自动选择：`foo_windows.y` / `foo_linux.y` / `foo_darwin.y` / `foo_none.y`。
+### 12.1 格式与字段
 
-`sources` 支持通配符（相对 y.mod 所在目录）：`*.y` 只收当前目录，`**/*.y` 连子目录一起收，
-`src/*.y` 收指定目录；展开结果按路径排序，保证不同文件系统的目录顺序下产出一致。
-通配符没匹配到文件时报 `C0012`。普通路径写法照旧，可与通配符混用。
+每行是 `key: value` 或 `- item`；`#` 开头的行是注释，空行忽略；值可用单引号或双引号
+包裹（去掉外层引号），未加引号的值在 `#` 处截断为注释。缩进不参与语义：`- item`
+归属最近一个列表键；只支持 `sources` / `deps` / `modules` 三个列表键，不支持行内列表
+或嵌套映射，未知键忽略。
+
+| 键 | 说明 |
+| --- | --- |
+| `name` / `version` / `description` | 元信息，`--info` 展示 |
+| `arch` | 默认架构；规范化为 `x64` / `x86` / `arm64` / `arm` / `riscv`（接受 `amd64`/`x86_64`、`i386`/`i686`、`aarch64`、`armv7`/`armv6`、`riscv64` 等别名） |
+| `platform` | 默认平台；规范化为 `windows` / `linux` / `darwin` / `none`（接受 `win`/`win32`/`win64`、`gnu`/`gnu-linux`/`unix`、`macos`/`mac`/`osx`、`bare`/`baremetal`/`noos`/`freestanding`/`elf`） |
+| `entry` | 入口源文件（相对 y.mod 所在目录） |
+| `output` | 默认输出文件（相对 y.mod 所在目录） |
+| `sources` | 源文件/通配符列表（相对 y.mod 所在目录） |
+| `deps` / `modules` | 依赖模块/目录列表；两个键合并后同样处理 |
+
+### 12.2 构建行为
+
+- 目标优先级（`resolveTarget`）：`--target` > `--arch`/`--platform` > `y.mod` 的
+  `arch`/`platform` > 本机默认；输出优先级：`-o` > `y.mod` 的 `output` > 按入口推导。
+- `y build`：必须能找到 `y.mod`/`yi.mod`（否则 `C0007`），且不接受源文件参数
+  （`C0008`）；未给输入时使用 `entry` + `sources`。默认使用 `ModFile.find()` 查找到的
+  工程文件，也可用 `--mod <文件>` 指定其它 mod 文件（见 §12.6）。
+- 普通 `y`：未给输入文件且 `entry` 非空时也用 `entry` + `sources`；给了显式输入
+  文件时忽略 `entry`/`sources`，但 `arch`/`platform` 与 `deps`/`modules` 仍生效。
+- `y --info` 调用 `ModFile.describe()` 打印解析出的工程字段；`y clean` 删除
+  `-o`/`output` 指定的输出及其 `.dbg`/`.map`，并清理缓存目录的 `.yar` 与
+  `compiler/build/tmp` 下的中间产物。
+
+### 12.3 源文件收集
+
+- `sources` 普通路径按 `y.mod` 目录相对解析，原样加入输入列表；含 `*` 的项按通配符
+  展开：`*` 任意串、`?` 单字符，`dir/` 定位目录，`**` 表示递归子目录。
+  `*.y` 只收当前目录，`**/*.y` 递归整个工程目录，`src/*.y` 收指定目录；
+  展开结果按路径字节序排序，保证不同文件系统的目录顺序下产物一致；通配符没匹配到
+  任何文件时报 `C0012`。
+- `deps` 与 `modules` 合并处理：每个条目依次在 `<编译器根>/modules/<名>`、
+  `<编译器根>/<名>`、`<y.mod 目录>/<名>` 查找目录，递归收集目录下全部 `.y` 加入
+  输入；三处都找不到报 `C0009`。条目也可直接写目录路径。
+- 平台后缀过滤（`suffixMatches`）：文件名主体以 `_windows` / `_linux` / `_darwin`
+  结尾的只在对应系统编译，`_unix` 只在 linux/darwin，`_none`/`_bare` 只在平台 none，
+  `_test` 只在 `--test`；不匹配的输入被跳过，入口文件不匹配报 `C0005`。
+- 伴随文件（`addCompanions`）：每个显式输入 `foo.y` 会自动检查同目录的
+  `foo_windows.y`、`foo_linux.y`、`foo_darwin.y`、`foo_unix.y`、`foo_none.y`
+  （以及 `--test` 下的 `foo_test.y`），存在且匹配当前目标的加入输入。
+- 同目录工程单元（`addSiblingSources`）：入口文件所在目录若存在 `y.mod` 或
+  `yi.mod`，该目录下所有 `.y`（不含子目录，按平台后缀过滤）自动并入同一编译单元，
+  文件之间无需互相 `import`。子目录不在此列，按 §12.5 的严格子目录模块机制处理。
+
+### 12.4 `.y/` 构建目录（目标规范，尚未实现）
+
+`y build` 的目标行为是在 `y.mod` 所在目录创建 `.y/` 并集中存放所有构建产物：
+
+| 目录 | 内容 |
+| --- | --- |
+| `.y/cache/` | 库缓存（`.yar` 文件，默认缓存目录；`--cache-dir` 可覆盖） |
+| `.y/temp/` | 编译临时文件（汇编/链接中间文件） |
+| `.y/objs/` | 目标文件（各单元 `.o`） |
+| `.y/bin/` | 生成的二进制文件（`output`/`-o` 未指定时的默认输出目录） |
+
+`.y/` 由 `y build` 自动创建，可整体删除后重建，不纳入版本控制；`y clean` 清理
+`.y/` 下的构建产物及 `output` 指定的输出。
+
+当前实现尚未切换到该布局：缓存默认仍在 `compiler/build/cache`（`--cache-dir`），
+临时文件/中间产物在 `compiler/build/tmp`，输出由 `-o`/`y.mod` 的 `output` 指定。
+
+### 12.5 子目录模块（目标规范，尚未实现）
+
+`y.mod` 所在目录为工程根目录；根目录下的每个子目录都是一个独立模块，按相对路径
+递归识别，模块名用 `/` 分隔（如 `lib/util`），根目录自身的 `.y` 属于主模块。同一
+模块目录内的文件共享包级命名空间，可裸名互访；不同子目录模块之间互相引入必须走
+严格模块机制：
+
+- 只能用 `import "<相对 y.mod 目录的模块路径>"` 或 `import "<模块路径>" as <别名>`
+  引入其它模块（默认前缀为路径末段），成员带模块前缀访问；跨模块使用的符号必须在
+  声明处加 `export`，否则报 `S0060`；裸写其它模块的符号报 `S0068`/`S0069`。
+- 相对文件导入 `import "xxx.y"`（含 `./`、`../`）只把文件纳入编译单元，不提供跨
+  模块可见性，不能绕过前缀与 `export` 规则。
+- 模块归属由源文件所在目录决定，与收集方式（`entry` / `sources` / 通配符 /
+  `deps` / `modules` / 伴随文件 / `import` 展开）无关；`runtime` 照旧自动并入且可
+  裸用。
+- 现状：`pkgOfPath` 只把路径中的 `modules/<包>/` 映射为包名，`y.mod` 工程内文件
+  （含子目录）包名均为空、共用同一命名空间；严格的子目录模块隔离尚未实现，当前
+  子目录之间可不经 `import` 直接裸名互访。
+
+### 12.6 指定工程文件（`--mod`，目标规范，尚未实现）
+
+`y build` 默认使用 `ModFile.find()` 查找到的 `y.mod`（或 `yi.mod`）；也可用
+`--mod <文件>` 指定一个 mod 文件，用于同一工程的多种构建/输出：
+
+- `--mod <文件>` 直接使用指定文件，不再向上查找默认 `y.mod`；路径相对当前目录
+  解析。指定文件不存在（或未给 `--mod` 且找不到默认工程文件）报 `C0007`。
+- 指定文件与 `y.mod` 格式相同；其中所有相对路径（`entry`、`sources`、
+  `deps`/`modules`、`output`）以该 mod 文件所在目录为基准；`.y/` 构建目录与缓存、
+  `addSiblingSources` 的工程目录判断也都以该 mod 文件所在目录为准。
+- 同一工程可放多个 mod 文件（如 `y.mod`、`y_dbg.mod`、`y_lib.mod`），分别声明
+  入口、源文件子集、目标平台或输出；用 `y build --mod y_dbg.mod` 切换，不改动
+  默认 `y.mod`。输出优先级仍为 `-o` > mod 的 `output` > 默认 `.y/bin/`，目标优先级
+  仍为命令行 > mod 的 `arch`/`platform` > 本机默认。
+- 现状：`parseArgs`/`Options` 尚无 `--mod` 选项，`runMain` 只调用 `ModFile.find()`；
+  指定 mod 文件与多输出构建尚未实现。
 
 ---
 

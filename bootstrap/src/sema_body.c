@@ -492,6 +492,26 @@ static Type *check_args_shift(Sema *S, Node *call, Type *ft, const char *what, i
     return ft->ret;
 }
 
+/* 把 a.b.c 形式的成员链拍平成 "a.b.c"（只接受整条链都是标识符）。 */
+static bool flatten_member_name(Node *n, char *out, int32_t cap) {
+    if (!n || n->kind != N_MEMBER || !n->name) return false;
+    if (n->a && n->a->kind == N_IDENT && n->a->name) {
+        int32_t need = (int32_t)strlen(n->a->name) + 1 + (int32_t)strlen(n->name) + 1;
+        if (need > cap) return false;
+        snprintf(out, (size_t)cap, "%s.%s", n->a->name, n->name);
+        return true;
+    }
+    if (n->a && n->a->kind == N_MEMBER) {
+        char prefix[192];
+        if (!flatten_member_name(n->a, prefix, (int32_t)sizeof(prefix))) return false;
+        int32_t need = (int32_t)strlen(prefix) + 1 + (int32_t)strlen(n->name) + 1;
+        if (need > cap) return false;
+        snprintf(out, (size_t)cap, "%s.%s", prefix, n->name);
+        return true;
+    }
+    return false;
+}
+
 static Type *call_expr(Sema *S, Node *call) {
     Node *callee = call->a;
     int32_t nargs = node_list_len(call->b);
@@ -500,6 +520,39 @@ static Type *call_expr(Sema *S, Node *call) {
     if (callee->kind == N_IDENT && strcmp(callee->name, "print") == 0) {
         for (Node *a = call->b; a; a = a->next) sema_expr(S, a);
         for (Node *a = call->c; a; a = a->next) sema_expr(S, a->a);
+        return S->t_void;
+    }
+
+    /* super(args)：直接调用父类构造函数（新一代语言的父类构造链） */
+    if (callee->kind == N_SUPER) {
+        if (!S->cur_class || !S->cur_class->parent) {
+            terr(S, callee, "E3055", "'super' 只能在有父类的类中使用");
+            for (Node *a = call->b; a; a = a->next) sema_expr(S, a);
+            return S->t_err;
+        }
+        ClassInfo *parent = S->cur_class->parent;
+        sema_analyze_class(S, parent);
+        MethodInfo *init = NULL;
+        for (int32_t i = 0; i < parent->methods.len; i++) {
+            MethodInfo *m = *(MethodInfo **)vec_at(&parent->methods, i);
+            if (m->decl && (m->decl->flags & NF_INIT) && m->owner == parent) {
+                if (node_list_len(m->decl->a) == nargs) {
+                    init = m;
+                    break;
+                }
+                if (!init) init = m;
+            }
+        }
+        callee->info2 = init;
+        callee->type = parent->type;
+        /* 与 this 一样：gen 直接从这里取隐藏的自指针 */
+        callee->sym = S->cur_func ? S->cur_func->info2 : NULL;
+        for (Node *a = call->b; a; a = a->next) sema_expr(S, a);
+        if (init) {
+            check_args_against(S, call, init->fn_type, "父类构造函数");
+        } else if (nargs > 0) {
+            terr(S, call, "E3078", "类 '%s' 没有匹配的构造函数", parent->name);
+        }
         return S->t_void;
     }
 
@@ -558,6 +611,23 @@ static Type *call_expr(Sema *S, Node *call) {
     /* 方法调用 */
     if (callee->kind == N_MEMBER) {
         Node *obj = callee->a;
+        /* 多级模块限定调用：thread.Thread.start(...) / pkg.Class.static(...)。
+         * 语义层先把 "a.b.c" 整体查一次内建表，避免逐级求值时把中间节点
+         * 当成"模块没有成员"。 */
+        {
+            char flat[256];
+            if (flatten_member_name(callee, flat, (int32_t)sizeof(flat))) {
+                Sym *fs = (Sym *)map_get(&S->global->names, flat);
+                if (fs && fs->kind == SYM_BUILTIN) {
+                    BuiltinFn *bf = (BuiltinFn *)fs->info;
+                    call->info = bf;
+                    callee->sym = fs;
+                    callee->type = bf->type;
+                    for (Node *a = call->b; a; a = a->next) sema_expr(S, a);
+                    return check_args_against(S, call, bf->type, "内建函数");
+                }
+            }
+        }
         /* 枚举成员没有方法 */
         Type *ot = sema_expr(S, obj);
 
@@ -633,6 +703,19 @@ static Type *call_expr(Sema *S, Node *call) {
         if (ot->kind == TY_CLASS && ot->cls && ot->cls->is_builtin) {
             BuiltinFn *bf = sema_find_builtin_method(S, ot, callee->name);
             if (!bf) {
+                /* 内建类的静态工厂：fs.File.open / fs.File.create */
+                char sbuf[256];
+                snprintf(sbuf, sizeof(sbuf), "%s.%s", ot->cls->name, callee->name);
+                Sym *bs = (Sym *)map_get(&S->global->names, sbuf);
+                if (bs && bs->kind == SYM_BUILTIN) {
+                    BuiltinFn *sfn = (BuiltinFn *)bs->info;
+                    for (Node *a = call->b; a; a = a->next) sema_expr(S, a);
+                    call->info = sfn;
+                    call->info2 = NULL;
+                    Type *ret = check_args_against(S, call, sfn->type, "内建静态方法");
+                    if (sfn->type->ret->kind == TY_ANY) ret = ot->cls->type;
+                    return ret;
+                }
                 terr(S, callee, "E3048", "类型 '%s' 没有方法 '%s'", type_display(ot),
                      callee->name);
                 return S->t_err;
@@ -665,6 +748,21 @@ static Type *call_expr(Sema *S, Node *call) {
             if (!m) {
                 MethodInfo *prop = sema_class_find_property(ci, callee->name, false);
                 if (prop) m = prop;
+            }
+            if (!m && ci && ci->is_builtin) {
+                /* 内建静态：写成 fs.File.create / File.open 都能命中 */
+                char sbuf[256];
+                snprintf(sbuf, sizeof(sbuf), "%s.%s", ci->name, callee->name);
+                Sym *bs = (Sym *)map_get(&S->global->names, sbuf);
+                if (bs && bs->kind == SYM_BUILTIN) {
+                    BuiltinFn *bf = (BuiltinFn *)bs->info;
+                    for (Node *a = call->b; a; a = a->next) sema_expr(S, a);
+                    call->info = bf;
+                    call->info2 = NULL;
+                    Type *ret = check_args_against(S, call, bf->type, "内建静态方法");
+                    if (bf->type->ret->kind == TY_ANY) ret = ci->type;
+                    return ret;
+                }
             }
             if (!m) {
                 terr(S, callee, "E3050", "类型 '%s' 没有方法 '%s'", ci->name, callee->name);

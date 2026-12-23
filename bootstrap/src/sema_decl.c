@@ -418,10 +418,20 @@ static void analyze_class_body(Sema *S, ClassInfo *ci) {
             } else {
                 MethodInfo *exist = ci->parent ? sema_class_find_method(ci->parent, m->name) : NULL;
                 if (exist) {
-                    diag_error(S->diag, S->sf, m->line, m->col, "E3017",
-                               "方法 '%s' 隐藏了父类同名方法，需要 override", m->name);
+                    /* 与新一代语言一致：不写 override 也按"覆写"处理（复用同一虚表槽）。
+                     * 否则通过基类类型调用会派发到旧实现，自举编译时类体系会走错。 */
+                    mi->slot = exist->slot;
+                    mi->is_override = true;
+                    for (int32_t i = 0; i < ci->methods.len; i++) {
+                        MethodInfo *em = *(MethodInfo **)vec_at(&ci->methods, i);
+                        if (em->slot == mi->slot && em->owner != ci) {
+                            *(MethodInfo **)vec_at(&ci->methods, i) = mi;
+                            break;
+                        }
+                    }
+                } else {
+                    mi->slot = ci->vtable_count++;
                 }
-                mi->slot = ci->vtable_count++;
             }
             if (mi->slot >= 0) {
                 /* 新方法追加到方法表（继承来的已存在） */
@@ -709,6 +719,31 @@ static void check_global_inits(Sema *S) {
     }
 }
 
+/* 类字段默认值表达式：必须逐个做类型分析，否则 gen 阶段拿到的节点
+ * 没有 type（数组/映射字面量会生成无效指令）。 */
+static void check_field_inits(Sema *S) {
+    for (int32_t i = 0; i < S->classes.len; i++) {
+        ClassInfo *ci = *(ClassInfo **)vec_at(&S->classes, i);
+        if (!ci || !ci->decl) continue;
+        if (ci->decl->c) continue;   /* 泛型原型：实例化后再查 */
+        if (!ci->resolved) sema_analyze_class(S, ci);
+        S->cur_class = ci;
+        S->cur_func = NULL;
+        S->cur_scope = S->global;
+        for (int32_t k = 0; k < ci->fields.len; k++) {
+            FieldInfo *fi = *(FieldInfo **)vec_at(&ci->fields, k);
+            if (!fi || !fi->decl || !fi->decl->b || fi->owner != ci) continue;
+            Type *it = sema_expr(S, fi->decl->b);
+            if (it && !type_assignable(S, fi->type, it)) {
+                diag_error(S->diag, S->sf, fi->decl->line, fi->decl->col, "E3021",
+                           "字段 '%s' 的默认值类型不匹配：%s <- %s", fi->name,
+                           type_display(fi->type), type_display(it));
+            }
+        }
+    }
+    S->cur_class = NULL;
+}
+
 bool sema_run(Sema *S, Node *program) {
     /* Pass A：收集类型与函数/变量名 */
     for (Node *d = program->a; d; d = d->next) declare_top(S, d);
@@ -723,6 +758,9 @@ bool sema_run(Sema *S, Node *program) {
 
     /* Pass C：全局变量初始化表达式 */
     check_global_inits(S);
+
+    /* Pass C2：类字段默认值表达式 */
+    check_field_inits(S);
 
     /* Pass D：函数签名 */
     for (int32_t i = 0; i < S->funcs.len; i++) {

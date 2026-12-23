@@ -8,7 +8,7 @@ YI 是一门静态类型、编译型、可自举的系统级语言。编译器�
 - 源文件扩展名：`.y`
 - 工程描述文件：`y.mod`（见 11.1）
 - 支持的架构：`amd64`、`arm64`、`i386`、`arm`、`riscv`、`riscv64`
-- 支持的系统：`windows`、`linux`、`macos`、`noos`
+- 支持的系统：`windows`、`linux`、`darwin`、`noos`
 - 平台组合：`${os}-${arch}`, 例如 `windows-amd64`、`linux-arm64`、`windows-i386`、`noos-riscv64`
 
 ```yi
@@ -23,7 +23,7 @@ function main(): void {
 
 ### 1.1 关键字
 
-共 52 个（以 `compiler/lexer.y` 的 `isKeywordText` 为准）：
+共 52 个（以 `old/lexer.y` 的 `isKeywordText` 为准）：
 
 ```
 var  let  const  function  return  alias  extern
@@ -374,7 +374,7 @@ function main(): void {
 }
 ```
 
-展开规则（`compiler/opt.y` 的 `tryInline`）：
+展开规则（`old/opt.y` 的 `tryInline`）：
 
 - **只有函数体恰好是一条 `return <表达式>`** 的顶层函数才会展开；多语句函数即使标了
   `inline` 也不展开（没有语句级内联）。带 `this` 的方法不参与。
@@ -609,7 +609,7 @@ function monoSeconds(): int64 {
 ### 8.5 实现状态
 
 > 本章是 C 兼容结构体、成员字段省略 `var` 与内联定长数组的**目标规范**。当前仓库里的
-> 编译器仍把 `struct` 按 `class` 解析（`compiler/parser.y` 的 `parseClass`）、类成员
+> 编译器仍把 `struct` 按 `class` 解析（`old/parser.y` 的 `parseClass`）、类成员
 > 仍要求 `var`、定长数组仍按带对象头的堆数组实现；因此上面的成员语法、C 布局、字段
 > 限制、值语义、栈上/堆上（`new`）分配、无对象头定长数组与 ABI 传递尚未生效，落地时
 > 需要同步修改解析器、语义阶段、代码生成与链接导入。
@@ -935,7 +935,7 @@ buf.length()
 
 当前实现（C 结构体与 C 库链接尚未落地之前）：Windows x64 上未解析的 `extern` 符号
 按名导入系统 DLL——默认 `msvcrt.dll`，部分 Win32 内核/线程/文件 API 归
-`kernel32.dll`，winsock 名称归 `ws2_32.dll`（判断表写死在 `compiler/pe.y`）；被导入
+`kernel32.dll`，winsock 名称归 `ws2_32.dll`（判断表写死在 `old/pe.y`）；被导入
 的 DLL 里找不到名字时，程序在加载阶段失败（加载器报找不到过程入口点，进程无输出
 退出）。Linux/ELF 链接器不做动态导入，未解析符号在链接时报"未解析符号"；其余架构
 目前只能输出汇编/目标文件。
@@ -990,7 +990,7 @@ extern "C" function c_getenv(name: Ptr<byte>): Ptr<byte>  // "C" 可写，仅作
 - 固定长度数组字段在结构体内联布局；作为 C 函数形参时数组退化为指针，`extern` 声明
   写 `Ptr<T>`。
 
-> 当前实现注记：`compiler/backend_*.y` 的 `placeArgsC` 目前把浮点参数按 double 且
+> 当前实现注记：`old/backend_*.y` 的 `placeArgsC` 目前把浮点参数按 double 且
 > 独立计数处理，`float32` 与 Win64 混合参数顺序尚未按上述 ABI 修正；32 位有符号
 > 返回值也未做符号扩展（如 `atoi("-1")` 得到 `4294967295`）。这些属于待修实现问题，
 > 以本节规范为准。

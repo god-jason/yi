@@ -251,6 +251,24 @@ export class Map<K, V> {
         this.len = 0
     }
 
+    /* 清空并**释放**键/值引用（ARC 用完就释放）。
+     * 与 clear() 的区别：clear() 只把槽位标记为空，键和值仍各占一个引用计数；
+     * releaseAll() 逐个 release 后再标记为空。
+     * 调用方必须保证：此后不再使用从本容器借出的键/值引用。 */
+    releaseAll(): void {
+        var i = 0
+        while i < this.cap {
+            var e = this.data + i * 32
+            if *((Ptr<int>)((int)e + 0)) != -1 {
+                rt_coll_release_box(e)
+                rt_coll_release_box(e + 16)
+                *((Ptr<int>)((int)e + 0)) = -1
+            }
+            i += 1
+        }
+        this.len = 0
+    }
+
     keys(): Vector<K> {
         var out = new Vector<K>()
         var i = 0

@@ -133,6 +133,12 @@ static Node *parse_type(Parser *P) {
     if (check(P, TK_IDENT) || check(P, TK_VOID) || check(P, TK_NIL)) {
         Token *id = adv(P);
         const char *name = id->kind == TK_VOID ? "void" : id->kind == TK_NIL ? "nil" : id->text;
+        /* 模块限定类型名（fs.File / crypto.Hash）：stage-0 的 import 只是伪命名空间，
+         * 类型本身按裸名注册，这里逐段向后吸收，最后只保留末段。 */
+        while (check(P, TK_DOT) && peek(P, 1)->kind == TK_IDENT) {
+            adv(P);
+            name = adv(P)->text;
+        }
         if (check(P, TK_LT)) {
             adv(P);
             Node *args = parse_type_args(P);
@@ -414,7 +420,8 @@ static Node *parse_postfix(Parser *P) {
             call->b = parse_call_args(P, &call->c);
             expect(P, TK_RPAREN, "')'");
             e = call;
-        } else if (check(P, TK_INC) || check(P, TK_DEC)) {
+        } else if ((check(P, TK_INC) || check(P, TK_DEC)) && !at_nl(P)) {
+            /* 行首的 ++ / -- 属于下一条语句的前缀自增，不能并到这里的表达式上 */
             Token *op = adv(P);
             Node *p = node_at(P, N_POSTFIX, op);
             p->str = tok_op_text(op->kind);
@@ -979,6 +986,19 @@ static Node *parse_stmt(Parser *P) {
             Node *n = node_at(P, N_UNSAFE, t);
             n->a = parse_block(P);
             return n;
+        }
+        /* 前缀 ++ / -- 作为独立语句（`++i`）：先构造一元节点再包成表达式语句。
+         * 走 default 分支时会被当成"只有一个 ++ 的表达式"，语句末尾报错。 */
+        case TK_INC:
+        case TK_DEC: {
+            adv(P);
+            Node *unary = node_at(P, N_UNARY, t);
+            unary->str = tok_op_text(t->kind);
+            unary->a = parse_unary(P);
+            Node *stmt = node_at(P, N_EXPR_STMT, t);
+            stmt->a = unary;
+            end_stmt(P);
+            return stmt;
         }
         case TK_SEMI: {
             adv(P);

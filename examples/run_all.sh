@@ -15,9 +15,9 @@
 set -u
 cd "$(dirname "$0")/.." || exit 1
 
-YI=./bin/y.exe
+YI=${YI:-./bin/y.exe}
 if [ ! -x "$YI" ]; then
-    YI=./compiler/build/y.exe
+    YI=./old/build/y.exe
 fi
 if [ ! -x "$YI" ]; then
     echo "缺少 bin/y.exe：请先构建编译器（bash build.sh）"
@@ -72,9 +72,6 @@ modules/compress/zip.y \
 modules/compress/tar.y \
 modules/html/html.y \
 modules/image/image.y \
-modules/reflect/meta.y \
-modules/reflect/reflect.y \
-modules/reflect/rt_meta.y \
 modules/net/net.y \
 modules/net/net_stream.y \
 modules/net/net_windows.y"

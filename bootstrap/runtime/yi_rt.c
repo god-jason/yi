@@ -889,6 +889,30 @@ void yi_array_clear(void *arr) {
 
 int64_t yi_array_len(void *arr) { return arr ? ((yi_array *)arr)->len : 0; }
 
+/* releaseAll()：逐个释放元素引用后把长度归零（与 modules/runtime/vector.y 一致） */
+void yi_array_release_all(void *arr) {
+    if (!arr) return;
+    yi_array *a = (yi_array *)arr;
+    for (int64_t i = 0; i < a->len; i++) {
+        box_release(&a->items[i]);
+        a->items[i].tag = YI_TAG_NIL;
+        a->items[i].payload = 0;
+    }
+    a->len = 0;
+}
+
+void yi_map_release_all(void *mv) {
+    if (!mv) return;
+    yi_map *m = (yi_map *)mv;
+    for (int64_t i = 0; i < m->cap; i++) {
+        if (!m->entries[i].used) continue;
+        box_release(&m->entries[i].key);
+        box_release(&m->entries[i].val);
+        m->entries[i].used = 0;
+    }
+    m->len = 0;
+}
+
 int64_t yi_array_contains(void *arr, yi_value *v) {
     if (!arr) return 0;
     yi_array *a = (yi_array *)arr;
@@ -985,10 +1009,15 @@ void yi_map_set(void *mv, yi_value *k, yi_value *v) {
 }
 
 void *yi_map_get_box(void *mv, yi_value *k) {
-    if (!mv) return NULL;
+    /* 缺键时返回"永久 nil 盒子"而不是 NULL：新一代语言里 map[k] 缺键就是 nil，
+     * 生成的代码会直接解引用这个盒子做拆箱，返回 NULL 会直接崩。 */
+    static yi_value nil_box;
+    nil_box.tag = YI_TAG_NIL;
+    nil_box.payload = 0;
+    if (!mv) return &nil_box;
     yi_map *m = (yi_map *)mv;
     yi_entry *e = map_find_slot(m, k);
-    if (!e || !e->used) return NULL;
+    if (!e || !e->used) return &nil_box;
     return &e->val;
 }
 
@@ -1253,6 +1282,50 @@ void *yi_buffer_text_at(void *bv, int64_t off, int64_t len) {
     return s;
 }
 
+/* 整个 Buffer 的内容转字符串（TextSink 合并片段时用） */
+void *yi_buffer_text(void *bv) {
+    yi_buffer *b = (yi_buffer *)bv;
+    return yi_buffer_text_at(bv, 0, b ? b->len : 0);
+}
+
+/* 追加一个字符串的字节（不写入结尾的 '\0'） */
+void yi_buffer_write_string(void *bv, void *sv) {
+    yi_buffer *b = (yi_buffer *)bv;
+    if (!b || !sv) return;
+    const char *s = yi_str_cstr(sv);
+    if (!s) return;
+    int64_t n = (int64_t)strlen(s);
+    if (n <= 0) return;
+    buf_reserve(b, b->len + n);
+    memcpy(b->data + b->len, s, (size_t)n);
+    b->len += n;
+}
+
+/* 逐字节追加一个字节数组（stage-0 里 byte[] 用 Vector<uint8> 表示） */
+void yi_buffer_write_bytes(void *bv, void *srcv) {
+    yi_buffer *b = (yi_buffer *)bv;
+    yi_array *src = (yi_array *)srcv;
+    if (!b || !src || src->len <= 0) return;
+    buf_reserve(b, b->len + src->len);
+    for (int64_t i = 0; i < src->len; i++) {
+        b->data[b->len++] = (unsigned char)(src->items[i].payload & 0xFF);
+    }
+}
+
+/* 取出全部字节（拷贝成 Vector<uint8>；Numer/后端合并代码段用） */
+void *yi_buffer_bytes(void *bv) {
+    yi_buffer *b = (yi_buffer *)bv;
+    void *arr = yi_array_new();
+    if (!b) return arr;
+    for (int64_t i = 0; i < b->len; i++) {
+        yi_value v;
+        v.tag = YI_TAG_INT;
+        v.payload = (int64_t)b->data[i];
+        yi_array_add(arr, &v);
+    }
+    return arr;
+}
+
 /* ================================================================ File */
 
 void *yi_file_open(void *path) {
@@ -1297,6 +1370,21 @@ void yi_file_close(void *fv) {
         fclose(f->fp);
         f->fp = NULL;
     }
+}
+
+/* 以写方式创建（截断已有文件） */
+void *yi_file_create(void *path) {
+    yi_init_once();
+    FILE *fp = fopen(path ? yi_str_cstr(path) : "", "wb");
+    if (!fp) return NULL;
+    yi_file *f = (yi_file *)yi_new_object(&yi_file_type);
+    f->fp = fp;
+    return f;
+}
+
+int64_t yi_file_is_open(void *fv) {
+    yi_file *f = (yi_file *)fv;
+    return f && f->fp ? 1 : 0;
 }
 
 int64_t yi_file_exists(void *path) {
@@ -1590,6 +1678,66 @@ void yi_print_nl(void) {
     fflush(YI_STDOUT);
 }
 void yi_print_str(void *s) { fputs(yi_str_cstr(s), YI_STDOUT); }
+
+/* os.write_stdout / os.write_stderr：编译器用它输出诊断与 --mem 报告 */
+void yi_os_write_stdout(void *s) {
+    if (!s) return;
+    fputs(yi_str_cstr(s), YI_STDOUT);
+    fflush(YI_STDOUT);
+}
+
+void yi_os_write_stderr(void *s) {
+    if (!s) return;
+    fflush(YI_STDOUT);
+    fputs(yi_str_cstr(s), YI_STDERR);
+    fflush(YI_STDERR);
+}
+
+/* os.args()：命令行参数（不含程序名），返回 Vector<string> */
+void *yi_os_args(void) {
+    void *arr = yi_array_new();
+    int64_t total = yi_os_argc();
+    for (int64_t i = 1; i < total; i++) {
+        void *s = yi_os_argv(i);
+        if (!s) continue;
+        yi_value v;
+        v.tag = YI_TAG_OBJ;
+        v.payload = (int64_t)(intptr_t)s;
+        yi_array_add(arr, &v);
+    }
+    return arr;
+}
+
+/* stage-0 的线程是同步执行（见 yi_thread_start），堆锁因此是空操作 */
+void yi_os_heap_lock(void) {}
+void yi_os_heap_unlock(void) {}
+
+/* thread.Thread.start(fn) / join(handle)：
+ * 自举阶段没有真正的并发，立即在当前线程调用一次，join 直接返回。 */
+int64_t yi_thread_start(void *fn) {
+    if (fn) {
+        void (*f)(void) = (void (*)(void))fn;
+        f();
+    }
+    return 0;
+}
+
+void yi_thread_join(int64_t handle) { (void)handle; }
+
+/* --------------------------------------------------- 内存统计（自举阶段为占位）
+ * 新一代编译器用 --mem 打印运行时内存曲线；stage-0 的分配器没有做同样粒度的
+ * 记账，这里返回 0 并忽略全部开关，保证源码可编译、行为无副作用。 */
+int64_t rt_mem_live_kb(void) { return 0; }
+int64_t rt_mem_chunk_mb(void) { return 0; }
+int64_t rt_mem_calls(void) { return 0; }
+void rt_mem_hist(void) {}
+void rt_mem_diag(void) {}
+void rt_mem_report(void) {}
+void rt_enable_leak_tracking(int64_t on) { (void)on; }
+void rt_enable_field_release(int64_t on) { (void)on; }
+void rt_disable_field_release(void) {}
+void *rt_mem_as_string(int64_t value) { return yi_string_from_i64(value); }
+void *rt_mem_fnaddr(void *fn) { return fn; }
 
 void yi_assert(int64_t cond, void *msg) {
     if (!cond) {

@@ -14,6 +14,13 @@ import "os"
 import "strconv"
 
 export var g_memleak: int = 0
+
+/* 打开泄漏跟踪：本文件的 g_memleak 是导出变量（其它包只读），
+ * 编译器驱动的 --memleak 通过这个函数打开开关。 */
+export function rt_enable_leak_tracking(): void {
+    g_memleak = 1
+}
+
 var g_leak_tab: int = 0
 var g_leak_cap: int = 0
 var g_leak_num: int = 0

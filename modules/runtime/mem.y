@@ -275,6 +275,79 @@ function rt_new_chunk(sz: int): int {
     return p
 }
 
+/* 存活直方图（按 size class）：排查"谁把堆吃光了"用。
+ * [0..13) 是存活块数，[16..29) 是对应字节数。 */
+var g_hist: int = 0
+
+function rt_hist_add(cls: int, sz: int): void {
+    if g_hist == 0 {
+        g_hist = os.alloc(48 * 8)
+        if g_hist == 0 {
+            return
+        }
+        var i = 0
+        while i < 48 {
+            *((Ptr<int>)((int)g_hist + (i * 8))) = 0
+            i += 1
+        }
+    }
+    var slot = cls
+    if slot < 0 {
+        slot = 13
+    }
+    if slot > 13 {
+        slot = 13
+    }
+    *((Ptr<int>)((int)g_hist + (slot * 8))) = *((Ptr<int>)((int)g_hist + (slot * 8))) + 1
+    *((Ptr<int>)((int)g_hist + ((16 + slot) * 8))) =
+        *((Ptr<int>)((int)g_hist + ((16 + slot) * 8))) + sz
+}
+
+function rt_hist_del(cls: int, sz: int): void {
+    if g_hist == 0 {
+        return
+    }
+    var slot = cls
+    if slot < 0 {
+        slot = 13
+    }
+    if slot > 13 {
+        slot = 13
+    }
+    if *((Ptr<int>)((int)g_hist + (slot * 8))) > 0 {
+        *((Ptr<int>)((int)g_hist + (slot * 8))) = *((Ptr<int>)((int)g_hist + (slot * 8))) - 1
+    }
+    if *((Ptr<int>)((int)g_hist + ((16 + slot) * 8))) >= sz {
+        *((Ptr<int>)((int)g_hist + ((16 + slot) * 8))) =
+            *((Ptr<int>)((int)g_hist + ((16 + slot) * 8))) - sz
+    }
+}
+
+export function rt_mem_hist(): void {
+    if g_hist == 0 {
+        os.write_stdout("[hist] 无记录\n")
+        return
+    }
+    var sz = 16
+    var i = 0
+    while i < 13 {
+        var n = *((Ptr<int>)((int)g_hist + (i * 8)))
+        var b = *((Ptr<int>)((int)g_hist + ((16 + i) * 8)))
+        if n > 0 {
+            os.write_stdout("[hist] " + (string)sz + "B x " + (string)n + " = " +
+                            (string)(b / 1024) + " MB\n")
+        }
+        sz = sz * 2
+        i += 1
+    }
+    var big = *((Ptr<int>)((int)g_hist + (13 * 8)))
+    var bigb = *((Ptr<int>)((int)g_hist + ((16 + 13) * 8)))
+    if big > 0 {
+        os.write_stdout("[hist] >64KiB x " + (string)big + " = " +
+                        (string)(bigb / 1024) + " MB\n")
+    }
+}
+
 export function rt_alloc(n: int): int {
     var need = (n + 15) & (0 - 16)
     if need < 16 {
@@ -289,6 +362,7 @@ export function rt_alloc(n: int): int {
     var base = 0
     if cls >= 0 {
         var sz = rt_class_size(cls)
+        rt_hist_add(cls, sz)
         var head = *((Ptr<int>)((int)g_free_tab + (cls * 8)))
         if head != 0 {
             base = head
@@ -313,6 +387,9 @@ export function rt_alloc(n: int): int {
         *((Ptr<int>)((int)base + 0)) = -1
         rt_big_put(base, total)
         g_live_bytes += total
+        g_big_live_bytes += total
+        g_big_live_num += 1
+        rt_hist_add(-1, total)
         g_mem_big += 1
         if g_heap_lo == 0 || base < g_heap_lo {
             g_heap_lo = base
@@ -332,6 +409,44 @@ export function rt_alloc(n: int): int {
     var p = base + 16
     memset(p, 0, need)
     return p
+}
+
+/* 当前存活字节数（KB）：只读计数器，不做泄漏扫描，可放心在阶段边界打点 */
+export function rt_mem_live_kb(): int {
+    return g_live_bytes / 1024
+}
+
+/* 平台块驻留量（MB）与累计分配次数：排查分配器碎片用 */
+export function rt_mem_chunk_mb(): int {
+    return g_mem_chunk_bytes / 1048576
+}
+
+export function rt_mem_calls(): int {
+    return g_mem_calls
+}
+
+/* 诊断：超大块（>64KiB，直接走平台 malloc）的存活量与块数。
+ * 这些块不进 size-class 空闲链表，最容易在 CS 堆里留下"已释放但未归还"的碎片。 */
+export var g_big_live_bytes: int = 0
+export var g_big_live_num: int = 0
+
+export function rt_mem_diag(): void {
+    os.write_stdout("[diag] 存活 " + (string)(g_live_bytes / 1024) + " KB / 平台块 " +
+                    (string)g_mem_chunks + " 个 " + (string)(g_mem_chunk_bytes / 1048576) +
+                    " MB / 超大块存活 " + (string)g_big_live_num + " 个 " +
+                    (string)(g_big_live_bytes / 1048576) + " MB / 超大块累计 " +
+                    (string)g_mem_big + " 次 / 分配 " +
+                    (string)g_mem_calls + " 次\n")
+}
+
+/* 堆自检：msvcrt 的 _heapchk() 返回 -2（_HEAPOK）表示堆结构完好。
+ * 只给自举调试用：在阶段边界调用它，就能定位"谁把堆写坏了"。
+ * 注意：不能在 rt_alloc/rt_free 里调用——并行代码生成时其它线程可能正在
+ * malloc 内部，_heapchk 会把这种瞬时状态误判成堆损坏。 */
+extern function _heapchk(): int
+
+export function rt_heap_check(): int {
+    return _heapchk()
 }
 
 /* 内存使用报告：累计分配 + 当前存活 + 平台块占用 */
@@ -376,6 +491,9 @@ export function rt_free(p: int): void {
         os.heap_lock()
         var szb = rt_big_take(base)
         if szb > 0 {
+            rt_hist_del(-1, szb)
+            g_big_live_bytes -= szb
+            g_big_live_num -= 1
             if g_live_bytes >= szb {
                 g_live_bytes -= szb
             } else {
@@ -394,6 +512,7 @@ export function rt_free(p: int): void {
     }
     var sz = rt_class_size(cls)
     os.heap_lock()
+    rt_hist_del(cls, sz)
     *((Ptr<int>)((int)base + 8)) = *((Ptr<int>)((int)g_free_tab + (cls * 8)))
     *((Ptr<int>)((int)g_free_tab + (cls * 8))) = base
     if g_live_bytes >= sz {
@@ -490,3 +609,74 @@ function rt_big_take(base: int): int {
     }
     return 0
 }
+
+/* 超大块的总长（不摘除登记；0 表示不是本分配器的超大块） */
+function rt_big_len(base: int): int {
+    if g_big_cap == 0 {
+        return 0
+    }
+    var mask = g_big_cap - 1
+    var h = ((base >> 4) * 2654435761) & mask
+    var i = 0
+    while i < g_big_cap {
+        var slot = (h + i) & mask
+        var b = *((Ptr<int>)((int)g_big_tab + (slot * 16)))
+        if b == 0 {
+            return 0
+        }
+        if b == base {
+            return *((Ptr<int>)((int)g_big_tab + (slot * 16 + 8)))
+        }
+        i += 1
+    }
+    return 0
+}
+
+/* 块可用载荷字节数：size class 块按档位算，超大块查旁表。
+ * 返回 0 表示这个指针不是本分配器给出的块起点。 */
+export function rt_block_payload(p: int): int {
+    if p == 0 {
+        return 0
+    }
+    var base = p - 16
+    if base < g_heap_lo || base >= g_heap_hi + 65536 {
+        return 0
+    }
+    var magic = *((Ptr<int>)((int)base + 8))
+    if magic != RT_BLOCK_MAGIC && magic != RT_OBJ_MAGIC {
+        return 0
+    }
+    var cls = *((Ptr<int>)((int)base + 0))
+    if cls >= 0 && cls <= 12 {
+        return rt_class_size(cls) - 16
+    }
+    if cls == -1 {
+        var total = rt_big_len(base)
+        if total > 16 {
+            return total - 16
+        }
+    }
+    return 0
+}
+
+/* 扩容：装得下就原地复用，装不下就搬到新块（拷贝旧载荷后归还旧块）。
+ * 分配器统一后容器的数据缓冲也走这里，避免 CRT realloc 与运行时堆混用。 */
+export function rt_realloc(p: int, n: int): int {
+    if p == 0 {
+        return rt_alloc(n)
+    }
+    var old_payload = rt_block_payload(p)
+    if old_payload > 0 && old_payload >= n {
+        return p
+    }
+    var q = rt_alloc(n)
+    if q == 0 {
+        return 0
+    }
+    if old_payload > 0 {
+        memcpy(q, p, old_payload)
+        rt_free(p)
+    }
+    return q
+}
+
