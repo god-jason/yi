@@ -359,7 +359,11 @@ class StmtParser implements StatementSource {
         this.cursor.expectOperator("=", "using 初始化")
         var initializer = this.exprParser.parseExpression()
         var declaration = new VarDeclStmt(this.locationOf(keyword), name, declared_type, initializer)
-        var body = this.parseBlock()
+        /* 块可以省略：`using r = open()` 与 defer 同义，资源在所在作用域结束时清理。 */
+        var body: BlockStmt = nil
+        if this.cursor.checkOperator("{") {
+            body = this.parseBlock()
+        }
         return new UsingStmt(this.locationOf(keyword), declaration, body)
     }
 }

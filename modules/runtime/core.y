@@ -32,6 +32,24 @@ export var g_rand_seeded: int = 0
 /* 异常处理链：当前 handler 帧地址 / 最近抛出的值（try/catch/finally 用） */
 export var g_exc_top: int = 0
 export var g_exc_val: int = 0
+/* 有待处理异常：throw 置 1，函数在每个调用点后检查它并立刻返回（栈展开），
+ * 同一个函数内的 try 则直接跳到 catch 标签。catch 进入时清 0。 */
+export var g_exc_pending: int = 0
+
+/* 未捕获异常：打印并退出（main 的展开路径调用） */
+export function rt_exc_uncaught(v: int): void {
+    os.write_stderr("uncaught error")
+    if v != 0 {
+        /* Error 对象的 msg 字段在 +32（见 error.y 的布局注释） */
+        var msg = *((Ptr<int>)((int)v + 32))
+        if msg != 0 {
+            os.write_stderr(": ")
+            os.write_stderr(rt_mem_as_string(msg))
+        }
+    }
+    os.write_stderr("\n")
+    os.exit(3)
+}
 
 /* 内置错误类的类型描述符登记：入口桩把各错误类的描述符写进来
  * （顺序：RuntimeError/RangeError/TypeError/AssertionError/IOError/OverflowError） */

@@ -43,6 +43,9 @@ class X64CodeGenerator implements MirCodeGenerator {
     var functionLabelPrefix: string = ""
     /* 字符串字面量缓存槽的序号（整个程序唯一） */
     var stringLiteralSerial: int = 0
+    /* 聚合值 vreg → 帧内缓冲偏移（rbp 相对，最低地址）；wideBytes 是本帧总量 */
+    var wideOffsets: Map<int, int> = new Map<int, int>()
+    var wideBytes: int = 0
 
     /* 生成函数内唯一的后端标签（与 MIR 标签共用前缀，避免合并冲突） */
     allocLabel(): string {
@@ -69,6 +72,8 @@ class X64CodeGenerator implements MirCodeGenerator {
         this.labelPrefix = ""
         this.globalInitials = new Map<string, int>()
         this.stringLiteralSerial = 0
+        this.wideOffsets = new Map<int, int>()
+        this.wideBytes = 0
     }
 
     /* 登记全局变量（初值只支持整数字面量，其余按 0） */
@@ -150,7 +155,15 @@ class X64CodeGenerator implements MirCodeGenerator {
         return stack_slot_offset(register)
     }
 
+    /* 聚合值 vreg（定长数组 / POD 结构体）：值本身是帧内缓冲的地址 */
+    isWideRegister(register: int): bool {
+        return this.wideOffsets.has(register)
+    }
+
     assignedRegister(register: int): int {
+        if this.wideOffsets.has(register) {
+            return -1
+        }
         if this.allocation.has(register) {
             return this.allocation[register]
         }
@@ -159,6 +172,11 @@ class X64CodeGenerator implements MirCodeGenerator {
 
     /* 把 vreg 读到目标寄存器：已分配寄存器就直接 mov，否则从栈槽取。 */
     loadTo(register: int, target_register: int): void {
+        /* 聚合值：算出缓冲地址（lea），后续按下标/字段偏移在这个地址上读写 */
+        if this.wideOffsets.has(register) {
+            this.encoder.leaStack(target_register, this.wideOffsets[register])
+            return
+        }
         var assigned = this.assignedRegister(register)
         if assigned >= 0 {
             if assigned != target_register {
@@ -171,6 +189,10 @@ class X64CodeGenerator implements MirCodeGenerator {
 
     /* 把源寄存器写回 vreg：已分配寄存器就 mov，否则写栈槽。 */
     storeFrom(register: int, source_register: int): void {
+        /* 聚合值的"值"是编译期确定的缓冲地址，无法整体写入，直接忽略 */
+        if this.wideOffsets.has(register) {
+            return
+        }
         var assigned = this.assignedRegister(register)
         if assigned >= 0 {
             if assigned != source_register {
@@ -199,8 +221,25 @@ class X64CodeGenerator implements MirCodeGenerator {
             this.allocation = this.allocator.allocate(mir)
         }
         var local_bytes = mir.registerCount * 8
-        /* 56 字节保存区 + 局部槽 + 32 字节影子空间，frame ≡ 8 (mod 16) 保证 call 对齐 */
-        var frame = align_up(56 + local_bytes + 32, 16) + 8
+        /* 聚合值（定长数组 / POD 结构体）的内联缓冲排在局部槽之后：
+         * 每个聚合 vreg 在帧内占 wideSizes[i] 字节，vreg 的值就是这块缓冲的地址。 */
+        this.wideOffsets = new Map<int, int>()
+        var wide_total = 0
+        var wide_index = 0
+        while wide_index < mir.wideRegisters.length {
+            var wide_size = align_up(mir.wideSizes[wide_index], 8)
+            if wide_size < 8 {
+                wide_size = 8
+            }
+            wide_total += wide_size
+            this.wideOffsets.set(mir.wideRegisters[wide_index],
+                                 -(56 + local_bytes + wide_total))
+            wide_index += 1
+        }
+        this.wideBytes = wide_total
+        /* 56 字节保存区 + 局部槽 + 内联缓冲 + 32 字节影子空间，
+         * frame ≡ 8 (mod 16) 保证 call 对齐 */
+        var frame = align_up(56 + local_bytes + wide_total + 32, 16) + 8
         this.currentFrame = frame
         this.encoder.prologue(frame)
         /* 形参从 Win64 实参寄存器落进各自的栈槽；第 5 个起在栈上。
@@ -616,6 +655,38 @@ class X64CodeGenerator implements MirCodeGenerator {
             this.emitNewArray(instr)
             return
         }
+        /* 聚合值缓冲清零：rep stosb。
+         * RDI 在寄存器分配池里（被调者保存寄存器），可能正存着某个 vreg，
+         * 所以用完必须恢复；RCX/RAX 是易失暂存，可以直接用。 */
+        if opcode == MirOpcode.MoZeroBytes {
+            this.encoder.pushReg(REG_RDI)
+            this.loadTo(instr.src1, REG_RDI)
+            this.encoder.movRegImm(REG_RCX, instr.intValue)
+            this.encoder.xorRegReg(REG_RAX, REG_RAX)
+            this.encoder.repStosByte()
+            this.encoder.popReg(REG_RDI)
+            return
+        }
+        /* 聚合值整体拷贝（按值语义）：rep movsb（RDI/RSI 同样在分配池里，必须保存） */
+        if opcode == MirOpcode.MoCopyBytes {
+            this.encoder.pushReg(REG_RDI)
+            this.encoder.pushReg(REG_RSI)
+            this.loadTo(instr.src1, REG_RDI)
+            this.loadTo(instr.src2, REG_RSI)
+            this.encoder.movRegImm(REG_RCX, instr.intValue)
+            this.encoder.repMovsByte()
+            this.encoder.popReg(REG_RSI)
+            this.encoder.popReg(REG_RDI)
+            return
+        }
+        /* 裸内存分配（POD 结构体堆实例）：calloc(1, n) 返回零初始化的地址 */
+        if opcode == MirOpcode.MoNewBytes {
+            this.encoder.movRegImm(REG_RCX, 1)
+            this.encoder.movRegImm(REG_RDX, instr.intValue)
+            this.encoder.callImport("calloc")
+            this.storeFrom(instr.dest, REG_RAX)
+            return
+        }
         if opcode == MirOpcode.MoFunctionAddress {
             this.encoder.leaRipFunction(REG_RAX, instr.symbol)
             this.storeFrom(instr.dest, REG_RAX)
@@ -638,7 +709,14 @@ class X64CodeGenerator implements MirCodeGenerator {
             } else {
                 this.encoder.shlRegImm(REG_RDX, element_shift(instr.intValue))
                 this.encoder.addRegReg(REG_RCX, REG_RDX)
-                this.encoder.loadRegFromRegDisp(REG_RAX, REG_RCX, 0)
+                /* 窄元素必须按实际宽度读：读 8 字节会把相邻元素一起读进来 */
+                if instr.intValue == 2 {
+                    this.encoder.loadWordFromRegDisp(REG_RAX, REG_RCX, 0)
+                } else if instr.intValue == 4 {
+                    this.encoder.loadDwordFromRegDisp(REG_RAX, REG_RCX, 0)
+                } else {
+                    this.encoder.loadRegFromRegDisp(REG_RAX, REG_RCX, 0)
+                }
             }
             this.storeFrom(instr.dest, REG_RAX)
             return
@@ -655,20 +733,82 @@ class X64CodeGenerator implements MirCodeGenerator {
                 this.encoder.shlRegImm(REG_RDX, element_shift(instr.intValue))
                 this.encoder.addRegReg(REG_RCX, REG_RDX)
                 this.loadTo(instr.arguments[0], REG_R8)
-                this.encoder.storeRegToRegDisp(REG_RCX, REG_R8, 0)
+                /* 窄元素按实际宽度写：写 8 字节会踩坏后面的元素 */
+                if instr.intValue == 2 {
+                    this.encoder.storeWordToRegDisp(REG_RCX, REG_R8, 0)
+                } else if instr.intValue == 4 {
+                    this.encoder.storeDwordToRegDisp(REG_RCX, REG_R8, 0)
+                } else {
+                    this.encoder.storeRegToRegDisp(REG_RCX, REG_R8, 0)
+                }
             }
+            return
+        }
+        /* 指针宽度访存：地址在 src1，值在 dest / src2 */
+        if opcode == MirOpcode.MoLoadIndirectWord {
+            this.loadTo(instr.src1, REG_RCX)
+            this.encoder.loadWordFromRegDisp(REG_RAX, REG_RCX, 0)
+            this.storeFrom(instr.dest, REG_RAX)
+            return
+        }
+        if opcode == MirOpcode.MoLoadIndirectDword {
+            this.loadTo(instr.src1, REG_RCX)
+            this.encoder.loadDwordFromRegDisp(REG_RAX, REG_RCX, 0)
+            this.storeFrom(instr.dest, REG_RAX)
+            return
+        }
+        if opcode == MirOpcode.MoStoreIndirectWord {
+            this.loadTo(instr.src1, REG_RCX)
+            this.loadTo(instr.src2, REG_RAX)
+            this.encoder.storeWordToRegDisp(REG_RCX, REG_RAX, 0)
+            return
+        }
+        if opcode == MirOpcode.MoStoreIndirectDword {
+            this.loadTo(instr.src1, REG_RCX)
+            this.loadTo(instr.src2, REG_RAX)
+            this.encoder.storeDwordToRegDisp(REG_RCX, REG_RAX, 0)
             return
         }
         if opcode == MirOpcode.MoLoadField {
             this.loadTo(instr.src1, REG_RAX)
-            this.encoder.loadRegFromRegDisp(REG_RAX, REG_RAX, instr.intValue)
+            /* POD 字段可能比 8 字节窄：必须按真实宽度读，否则会读进相邻字段 */
+            if instr.isFloatField && instr.elementWidth == 4 {
+                this.encoder.loadFloat32FromRegDisp(0, REG_RAX, instr.intValue)
+                this.encoder.convertFloat32ToFloat64(0, 0)
+                this.encoder.storeXmmToStack(this.slotFor(instr.dest), 0)
+                return
+            }
+            if instr.elementWidth == 1 {
+                this.encoder.loadByteFromRegDisp(REG_RAX, REG_RAX, instr.intValue)
+            } else if instr.elementWidth == 2 {
+                this.encoder.loadWordFromRegDisp(REG_RAX, REG_RAX, instr.intValue)
+            } else if instr.elementWidth == 4 {
+                this.encoder.loadDwordFromRegDisp(REG_RAX, REG_RAX, instr.intValue)
+            } else {
+                this.encoder.loadRegFromRegDisp(REG_RAX, REG_RAX, instr.intValue)
+            }
             this.storeFrom(instr.dest, REG_RAX)
             return
         }
         if opcode == MirOpcode.MoStoreField {
             this.loadTo(instr.src1, REG_RAX)
+            /* float32 字段：把双精度值转成单精度后再写 4 字节 */
+            if instr.isFloatField && instr.elementWidth == 4 {
+                this.encoder.loadXmmFromStack(0, this.slotFor(instr.src2))
+                this.encoder.convertFloat64ToFloat32(0, 0)
+                this.encoder.storeFloat32ToRegDisp(REG_RAX, 0, instr.intValue)
+                return
+            }
             this.loadTo(instr.src2, REG_RCX)
-            this.encoder.storeRegToRegDisp(REG_RAX, REG_RCX, instr.intValue)
+            if instr.elementWidth == 1 {
+                this.encoder.storeByteToRegDisp(REG_RAX, REG_RCX, instr.intValue)
+            } else if instr.elementWidth == 2 {
+                this.encoder.storeWordToRegDisp(REG_RAX, REG_RCX, instr.intValue)
+            } else if instr.elementWidth == 4 {
+                this.encoder.storeDwordToRegDisp(REG_RAX, REG_RCX, instr.intValue)
+            } else {
+                this.encoder.storeRegToRegDisp(REG_RAX, REG_RCX, instr.intValue)
+            }
             return
         }
         if opcode == MirOpcode.MoCallMethod {

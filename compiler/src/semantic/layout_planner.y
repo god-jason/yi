@@ -39,6 +39,11 @@ class LayoutPlanner {
         if class_info.isResolved {
             return
         }
+        /* POD 结构体：C 布局（无对象头、字段按自然宽度占位、尾部补齐） */
+        if class_info.isPodStruct() {
+            this.planPodStruct(class_info)
+            return
+        }
         /* 父类必须先布局（字段偏移与虚表槽都从父类继续） */
         if class_info.baseClass != nil && !class_info.baseClass.isResolved {
             this.planClass(class_info.baseClass)
@@ -79,6 +84,29 @@ class LayoutPlanner {
         class_info.isResolved = true
         this.assignVtableSlots(class_info)
         this.fillInterfaceMethods(class_info)
+    }
+
+    /* POD 结构体布局：与 C 一致 —— 无对象头，字段按声明顺序、各自自然对齐，
+     * 总大小补齐到最大对齐值。定长数组字段占 N * sizeof(T) 字节。 */
+    planPodStruct(class_info: ClassInfo): void {
+        var offset = 0
+        var max_alignment = 1
+        for field in class_info.fields {
+            if field.isStatic {
+                continue
+            }
+            var alignment = pod_field_alignment(field.type)
+            var width = pod_field_width(field.type)
+            offset = align_up(offset, alignment)
+            field.offset = offset
+            offset += width
+            if alignment > max_alignment {
+                max_alignment = alignment
+            }
+        }
+        class_info.headerSize = 0
+        class_info.objectSize = align_up(offset, max_alignment)
+        class_info.isResolved = true
     }
 
     /* 虚表槽位：父类已有同名方法就复用槽位（override），否则追加新槽。 */
@@ -169,4 +197,43 @@ function class_declaration_column(class_info: ClassInfo): int {
         return 1
     }
     return class_info.declaration.location.column
+}
+
+/* POD 字段的自然宽度：标量取类型宽度，定长数组取 N * sizeof(T) */
+function pod_field_width(type_info: TypeInfo): int {
+    if type_info == nil {
+        return 8
+    }
+    if type_info.isNativeArray() {
+        var element_width = 8
+        if type_info.elementType != nil && type_info.elementType.width > 0 {
+            element_width = type_info.elementType.width
+        }
+        var count = type_info.fixedLength
+        if count < 0 {
+            count = 0
+        }
+        return count * element_width
+    }
+    if type_info.width > 0 {
+        return type_info.width
+    }
+    return 8
+}
+
+/* POD 字段的自然对齐：标量等于宽度，定长数组等于元素宽度 */
+function pod_field_alignment(type_info: TypeInfo): int {
+    if type_info == nil {
+        return 8
+    }
+    if type_info.isNativeArray() {
+        if type_info.elementType != nil && type_info.elementType.width > 0 {
+            return type_info.elementType.width
+        }
+        return 8
+    }
+    if type_info.width > 0 {
+        return type_info.width
+    }
+    return 8
 }

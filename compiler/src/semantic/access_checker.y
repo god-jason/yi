@@ -381,6 +381,11 @@ class AccessChecker {
             this.errorAt(expression, "S0062", "类 '" + class_info.name + "' 没有构造函数")
         }
         this.context.setNodeClass(expression.nodeId, class_info)
+        /* POD 结构体没有构造函数：new Struct 在堆上分配裸结构体（无对象头），
+         * 返回指向它的 Ptr<Struct>（见语言规范 8.3）。 */
+        if constructor == nil && class_info.isPodStruct() {
+            return this.context.types.pointerType(object_type)
+        }
         return object_type
     }
 

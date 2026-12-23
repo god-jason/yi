@@ -215,17 +215,18 @@ class Lexer {
         }
     }
 
-    /* 字符串字面量：双引号；转义按 C 风格；遇到换行视为未结束。 */
+    /* 字符串字面量：双引号或反引号；转义按 C 风格；遇到换行视为未结束。 */
     scanString(): void {
         var start_line = this.line
         var start_column = this.column
         var start_offset = this.position
+        var delimiter = this.peek(0)
         this.advance()
         var buffer = new Buffer()
         var closed = false
         while !this.atEnd() {
             var code = this.peek(0)
-            if code == '"' {
+            if code == delimiter {
                 this.advance()
                 closed = true
                 break
@@ -373,7 +374,7 @@ class Lexer {
                 this.scanIdentifier()
                 continue
             }
-            if code == '"' {
+            if code == '"' || code == '`' {
                 this.scanString()
                 continue
             }

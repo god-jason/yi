@@ -246,6 +246,25 @@ class ExprParser {
         return expression
     }
 
+    /* 结构体字面量：`Type { field: value, ... }`（不支持按位置省略字段名） */
+    parseStructLiteral(): ExprNode {
+        var type_token = this.cursor.advance()
+        var literal = new StructLiteralExpr(this.locationOf(type_token), type_token.text)
+        this.cursor.expectOperator("{", "结构体字面量")
+        while !this.cursor.atEnd() && !this.cursor.checkOperator("}") {
+            var name_token = this.cursor.current()
+            var field_name = this.cursor.expectIdentifier("字段名")
+            this.cursor.expectOperator(":", "字段值")
+            var field_value = this.parseExpression()
+            literal.fields.add(new ArgumentNode(this.locationOf(name_token), field_name, field_value))
+            if !this.cursor.matchOperator(",") {
+                break
+            }
+        }
+        this.cursor.expectOperator("}", "结构体字面量结束")
+        return literal
+    }
+
     parseArguments(): Vector<ArgumentNode> {
         var arguments_list: Vector<ArgumentNode> = []
         this.cursor.expectOperator("(", "实参列表")
@@ -386,6 +405,16 @@ class ExprParser {
             return this.parseMapLiteral()
         }
         if token.tag == TokenTag.TtIdentifier {
+            /* 结构体字面量 `Vec3 { x: 1.0, y: 2.0 }`：只有 "标识符 { 标识符 :" 这个
+             * 形状才按字面量解析，其它情况（if flag { ... }）仍是普通标识符。 */
+            var brace_token = this.cursor.peek(1)
+            var name_token = this.cursor.peek(2)
+            var colon_token = this.cursor.peek(3)
+            if brace_token != nil && brace_token.isOperator("{") &&
+               name_token != nil && name_token.tag == TokenTag.TtIdentifier &&
+               colon_token != nil && colon_token.isOperator(":") {
+                return this.parseStructLiteral()
+            }
             this.cursor.advance()
             return new IdentifierExpr(this.locationOf(token), token.text)
         }

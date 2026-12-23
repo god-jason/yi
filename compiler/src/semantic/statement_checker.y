@@ -349,8 +349,13 @@ class StatementChecker {
                 if catch_clause.errorType != nil {
                     var empty: Map<string, TypeInfo> = this.context.typeParameters
                     error_type = this.typeResolver.resolveTypeRef(catch_clause.errorType, empty)
+                    /* 记下 catch 的类型，MIR 阶段据此生成"异常对象是否属于该类型"的判定 */
+                    if error_type.isClassType() && error_type.classInfo != nil {
+                        this.context.setNodeClass(catch_clause.nodeId, error_type.classInfo)
+                    }
                 }
-                this.defineLocal(catch_clause.variableName, error_type, false, false, catch_clause, 0)
+                this.defineLocal(catch_clause.variableName, error_type, false, false,
+                                 catch_clause, catch_clause.nodeId)
             }
             this.checkBlock(catch_clause.body, false)
             this.context.popScope()
@@ -361,6 +366,12 @@ class StatementChecker {
     }
 
     checkUsing(statement: UsingStmt): void {
+        /* `using r = expr`（省略块）：资源变量属于所在作用域，
+         * 由作用域退出时的清理负责释放；`using r = expr { ... }` 才另开作用域。 */
+        if statement.body == nil {
+            this.checkVarDeclaration(statement.declaration)
+            return
+        }
         this.context.pushScope()
         this.checkVarDeclaration(statement.declaration)
         this.checkBlock(statement.body, true)

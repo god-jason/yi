@@ -100,6 +100,36 @@ function is_assembly_path(path: string): bool {
     return path_ends_with(path, ".asm")
 }
 
+/* 快速判定：源文件里是否出现 throw / try 关键字。
+ * 用词法分析而不是字符串查找，避免注释/字符串里的单词造成误判。
+ * 语义阶段开始前跑一遍，MIR 才能决定每个函数是否要插入异常展开检查。 */
+function Driver_hasExceptionSyntax(files: Vector<string>): bool {
+    for file_path in files {
+        var source = SourceFile.load(file_path)
+        if source == nil {
+            continue
+        }
+        var silent = new CountingDiagnosticSink()
+        var pool = new StringPool()
+        var lexer = new Lexer(source, silent, pool)
+        var tokens = lexer.scanAll()
+        var found = false
+        for token in tokens {
+            if token.isKeyword("throw") || token.isKeyword("try") {
+                found = true
+                break
+            }
+        }
+        tokens.releaseAll()
+        pool.clear()
+        source.releaseContent()
+        if found {
+            return true
+        }
+    }
+    return false
+}
+
 class CompilerDriver {
     var bag: DiagnosticBag
     var pool: StringPool
@@ -112,6 +142,8 @@ class CompilerDriver {
     var platformName: string = "windows"
     /* 是否启用函数级并行代码生成（--no-parallel 可关闭，用于对比与排错） */
     var enableParallel: bool = true
+    /* 程序里是否出现 throw / try（决定是否在每个调用点插入异常展开检查） */
+    var programHasExceptions: bool = false
 
     init(emit_mode: string, verbose: bool, output_path: string, opt_level: int) {
         this.bag = new DiagnosticBag()
@@ -170,6 +202,9 @@ class CompilerDriver {
     compileCollected(loader: ModuleLoader, files: Vector<string>, path: string,
                      target: TargetInfo): int {
         dbg_hc_check("compile-start")
+        /* 先判定整个程序是否用到 throw / try：只有在用到的程序里才在每个调用点
+         * 插入"异常展开"检查（否则会给所有程序加上无谓的开销）。 */
+        this.programHasExceptions = Driver_hasExceptionSyntax(files)
         if this.verbose {
             os.write_stdout("[mem] 装载后 存活 " + (string)rt_mem_live_kb() + " KB / 块 " +
                             (string)rt_mem_chunk_mb() + " MB\n")
@@ -239,8 +274,9 @@ class CompilerDriver {
         }
         /* 入口符号名先算出来：符号表在语义阶段结束会被释放，之后再去读
          * main_symbol 的字段就可能是已回收（甚至被复用）的内存。 */
-        var early_main_name = mir_function_symbol(main_symbol.packageName, main_symbol.name)
+        var early_main_name = mir_function_symbol_of(main_symbol)
         var builder = new MirBuilder(analyzer.context)
+        builder.usesExceptions = this.programHasExceptions
         var functions: Vector<MirFunction> = []
         /* 可达性分析：只编译 main 实际（间接）调用到的函数。
          * 第一版 MIR 只覆盖语言子集，这样不会被 runtime 里未实现的特性阻塞。 */
@@ -272,11 +308,40 @@ class CompilerDriver {
          * 常量等全局会保持默认 0，生成的机器码会全部错编成 rax。
          * 按 allFunctions 顺序调用（各 init 互不依赖）。 */
         var init_names: Vector<string> = []
+        /* 全局变量的运行期初值：非字面量初值（new / [] / "..." / 调用）没法写进
+         * .data，统一放进隐式的 _YI_F_global_init，并在入口桩最前面调用，
+         * 保证 main 与各模块 init() 看到的全局都已就绪。 */
+        var runtime_initialized_globals: Vector<Symbol> = []
+        for global_symbol in analyzer.context.allGlobals {
+            var global_decl = global_symbol.declaration
+            if global_decl == nil || !(global_decl is GlobalVarDeclNode) {
+                continue
+            }
+            var global_init_expr = (global_decl as GlobalVarDeclNode).initializer
+            if global_init_expr == nil {
+                continue
+            }
+            if global_init_expr is IntLiteralExpr || global_init_expr is BoolLiteralExpr {
+                continue
+            }
+            runtime_initialized_globals.add(global_symbol)
+        }
+        if runtime_initialized_globals.length > 0 {
+            var errors_before_global = builder.errors
+            var global_init_mir = builder.buildGlobalInitializers(runtime_initialized_globals)
+            if builder.errors == errors_before_global && global_init_mir != nil {
+                functions.add(global_init_mir)
+                init_names.add("_YI_F_global_init")
+                /* 全局初值里用到的运行时函数 / 构造函数同样纳入可达集 */
+                for requested in builder.requestedSymbols {
+                    queue.add(requested)
+                }
+            }
+            builder.requestedSymbols = []
+        }
         for candidate_function in analyzer.context.allFunctions {
             if candidate_function.name == "init" {
-                init_names.add(mir_init_symbol(candidate_function.packageName,
-                                                candidate_function.name,
-                                                candidate_function.sourcePath))
+                init_names.add(mir_init_symbol_of(candidate_function))
                 queue.add(candidate_function)
             }
         }
@@ -291,12 +356,15 @@ class CompilerDriver {
             /* 模块级 init：同包多文件同名 init 必须用文件唯一符号作 key，否则
              * built 映射只保留第一个，其余 init 不被编译，全局常量保持 0。 */
             if symbol.name == "init" && symbol.kind != SymbolKind.SkMethod {
-                key = mir_init_symbol(symbol.packageName, symbol.name, symbol.sourcePath)
+                key = mir_init_symbol_of(symbol)
             } else if symbol.kind == SymbolKind.SkMethod && symbol.ownerClass != nil {
                 /* 方法必须带上所属类名：否则同一个包里不同类的同名方法（init 最典型）
                  * 会互相覆盖，构造函数只编译一个，链接时报未定义符号。 */
                 key = qualify_name(symbol.packageName,
-                                   symbol.ownerClass.name + "_" + symbol.name)
+                                   symbol.ownerClass.name + "_" + mir_accessor_method_name(symbol))
+            } else if symbol.kind == SymbolKind.SkFunction {
+                /* 顶层函数可以重载：符号名带形参签名，去重键也要跟着带 */
+                key = mir_function_symbol_of(symbol)
             }
             if built.has(key) {
                 continue
@@ -467,9 +535,8 @@ class CompilerDriver {
                         var base_unit = codegen as X64CodeGenerator
                         base_unit.mergeFrom(unit)
                     }
-                    /* 合并完立刻从表里摘掉：每个单元的字节缓冲都已经复制进主
-                     * 发射器，留着只会让同一份机器码在内存里存两遍。 */
-                    units.delete(unit_index)
+                    /* 合并后不再单独摘除：阶段 0 的引导编译器把 Map.delete 的参数
+                     * 按原始值传（与装箱约定不一致），这里只用 clear 统一释放。 */
                 }
                 unit_index += 1
             }

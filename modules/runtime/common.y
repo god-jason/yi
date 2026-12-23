@@ -422,8 +422,28 @@ export function rt_map_has(m: int, key: int, key_tag: int): int {
     return 0
 }
 
-/* m[k] = v / m.set(k, v)：命中就改值，未命中找空槽插入并 len++ */
-export function rt_map_set(m: int, key: int, value: int, key_tag: int,
+/* m.delete(k)：命中则把槽位标成空、归还键/值的计数并 len--，返回 1；未命中返回 0。
+ * 与 Map.delete 的方法体等价，但键按"原始值 + tag"传入，避免泛型形参的装箱
+ * 约定与方法调用点不一致（那样会把原始整数当指针解引用）。 */
+export function rt_map_delete(m: int, key: int, key_tag: int): int {
+    if m == 0 {
+        return 0
+    }
+    var pr = rt_map_probe(m, key, key_tag)
+    if pr < 0 || (pr & 1) == 0 {
+        return 0
+    }
+    var d = *((Ptr<int>)((int)m + Off.Data))
+    var e = d + (pr >> 1) * 32
+    rt_coll_release_box(e)
+    rt_coll_release_box(e + 16)
+    *((Ptr<int>)((int)e + 0)) = -1
+    var len = *((Ptr<int>)((int)m + Off.Len))
+    *((Ptr<int>)((int)m + Off.Len)) = len - 1
+    return 1
+}
+
+/* m[k] = v / m.set(k, v)：命中就改值，未命中找空槽插入并 len++ */export function rt_map_set(m: int, key: int, value: int, key_tag: int,
                            value_tag: int): void {
     if m == 0 {
         return
@@ -454,4 +474,48 @@ export function rt_map_set(m: int, key: int, value: int, key_tag: int,
     rt_coll_retain_box(e)
     rt_coll_retain_box(e + 16)
     *((Ptr<int>)((int)m + Off.Len)) = len + 1
+}
+
+/* ---------------------------------------------------- Map 遍历（for k, v in m）
+ * 槽容量在对象头 +40，数据缓冲在 +48，每个槽 32 字节：
+ * [0] 键标签（-1 表示空槽） [8] 键载荷 [16] 值标签 [24] 值载荷。
+ * 取值都是借用语义（不 retain），与 rt_vec_get 一致。 */
+export function rt_map_slot_count(m: int): int {
+    if m == 0 {
+        return 0
+    }
+    return *((Ptr<int>)((int)m + Off.Cap))
+}
+
+export function rt_map_slot_empty(m: int, i: int): bool {
+    if m == 0 {
+        return true
+    }
+    var d = *((Ptr<int>)((int)m + Off.Data))
+    if d == 0 {
+        return true
+    }
+    return *((Ptr<int>)((int)(d + i * 32) + 0)) == -1
+}
+
+export function rt_map_key_at(m: int, i: int): int {
+    if m == 0 {
+        return 0
+    }
+    var d = *((Ptr<int>)((int)m + Off.Data))
+    if d == 0 {
+        return 0
+    }
+    return *((Ptr<int>)((int)(d + i * 32) + 8))
+}
+
+export function rt_map_value_at(m: int, i: int): int {
+    if m == 0 {
+        return 0
+    }
+    var d = *((Ptr<int>)((int)m + Off.Data))
+    if d == 0 {
+        return 0
+    }
+    return *((Ptr<int>)((int)(d + i * 32) + 24))
 }

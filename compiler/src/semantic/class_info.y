@@ -155,6 +155,39 @@ class ClassInfo {
         return this.kind == ClassKind.CkEnum
     }
 
+    isStruct(): bool {
+        return this.kind == ClassKind.CkStruct
+    }
+
+    /* C 兼容的 POD 结构体：没有父类、没有方法（含 init/deinit/属性）、
+     * 字段全是标量或标量定长数组。这类结构体按 C 布局内联存放（无对象头、
+     * 字段按自然宽度占位）；带方法的结构体（v1 兼容写法）仍按类对象处理。 */
+    isPodStruct(): bool {
+        if this.kind != ClassKind.CkStruct {
+            return false
+        }
+        /* 所有类型都隐式继承 runtime.Object（提供 typeName/toString/equals），
+         * POD 判定不算这一层；显式写 extends 的就不是 POD 了。 */
+        if this.baseClass != nil && this.baseClass.name != "Object" {
+            return false
+        }
+        if this.methods.length > 0 || this.typeParameters.length > 0 {
+            return false
+        }
+        if this.interfaces.length > 0 {
+            return false
+        }
+        var index = 0
+        while index < this.fields.length {
+            var field = this.fields[index]
+            if field.isStatic || !is_pod_field_type(field.type) {
+                return false
+            }
+            index += 1
+        }
+        return true
+    }
+
     /* ---------------------------------------------------------------- 成员 */
 
     addField(field: FieldInfo): bool {
@@ -320,4 +353,34 @@ class ClassInfo {
         }
         return out
     }
+}
+
+/* POD 结构体字段允许的标量类型：宽度明确的整数与浮点（bool 按语言规范不允许）。
+ * `int64`/`uint64` 在语义层已归一成 `int`/`uint`，因此这里只按宽度判定。 */
+function is_pod_scalar_type(type_info: TypeInfo): bool {
+    if type_info == nil {
+        return false
+    }
+    if type_info.isBool() {
+        return false
+    }
+    if type_info.isInteger() {
+        return type_info.width == 1 || type_info.width == 2 ||
+               type_info.width == 4 || type_info.width == 8
+    }
+    return type_info.isFloat()
+}
+
+/* POD 结构体字段：标量，或元素为标量的定长数组 T[N] */
+function is_pod_field_type(type_info: TypeInfo): bool {
+    if type_info == nil {
+        return false
+    }
+    if type_info.isNativeArray() {
+        if type_info.fixedLength < 0 {
+            return false
+        }
+        return is_pod_scalar_type(type_info.elementType)
+    }
+    return is_pod_scalar_type(type_info)
 }

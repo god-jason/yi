@@ -22,17 +22,34 @@ class MirLoopLabels {
     }
 }
 
+/* using 资源清理：作用域结束时对绑定的对象调 dispose()（其次 close()）。 */
+class MirCleanup {
+    var target: int = -1
+    var methodName: string = ""
+    var ownerClass: ClassInfo
+
+    init(target_register: int, method_name: string, owner: ClassInfo) {
+        this.target = target_register
+        this.methodName = method_name
+        this.ownerClass = owner
+    }
+}
+
 /* 一层闭包环境：闭包体里访问到"外层函数的 vreg"时，按 baseRegister 分界判断，
  * 再通过 env（envRegister）找到外层栈帧读值。 */
 class MirLambdaFrame {
     var baseRegister: int = 0
     var envRegister: int = 0
     var outerForcedSpills: Vector<int> = []
+    /* 外层函数：捕获时要把被捕获的 vreg 登记成"已被使用"（死代码消除用） */
+    var outerFunction: MirFunction
 
-    init(base_register: int, env_register: int, outer_forced: Vector<int>) {
+    init(base_register: int, env_register: int, outer_forced: Vector<int>,
+         outer_function: MirFunction) {
         this.baseRegister = base_register
         this.envRegister = env_register
         this.outerForcedSpills = outer_forced
+        this.outerFunction = outer_function
     }
 }
 
@@ -60,14 +77,27 @@ class MirBuilder {
     var lambdaFrames: Vector<MirLambdaFrame> = []
     /* defer 语句栈：每进一个块压一层，离开时逆序执行。 */
     var deferStack: Vector<Vector<StmtNode>> = []
+    /* using 资源清理栈：与 defer 同层次，块结束（defer 之后）逆序执行 */
+    var cleanupStack: Vector<Vector<MirCleanup>> = []
+    /* 异常：当前函数内 try 的 catch 标签栈（最内层在末尾）；
+     * unwindLabel 是本函数的"展开出口"（直接返回 0，由调用方的检查继续展开）。 */
+    var tryCatchLabels: Vector<string> = []
+    var unwindLabel: string = ""
+    /* 程序里是否出现过 throw / try：出现后才在每个调用点插入 pending 检查 */
+    var usesExceptions: bool = false
     /* ---- ARC 记账：持有计数的局部寄存器 / 作用域起点 ---- */
     var arcOwned: Vector<int> = []
     var arcCount: int = 0
     var arcMarks: Vector<int> = []
     var arcMarkCount: int = 0
+    /* 局部对象 → 析构函数符号（deinit）：引用计数归零前调用一次 */
+    var deinitSymbols: Map<int, Symbol> = new Map<int, Symbol>()
 
     /* 方法所属的类（super 调用与静态方法需要）。 */
     var ownerClass: ClassInfo
+    /* 按值返回内联值（POD 结构体 / 定长数组）时，调用方提供的返回缓冲 vreg；
+     * -1 表示当前函数不按值返回内联值。 */
+    var returnBufferRegister: int = -1
 
     init(context: SemanticContext) {
         this.context = context
@@ -221,9 +251,61 @@ class MirBuilder {
         if register < 0 {
             return
         }
+        /* 析构：引用计数归零（rc == 1）前先调一次 deinit */
+        if this.deinitSymbols.has(register) {
+            this.emitDeinitIfLast(register, this.deinitSymbols[register])
+        }
         var arguments: Vector<int> = []
         arguments.add(register)
         this.emitRuntimeHelper("rt_release", arguments)
+    }
+
+    /* 若 rc == 1（即将归零），调用该类的 deinit */
+    emitDeinitIfLast(register: int, dtor: Symbol): void {
+        if dtor == nil || dtor.ownerClass == nil {
+            return
+        }
+        var rc_dest = this.newRegister()
+        var load_rc = MirInstr.make(MirOpcode.MoLoadField)
+        load_rc.dest = rc_dest
+        load_rc.src1 = register
+        load_rc.intValue = 8
+        this.add(load_rc)
+        var one = this.emitConstInt(1)
+        var condition = this.newRegister()
+        var compare = MirInstr.make(MirOpcode.MoCompare)
+        compare.dest = condition
+        compare.src1 = rc_dest
+        compare.src2 = one
+        compare.intValue = MirCompareOp.McEq
+        this.add(compare)
+        var skip_label = this.newLabel("deinit_skip")
+        var branch = MirInstr.make(MirOpcode.MoJumpIfZero)
+        branch.src1 = condition
+        branch.target = skip_label
+        this.add(branch)
+        var arguments: Vector<int> = []
+        arguments.add(register)
+        var call = MirInstr.make(MirOpcode.MoCallMethod)
+        call.dest = this.newRegister()
+        call.arguments = arguments
+        call.symbol = mir_method_symbol(dtor.ownerClass.packageName, dtor.ownerClass.name,
+                                        "deinit")
+        this.add(call)
+        this.requestedSymbols.add(dtor)
+        this.emitLabel(skip_label)
+    }
+
+    /* 类（含父类）是否声明了 deinit；有就返回其符号 */
+    findDestructorSymbol(type_info: TypeInfo): Symbol {
+        if type_info == nil || !type_info.isClassType() || type_info.classInfo == nil {
+            return nil
+        }
+        var methods = type_info.classInfo.findMethods("deinit")
+        if methods.length == 0 {
+            return nil
+        }
+        return methods[0].symbol
     }
 
     /* 释放 [from, to) 区间内登记的局部寄存器（逆序，跳过 skip） */
@@ -262,6 +344,7 @@ class MirBuilder {
     resetArcState(): void {
         this.arcCount = 0
         this.arcMarkCount = 0
+        this.deinitSymbols = new Map<int, Symbol>()
     }
 
     /* 调用 runtime 里的普通函数（容器操作都走这里）。
@@ -275,7 +358,7 @@ class MirBuilder {
         call.arguments = arguments
         var symbol = this.context.lookupRuntimeSymbol(name)
         if symbol != nil {
-            call.symbol = mir_function_symbol(symbol.packageName, symbol.name)
+            call.symbol = mir_function_symbol_of(symbol)
             this.requestedSymbols.add(symbol)
         } else {
             call.symbol = "_YI_F_" + name
@@ -339,7 +422,13 @@ class MirBuilder {
         if declaration != nil && declaration is MethodDeclNode {
             method_decl = declaration as MethodDeclNode
         }
-        var symbol_name = mir_method_symbol(class_info.packageName, class_info.name, method_info.name)
+        var accessor_name = method_info.name
+        if method_info.accessorKind == AccessorKind.AkGetter {
+            accessor_name = method_info.name + "$get"
+        } else if method_info.accessorKind == AccessorKind.AkSetter {
+            accessor_name = method_info.name + "$set"
+        }
+        var symbol_name = mir_method_symbol(class_info.packageName, class_info.name, accessor_name)
         var mir = new MirFunction(symbol_name)
         this.ownerClass = class_info
         mir.symbolName = symbol_name
@@ -355,7 +444,10 @@ class MirBuilder {
         this.nextLabel = 0
         this.loops = []
         this.requestedSymbols = []
+        this.tryCatchLabels = []
+        this.unwindLabel = this.newLabel("unwind")
         this.resetArcState()
+        this.returnBufferRegister = -1
         var this_register = -1
         /* 静态方法没有隐含 this：形参从第 0 个实参寄存器开始 */
         if !method_info.isStatic {
@@ -376,9 +468,14 @@ class MirBuilder {
                 if parameter_kind != nil && parameter_kind.isFloat() {
                     this.forcedSpills.add(register)
                 }
+                this.copyInlineParameter(register, parameter_kind, parameter_symbol)
             }
+            /* 返回缓冲形参排在全部声明形参之后 */
+            this.returnBufferRegister = this.beginReturnBufferParameter(mir,
+                                         this.symbolReturnType(method_info.symbol))
             this.lowerBlock(method_decl.body)
         }
+        this.emitLabel(this.unwindLabel)
         var ret = MirInstr.make(MirOpcode.MoReturn)
         ret.src1 = -1
         this.add(ret)
@@ -416,12 +513,12 @@ class MirBuilder {
 
     buildFunction(symbol: Symbol, declaration: FunctionDeclNode): MirFunction {
         this.requestObjectAllocator()
-        var symbol_name = mir_function_symbol(symbol.packageName, symbol.name)
+        var symbol_name = mir_function_symbol_of(symbol)
         /* 模块级 init（非方法）：同包多文件同名 init 必须用文件唯一符号，
          * 否则多个 init 共用 _YI_F_init，链接时只保留一个，其余文件的全局
          * （如编码器寄存器常量）永远是默认 0。 */
         if symbol.name == "init" {
-            symbol_name = mir_init_symbol(symbol.packageName, symbol.name, symbol.sourcePath)
+            symbol_name = mir_init_symbol_of(symbol)
         }
         var mir = new MirFunction(symbol_name)
         mir.symbolName = symbol_name
@@ -441,7 +538,10 @@ class MirBuilder {
         this.loops = []
         this.requestedSymbols = []
         this.forcedSpills = []
+        this.tryCatchLabels = []
+        this.unwindLabel = this.newLabel("unwind")
         this.resetArcState()
+        this.returnBufferRegister = -1
         /* 形参占 vreg */
         for parameter in declaration.parameters {
             var register = this.newRegister()
@@ -454,9 +554,102 @@ class MirBuilder {
             if parameter_kind != nil && parameter_kind.isFloat() {
                 this.forcedSpills.add(register)
             }
+            this.copyInlineParameter(register, parameter_kind, parameter_symbol)
         }
+        /* 按值返回内联值时，隐含的返回缓冲形参排在全部声明形参之后
+         * （调用点也把缓冲追加在实参表末尾，两侧顺序一致）。 */
+        this.returnBufferRegister = this.beginReturnBufferParameter(mir,
+                                     this.symbolReturnType(symbol))
         this.lowerBlock(declaration.body)
-        /* 兜底返回：void 函数返回 0，非 void 函数返回 0（语义阶段已保证有 return） */
+        /* 兜底返回：void 函数返回 0，非 void 函数返回 0（语义阶段已保证有 return）。
+         * 异常展开也跳到这里（unwind 标签）。 */
+        this.emitLabel(this.unwindLabel)
+        if symbol.name == "main" && symbol.packageName.length == 0 {
+            this.emitUncaughtHandler()
+        }
+        var ret = MirInstr.make(MirOpcode.MoReturn)
+        ret.src1 = -1
+        this.add(ret)
+        mir.registerCount = this.nextRegister
+        mir.forcedSpills = this.forcedSpills
+        return mir
+    }
+
+    /* main 的展开出口：还有待处理异常就是"未捕获"，打印并退出 */
+    emitUncaughtHandler(): void {
+        var handler_symbol = this.context.lookupRuntimeSymbol("rt_exc_uncaught")
+        if handler_symbol == nil {
+            return
+        }
+        var pending = this.loadRuntimeGlobal("g_exc_pending")
+        var zero = this.emitConstInt(0)
+        var condition = this.newRegister()
+        var compare = MirInstr.make(MirOpcode.MoCompare)
+        compare.dest = condition
+        compare.src1 = pending
+        compare.src2 = zero
+        compare.intValue = MirCompareOp.McNe
+        this.add(compare)
+        var skip_label = this.newLabel("no_uncaught")
+        var branch = MirInstr.make(MirOpcode.MoJumpIfZero)
+        branch.src1 = condition
+        branch.target = skip_label
+        this.add(branch)
+        var exc_value = this.loadRuntimeGlobal("g_exc_val")
+        /* 先清 pending 再调打印：打印过程中会分配字符串，若 pending 仍是 1，
+         * 运行时函数里的调用点检查会立刻返回 0（连 rt_obj_alloc 都会"空手而归"）。 */
+        var cleared = this.emitConstInt(0)
+        this.storeRuntimeGlobal("g_exc_pending", cleared)
+        var call_arguments: Vector<int> = []
+        call_arguments.add(exc_value)
+        var call = MirInstr.make(MirOpcode.MoCall)
+        call.dest = this.newRegister()
+        call.arguments = call_arguments
+        call.symbol = mir_function_symbol_of(handler_symbol)
+        this.add(call)
+        this.requestedSymbols.add(handler_symbol)
+        this.emitLabel(skip_label)
+    }
+
+    /* ---------------------------------------------------------------- 全局初值 */
+
+    /* 全局变量的运行期初值（new / 数组字面量 / 字符串 / 函数调用）：拼成一个
+     * 隐式初始化函数，由入口桩在 main 与各模块 init() 之前调用。
+     * 不这么做的话，非字面量初值的全局（全局 Map / Vector / 字符串）在产物里
+     * 恒为 nil，一读就崩。 */
+    buildGlobalInitializers(globals: Vector<Symbol>): MirFunction {
+        var mir = new MirFunction("_YI_F_global_init")
+        mir.symbolName = "_YI_F_global_init"
+        mir.packageName = ""
+        mir.sourcePath = ""
+        this.currentFunction = mir
+        this.nextRegister = 0
+        this.nextLabel = 0
+        this.loops = []
+        this.requestedSymbols = []
+        this.forcedSpills = []
+        this.resetArcState()
+        for symbol in globals {
+            var declaration = symbol.declaration
+            if declaration == nil || !(declaration is GlobalVarDeclNode) {
+                continue
+            }
+            var initializer = (declaration as GlobalVarDeclNode).initializer
+            if initializer == nil {
+                continue
+            }
+            this.context.currentSource = symbol.sourcePath
+            this.context.currentPackage = symbol.packageName
+            var value = this.lowerExpression(initializer)
+            /* 全局变量是持有者：借用的右值补一次计数，新建值直接接管 */
+            if this.isArcType(symbol.type) && !this.ownsResult(initializer) {
+                this.emitRetainRegister(value)
+            }
+            var store = MirInstr.make(MirOpcode.MoStoreGlobal)
+            store.src1 = value
+            store.symbol = symbol.qualifiedName
+            this.add(store)
+        }
         var ret = MirInstr.make(MirOpcode.MoReturn)
         ret.src1 = -1
         this.add(ret)
@@ -473,18 +666,224 @@ class MirBuilder {
         }
         this.enterArcScope()
         this.deferStack.add([])
+        this.cleanupStack.add([])
         for statement in block.statements {
             this.lowerStatement(statement)
         }
-        /* 离开作用域：先逆序执行 defer（LIFO），再逆序释放本块内登记的
-         * 引用计数局部变量。break/continue/return 跳出去的路径不会执行到这里
-         * （那几条路径上的引用留给函数退出统一释放），所以最坏情况只是延迟回收，
-         * 不会提前释放。 */
+        /* 离开作用域：先逆序执行 defer（LIFO），再做 using 资源清理，
+         * 最后逆序释放本块内登记的引用计数局部变量。break/continue/return 跳出去
+         * 的路径不会执行到这里（那几条路径上的引用留给函数退出统一释放），
+         * 所以最坏情况只是延迟回收，不会提前释放。 */
         this.runPendingDefers()
+        this.runPendingCleanups()
         if this.deferStack.length > 0 {
             this.deferStack.remove(this.deferStack.length - 1)
         }
+        if this.cleanupStack.length > 0 {
+            this.cleanupStack.remove(this.cleanupStack.length - 1)
+        }
         this.leaveArcScope()
+    }
+
+    /* 执行并清空当前块的 using 清理（后进先出）。 */
+    runPendingCleanups(): void {
+        if this.cleanupStack.length == 0 {
+            return
+        }
+        var pending = this.cleanupStack[this.cleanupStack.length - 1]
+        var index = pending.length - 1
+        while index >= 0 {
+            this.emitCleanup(pending[index])
+            index -= 1
+        }
+    }
+
+    /* 对 using 绑定的对象调用 dispose()（没有就 close()）。 */
+    emitCleanup(cleanup: MirCleanup): void {
+        if cleanup == nil || cleanup.target < 0 || cleanup.ownerClass == nil {
+            return
+        }
+        var arguments: Vector<int> = []
+        arguments.add(cleanup.target)
+        var call = MirInstr.make(MirOpcode.MoCallMethod)
+        call.dest = this.newRegister()
+        call.arguments = arguments
+        call.symbol = mir_method_symbol(cleanup.ownerClass.packageName,
+                                        cleanup.ownerClass.name, cleanup.methodName)
+        this.add(call)
+        var methods = cleanup.ownerClass.findMethods(cleanup.methodName)
+        if methods.length > 0 {
+            this.requestedSymbols.add(methods[0].symbol)
+        }
+    }
+
+    /* ---------------------------------------------------------------- 异常 */
+
+    /* 读一个运行时全局（g_exc_pending / g_exc_val） */
+    loadRuntimeGlobal(name: string): int {
+        var symbol = this.context.lookupRuntimeSymbol(name)
+        if symbol == nil {
+            return this.emitConstInt(0)
+        }
+        var dest = this.newRegister()
+        var load = MirInstr.make(MirOpcode.MoLoadGlobal)
+        load.dest = dest
+        load.symbol = symbol.qualifiedName
+        this.add(load)
+        return dest
+    }
+
+    storeRuntimeGlobal(name: string, value: int): void {
+        var symbol = this.context.lookupRuntimeSymbol(name)
+        if symbol == nil {
+            return
+        }
+        var store = MirInstr.make(MirOpcode.MoStoreGlobal)
+        store.src1 = value
+        store.symbol = symbol.qualifiedName
+        this.add(store)
+    }
+
+    /* 每个调用点之后：有待处理异常就展开（本函数的 try 优先，否则直接返回）。
+     * 这样异常沿调用栈逐层"返回式"展开，不需要 setjmp/longjmp。 */
+    emitExceptionCheck(): void {
+        if !this.usesExceptions {
+            return
+        }
+        var pending = this.loadRuntimeGlobal("g_exc_pending")
+        var zero = this.emitConstInt(0)
+        var condition = this.newRegister()
+        var compare = MirInstr.make(MirOpcode.MoCompare)
+        compare.dest = condition
+        compare.src1 = pending
+        compare.src2 = zero
+        compare.intValue = MirCompareOp.McNe
+        this.add(compare)
+        var target = this.unwindLabel
+        if this.tryCatchLabels.length > 0 {
+            target = this.tryCatchLabels[this.tryCatchLabels.length - 1]
+        }
+        var branch = MirInstr.make(MirOpcode.MoJumpIfNotZero)
+        branch.src1 = condition
+        branch.target = target
+        this.add(branch)
+    }
+
+    /* 当前应该跳到哪个"异常出口"：try 内 → catch 标签，否则函数展开出口 */
+    currentExceptionTarget(): string {
+        if this.tryCatchLabels.length > 0 {
+            return this.tryCatchLabels[this.tryCatchLabels.length - 1]
+        }
+        return this.unwindLabel
+    }
+
+    /* 绑定一个 catch 形参：把异常对象写进它的 vreg */
+    bindCatchVariable(clause: CatchClauseNode, exc: int): void {
+        var symbol = this.context.nodeSymbol(clause.nodeId)
+        if symbol == nil {
+            return
+        }
+        var register = this.newRegister()
+        symbol.mirRegister = register
+        var move = MirInstr.make(MirOpcode.MoMove)
+        move.dest = register
+        move.src1 = exc
+        this.add(move)
+    }
+
+    lowerThrow(statement: ThrowStmt): void {
+        var value = this.lowerExpression(statement.value)
+        this.usesExceptions = true
+        this.storeRuntimeGlobal("g_exc_val", value)
+        var one = this.emitConstInt(1)
+        this.storeRuntimeGlobal("g_exc_pending", one)
+        var jump = MirInstr.make(MirOpcode.MoJump)
+        jump.target = this.currentExceptionTarget()
+        this.add(jump)
+    }
+
+    /* try { A } catch (e: T) { B } ... finally { C }
+     * 结构：正常路径直接跳到 finally；异常路径跳到 catch 分派，
+     * 逐个 catch 用类型判定筛选，都不命中就保持 pending 继续向外展开。 */
+    lowerTry(statement: TryStmt): void {
+        this.usesExceptions = true
+        var catch_label = this.newLabel("try_catch")
+        var finally_label = this.newLabel("try_finally")
+        var end_label = this.newLabel("try_end")
+        var zero = this.emitConstInt(0)
+        this.storeRuntimeGlobal("g_exc_pending", zero)
+        this.tryCatchLabels.add(catch_label)
+        this.lowerBlock(statement.tryBody)
+        this.tryCatchLabels.remove(this.tryCatchLabels.length - 1)
+        var jump_finally = MirInstr.make(MirOpcode.MoJump)
+        jump_finally.target = finally_label
+        this.add(jump_finally)
+        this.emitLabel(catch_label)
+        var clause_index = 0
+        while clause_index < statement.catches.length {
+            var clause = statement.catches[clause_index]
+            var next_clause = this.newLabel("try_next_catch")
+            if clause.errorType != nil {
+                var exc_value = this.loadRuntimeGlobal("g_exc_val")
+                var target_class = this.context.nodeClass(clause.nodeId)
+                var matched = -1
+                if target_class != nil {
+                    var probe = MirInstr.make(MirOpcode.MoIsInstance)
+                    probe.dest = this.newRegister()
+                    probe.src1 = exc_value
+                    probe.intValue = fnv1a_text(target_class.qualifiedName)
+                    this.add(probe)
+                    matched = probe.dest
+                }
+                if matched < 0 {
+                    /* 类型信息缺失：按不匹配处理，交给后面的 catch */
+                    var skip_untyped = MirInstr.make(MirOpcode.MoJump)
+                    skip_untyped.target = next_clause
+                    this.add(skip_untyped)
+                } else {
+                    var branch = MirInstr.make(MirOpcode.MoJumpIfZero)
+                    branch.src1 = matched
+                    branch.target = next_clause
+                    this.add(branch)
+                }
+            }
+            var handled = this.emitConstInt(0)
+            this.storeRuntimeGlobal("g_exc_pending", handled)
+            if clause.variableName.length > 0 {
+                this.bindCatchVariable(clause, this.loadRuntimeGlobal("g_exc_val"))
+            }
+            this.lowerBlock(clause.body)
+            var leave_catch = MirInstr.make(MirOpcode.MoJump)
+            leave_catch.target = finally_label
+            this.add(leave_catch)
+            this.emitLabel(next_clause)
+            clause_index += 1
+        }
+        /* 没有 catch 命中：保持 pending，继续向外展开 */
+        var unhandled = MirInstr.make(MirOpcode.MoJump)
+        unhandled.target = this.unwindLabel
+        this.add(unhandled)
+        this.emitLabel(finally_label)
+        if statement.finallyBody != nil {
+            this.lowerBlock(statement.finallyBody)
+        }
+        this.emitLabel(end_label)
+    }
+
+    /* 根据局部变量的类型决定 using 的清理方法名；没有可调用的清理方法返回 nil。 */
+    makeCleanup(symbol: Symbol): MirCleanup {
+        if symbol == nil || symbol.type == nil || !symbol.type.isClassType() ||
+           symbol.type.classInfo == nil {
+            return nil
+        }
+        var class_info = symbol.type.classInfo
+        if class_info.findMethods("dispose").length > 0 {
+            return new MirCleanup(symbol.mirRegister, "dispose", class_info)
+        }
+        if class_info.findMethods("close").length > 0 {
+            return new MirCleanup(symbol.mirRegister, "close", class_info)
+        }
+        return nil
     }
 
     /* 执行并清空当前块的 defer 列表（后进先出）。 */
@@ -569,11 +968,19 @@ class MirBuilder {
             /* using r = expr  + 块：先声明资源，再执行块体。
              * 离开块时 defer 与 ARC 作用域释放会处理清理。 */
             var using_statement = statement as UsingStmt
+            var cleanup: MirCleanup = nil
             if using_statement.declaration != nil {
                 this.lowerVarDeclaration(using_statement.declaration)
+                var using_symbol = this.context.nodeSymbol(using_statement.declaration.nodeId)
+                cleanup = this.makeCleanup(using_symbol)
             }
             if using_statement.body != nil {
                 this.lowerBlock(using_statement.body)
+                /* `using r = e { ... }`：块结束即清理 */
+                this.emitCleanup(cleanup)
+            } else if cleanup != nil && this.cleanupStack.length > 0 {
+                /* `using r = e`：等同 defer，所在块结束时清理 */
+                this.cleanupStack[this.cleanupStack.length - 1].add(cleanup)
             }
             return
         }
@@ -584,7 +991,208 @@ class MirBuilder {
             }
             return
         }
+        if statement is ThrowStmt {
+            this.lowerThrow(statement as ThrowStmt)
+            return
+        }
+        if statement is TryStmt {
+            this.lowerTry(statement as TryStmt)
+            return
+        }
         this.backendError(statement, "MIR 暂不支持该语句：" + statement.describe())
+    }
+
+    /* 定长数组 T[N]：内部按紧凑缓冲存放（元素宽度 esz、无装箱） */
+    isInlineArrayType(type_info: TypeInfo): bool {
+        return type_info != nil && type_info.isNativeArray() && type_info.fixedLength >= 0
+    }
+
+    /* 把一个 vreg 标记成"聚合值"：它的值是帧内 N 字节内联缓冲的地址。
+     * 定长数组与 POD 结构体的局部变量走这条路径（没有对象头、不参与 ARC）。 */
+    markWide(register: int, bytes: int): void {
+        if this.currentFunction == nil {
+            return
+        }
+        var size = bytes
+        if size < 8 {
+            size = 8
+        }
+        this.currentFunction.wideRegisters.add(register)
+        this.currentFunction.wideSizes.add(size)
+    }
+
+    /* 定长数组 T[N] 占用的字节数（内联、无对象头）。 */
+    inlineArrayBytes(type_info: TypeInfo): int {
+        var bytes = type_info.fixedLength * native_element_size(type_info.elementType)
+        if bytes < 1 {
+            bytes = 1
+        }
+        return bytes
+    }
+
+    /* POD 结构体（值或指向它的指针）→ ClassInfo；不是 POD 结构体返回 nil。 */
+    podStructOf(type_info: TypeInfo): ClassInfo {
+        if type_info == nil {
+            return nil
+        }
+        var target = type_info
+        if target.isPointer() {
+            if target.elementType == nil {
+                return nil
+            }
+            target = target.elementType
+        }
+        if !target.isClassType() || target.classInfo == nil {
+            return nil
+        }
+        if target.classInfo.isPodStruct() {
+            return target.classInfo
+        }
+        return nil
+    }
+
+    /* 该类型的值是否"内联在栈槽里"（定长数组 / POD 结构体） */
+    isInlineValueType(type_info: TypeInfo): bool {
+        if this.isInlineArrayType(type_info) {
+            return true
+        }
+        return this.podStructOf(type_info) != nil && !type_info.isPointer()
+    }
+
+    /* 内联值类型的字节数（定长数组 N*sizeof(T)，POD 结构体 sizeof） */
+    inlineValueBytes(type_info: TypeInfo): int {
+        if this.isInlineArrayType(type_info) {
+            return this.inlineArrayBytes(type_info)
+        }
+        var struct_info = this.podStructOf(type_info)
+        if struct_info != nil && struct_info.objectSize > 0 {
+            return struct_info.objectSize
+        }
+        return 8
+    }
+
+    /* POD 结构体字段读到 dest：地址 = base + offset，按字段真实宽度读。
+     * 浮点字段必须留在栈槽（后端用 SSE 按槽读写）。
+     * 定长数组字段是内联的：它的"值"就是字段地址本身，不读内存。 */
+    emitPodFieldLoad(dest: int, base: int, field: FieldInfo): void {
+        if this.isInlineArrayType(field.type) {
+            var array_address = this.emitBinary(MirOpcode.MoAdd, base,
+                                                this.emitConstInt(field.offset))
+            var address_move = MirInstr.make(MirOpcode.MoMove)
+            address_move.dest = dest
+            address_move.src1 = array_address
+            this.add(address_move)
+            return
+        }
+        var width = pod_field_width(field.type)
+        var is_float = field.type != nil && field.type.isFloat()
+        var load = MirInstr.make(MirOpcode.MoLoadField)
+        load.dest = dest
+        load.src1 = base
+        load.intValue = field.offset
+        load.elementWidth = width
+        load.isFloatField = is_float
+        this.add(load)
+        if is_float {
+            this.forcedSpills.add(dest)
+        }
+    }
+
+    /* 定长数组字段写入：字段地址 = 结构体基址 + 偏移。
+     * 字面量逐元素写，其它情况（同类型数组值）整体按字节拷贝。 */
+    emitPodArrayFieldStore(base: int, field: FieldInfo, value: int,
+                           value_expr: ExprNode): void {
+        var field_base = this.emitBinary(MirOpcode.MoAdd, base, this.emitConstInt(field.offset))
+        if value_expr != nil && value_expr is ArrayLiteralExpr {
+            var element_index = 0
+            for element in (value_expr as ArrayLiteralExpr).elements {
+                var element_value = this.lowerExpression(element)
+                this.lowerPointerIndex(0, field_base, this.emitConstInt(element_index),
+                                       field.type.elementType, true, element_value)
+                element_index += 1
+            }
+            return
+        }
+        var copy = MirInstr.make(MirOpcode.MoCopyBytes)
+        copy.src1 = field_base
+        copy.src2 = value
+        copy.intValue = pod_field_width(field.type)
+        this.add(copy)
+    }
+
+    /* POD 结构体字段写入：地址 = base + offset，按字段真实宽度写 */
+    emitPodFieldStore(base: int, field: FieldInfo, value: int): void {
+        var width = pod_field_width(field.type)
+        var is_float = field.type != nil && field.type.isFloat()
+        var store = MirInstr.make(MirOpcode.MoStoreField)
+        store.src1 = base
+        store.src2 = value
+        store.intValue = field.offset
+        store.elementWidth = width
+        store.isFloatField = is_float
+        this.add(store)
+    }
+
+    /* -------------------------------------------------- 内联值的按值传递
+     * POD 结构体与定长数组是值类型，但它们的"值"只是一块内联缓冲的地址。
+     * 按值传参/返回必须换成真正的字节拷贝：
+     *   * 形参：被调方在入口把实参指向的内容拷到自己的栈槽，写入形参不再改到实参；
+     *   * 返回值：缓冲区由**调用方**提供（隐含第 0 个实参，方法在 this 之后），
+     *     被调方整块拷进去并把这个地址当返回值，返回值不会指向已销毁的栈帧。 */
+
+    /* 被调方：为"按值返回内联值"的函数/方法追加隐含的返回缓冲形参。 */
+    beginReturnBufferParameter(mir: MirFunction, return_type: TypeInfo): int {
+        if return_type == nil || !this.isInlineValueType(return_type) {
+            return -1
+        }
+        var register = this.newRegister()
+        mir.parameters.add(register)
+        return register
+    }
+
+    /* 调用方：分配返回缓冲并追加到实参表末尾（被调方的隐含返回缓冲形参也在末尾，
+     * 两侧顺序一致）。返回缓冲的 vreg（-1 表示不需要）。 */
+    attachInlineReturnBuffer(argument_list: Vector<int>, return_type: TypeInfo): int {
+        if return_type == nil || !this.isInlineValueType(return_type) {
+            return -1
+        }
+        var bytes = this.inlineValueBytes(return_type)
+        var buffer = this.newRegister()
+        this.markWide(buffer, bytes)
+        var clear = MirInstr.make(MirOpcode.MoZeroBytes)
+        clear.src1 = buffer
+        clear.intValue = bytes
+        this.add(clear)
+        argument_list.add(buffer)
+        return buffer
+    }
+
+    /* 符号的返回类型（函数/方法统一入口）。 */
+    symbolReturnType(symbol: Symbol): TypeInfo {
+        if symbol == nil || symbol.type == nil {
+            return nil
+        }
+        return symbol.type.returnType
+    }
+
+    /* 被调方：形参若为内联值类型，就在入口从实参地址整块拷到自己的栈槽，
+     * 之后函数体只读写这份副本（与 C 的按值传参一致）。 */
+    copyInlineParameter(parameter_register: int, parameter_type: TypeInfo,
+                        parameter_symbol: Symbol): void {
+        if parameter_type == nil || !this.isInlineValueType(parameter_type) {
+            return
+        }
+        var bytes = this.inlineValueBytes(parameter_type)
+        var local_register = this.newRegister()
+        this.markWide(local_register, bytes)
+        var copy = MirInstr.make(MirOpcode.MoCopyBytes)
+        copy.src1 = local_register
+        copy.src2 = parameter_register
+        copy.intValue = bytes
+        this.add(copy)
+        if parameter_symbol != nil {
+            parameter_symbol.mirRegister = local_register
+        }
     }
 
     lowerVarDeclaration(statement: VarDeclStmt): void {
@@ -607,6 +1215,54 @@ class MirBuilder {
         if type_is_float {
             this.forcedSpills.add(register)
         }
+        /* POD 结构体局部变量：栈上内联 sizeof(Struct) 字节（无对象头、无 ARC） */
+        if this.isInlineValueType(variable_type) && !this.isInlineArrayType(variable_type) {
+            var struct_bytes = this.inlineValueBytes(variable_type)
+            this.markWide(register, struct_bytes)
+            var clear_struct = MirInstr.make(MirOpcode.MoZeroBytes)
+            clear_struct.src1 = register
+            clear_struct.intValue = struct_bytes
+            this.add(clear_struct)
+            if statement.initializer != nil {
+                var struct_value = this.lowerExpression(statement.initializer)
+                var copy_struct = MirInstr.make(MirOpcode.MoCopyBytes)
+                copy_struct.src1 = register
+                copy_struct.src2 = struct_value
+                copy_struct.intValue = struct_bytes
+                this.add(copy_struct)
+            }
+            return
+        }
+        /* 定长数组 T[N]：栈上内联 N*sizeof(T) 字节（无对象头），
+         * 声明即清零；有字面量初值时逐元素写入；有同类型初值时整体拷贝。 */
+        if this.isInlineArrayType(variable_type) {
+            var array_bytes = this.inlineArrayBytes(variable_type)
+            this.markWide(register, array_bytes)
+            var clear_array = MirInstr.make(MirOpcode.MoZeroBytes)
+            clear_array.src1 = register
+            clear_array.intValue = array_bytes
+            this.add(clear_array)
+            var array_initializer = statement.initializer
+            if array_initializer != nil && array_initializer is ArrayLiteralExpr {
+                var array_literal = array_initializer as ArrayLiteralExpr
+                var element_index = 0
+                for element in array_literal.elements {
+                    var element_value = this.lowerExpression(element)
+                    this.lowerPointerIndex(0, register, this.emitConstInt(element_index),
+                                           variable_type.elementType, true, element_value)
+                    element_index += 1
+                }
+            } else if array_initializer != nil {
+                /* 定长数组是值类型：初始化即整体拷贝 */
+                var array_source = this.lowerExpression(array_initializer)
+                var copy_array = MirInstr.make(MirOpcode.MoCopyBytes)
+                copy_array.src1 = register
+                copy_array.src2 = array_source
+                copy_array.intValue = array_bytes
+                this.add(copy_array)
+            }
+            return
+        }
         if statement.initializer != nil {
             var value = this.lowerExpression(statement.initializer)
             var move = MirInstr.make(MirOpcode.MoMove)
@@ -620,6 +1276,10 @@ class MirBuilder {
                     this.emitRetainRegister(register)
                 }
                 this.recordArc(register)
+                var dtor_symbol = this.findDestructorSymbol(variable_type)
+                if dtor_symbol != nil {
+                    this.deinitSymbols.set(register, dtor_symbol)
+                }
             }
             return
         }
@@ -699,10 +1359,96 @@ class MirBuilder {
     /* for 值变量 in 容器：容器长度在对象头 +32，元素按下标取。
      * 目前覆盖 Vector<T>（含 Map.keys()/values() 返回的 Vector）与原生数组：
      * 两者的取元素都是 MoVectorGet（原生数组由后端按元素宽度换算）。 */
+    /* for k, v in map：按槽位遍历（槽容量来自对象头 +40，空槽的键标签是 -1）。 */
+    lowerMapForeach(statement: ForeachStmt): void {
+        var value_symbol = this.context.foreachValueSymbols[statement.nodeId]
+        var key_symbol = this.context.foreachKeySymbols[statement.nodeId]
+        var value_register = this.newRegister()
+        if value_symbol != nil {
+            value_symbol.mirRegister = value_register
+        }
+        var key_register = -1
+        if key_symbol != nil {
+            key_register = this.newRegister()
+            key_symbol.mirRegister = key_register
+        }
+        var map_register = this.lowerExpression(statement.iterable)
+        var index_register = this.newRegister()
+        var start = MirInstr.make(MirOpcode.MoConstInt)
+        start.dest = index_register
+        start.intValue = 0
+        this.add(start)
+        var slot_arguments: Vector<int> = []
+        slot_arguments.add(map_register)
+        var slot_count = this.emitRuntimeHelper("rt_map_slot_count", slot_arguments)
+        var condition_label = this.newLabel("mapeach_cond")
+        var continue_label = this.newLabel("mapeach_continue")
+        var end_label = this.newLabel("mapeach_end")
+        this.emitLabel(condition_label)
+        var condition = this.newRegister()
+        var compare = MirInstr.make(MirOpcode.MoCompare)
+        compare.dest = condition
+        compare.src1 = index_register
+        compare.src2 = slot_count
+        compare.intValue = MirCompareOp.McLt
+        this.add(compare)
+        var branch = MirInstr.make(MirOpcode.MoJumpIfZero)
+        branch.src1 = condition
+        branch.target = end_label
+        this.add(branch)
+        /* 空槽跳过 */
+        var empty_arguments: Vector<int> = []
+        empty_arguments.add(map_register)
+        empty_arguments.add(index_register)
+        var is_empty = this.emitRuntimeHelper("rt_map_slot_empty", empty_arguments)
+        var skip = MirInstr.make(MirOpcode.MoJumpIfNotZero)
+        skip.src1 = is_empty
+        skip.target = continue_label
+        this.add(skip)
+        if key_register >= 0 {
+            var key_arguments: Vector<int> = []
+            key_arguments.add(map_register)
+            key_arguments.add(index_register)
+            var key_value = this.emitRuntimeHelper("rt_map_key_at", key_arguments)
+            var move_key = MirInstr.make(MirOpcode.MoMove)
+            move_key.dest = key_register
+            move_key.src1 = key_value
+            this.add(move_key)
+        }
+        var value_arguments: Vector<int> = []
+        value_arguments.add(map_register)
+        value_arguments.add(index_register)
+        var value_value = this.emitRuntimeHelper("rt_map_value_at", value_arguments)
+        var move_value = MirInstr.make(MirOpcode.MoMove)
+        move_value.dest = value_register
+        move_value.src1 = value_value
+        this.add(move_value)
+        this.loops.add(new MirLoopLabels(end_label, continue_label))
+        this.lowerBlock(statement.body)
+        this.loops.remove(this.loops.length - 1)
+        this.emitLabel(continue_label)
+        var one = this.emitConstInt(1)
+        var step = MirInstr.make(MirOpcode.MoAdd)
+        step.dest = index_register
+        step.src1 = index_register
+        step.src2 = one
+        this.add(step)
+        var jump_back = MirInstr.make(MirOpcode.MoJump)
+        jump_back.target = condition_label
+        this.add(jump_back)
+        this.emitLabel(end_label)
+    }
+
     lowerForeach(statement: ForeachStmt): void {
         /* for i in 0..n / 1..=n：区间遍历是纯计数循环，不走容器取元素 */
         if statement.iterable is RangeExpr {
             this.lowerRangeForeach(statement, statement.iterable as RangeExpr)
+            return
+        }
+        /* for k, v in map：按哈希槽位遍历（跳过空槽），不能按 Vector 的下标走 */
+        var iterable_type = this.context.nodeType(statement.iterable.nodeId)
+        if this.isMapType(iterable_type) {
+            this.lowerMapForeach(statement)
             return
         }
         var value_symbol = this.context.foreachValueSymbols[statement.nodeId]
@@ -723,13 +1469,20 @@ class MirBuilder {
         start.dest = index_register
         start.intValue = 0
         this.add(start)
-        /* 长度 = iterable.length（对象头 +32） */
+        /* 长度 = iterable.length（对象头 +32）；定长数组没有对象头，长度是类型常量 */
         var length_register = this.newRegister()
-        var load_length = MirInstr.make(MirOpcode.MoLoadField)
-        load_length.dest = length_register
-        load_length.src1 = iterable
-        load_length.intValue = 32
-        this.add(load_length)
+        if this.isInlineArrayType(iterable_type) {
+            var length_constant = MirInstr.make(MirOpcode.MoConstInt)
+            length_constant.dest = length_register
+            length_constant.intValue = iterable_type.fixedLength
+            this.add(length_constant)
+        } else {
+            var load_length = MirInstr.make(MirOpcode.MoLoadField)
+            load_length.dest = length_register
+            load_length.src1 = iterable
+            load_length.intValue = 32
+            this.add(load_length)
+        }
         var condition_label = this.newLabel("each_cond")
         var continue_label = this.newLabel("each_continue")
         var end_label = this.newLabel("each_end")
@@ -751,11 +1504,21 @@ class MirBuilder {
             move_key.src1 = index_register
             this.add(move_key)
         }
-        /* 遍历取元素同样走运行时读取（Vector 可能是紧凑存放，esz 不一定 16） */
-        var element_arguments: Vector<int> = []
-        element_arguments.add(iterable)
-        element_arguments.add(index_register)
-        var element_register = this.emitRuntimeHelper("rt_vec_get", element_arguments)
+        /* 遍历取元素：原生数组按元素宽度直接读（窄元素不能走 8 字节的 rt_vec_get），
+         * Vector 等容器走运行时（可能紧凑存放，esz 不一定 16） */
+        var element_register = -1
+        var foreach_collection_type = this.context.nodeType(statement.iterable.nodeId)
+        if this.isInlineArrayType(foreach_collection_type) {
+            element_register = this.newRegister()
+            element_register = this.lowerPointerIndex(element_register, iterable, index_register,
+                                                      foreach_collection_type.elementType,
+                                                      false, -1)
+        } else {
+            var element_arguments: Vector<int> = []
+            element_arguments.add(iterable)
+            element_arguments.add(index_register)
+            element_register = this.emitRuntimeHelper("rt_vec_get", element_arguments)
+        }
         var move_element = MirInstr.make(MirOpcode.MoMove)
         move_element.dest = value_register
         move_element.src1 = element_register
@@ -925,6 +1688,20 @@ class MirBuilder {
         var ret = MirInstr.make(MirOpcode.MoReturn)
         if statement.value != nil {
             var returned = this.lowerExpression(statement.value)
+            var value_type = this.context.nodeType(statement.value.nodeId)
+            /* 按值返回内联值：整块拷进调用方给的缓冲，返回值就是这块缓冲的地址 */
+            if this.returnBufferRegister >= 0 && this.isInlineValueType(value_type) {
+                var copy_bytes = this.inlineValueBytes(value_type)
+                var copy_out = MirInstr.make(MirOpcode.MoCopyBytes)
+                copy_out.src1 = this.returnBufferRegister
+                copy_out.src2 = returned
+                copy_out.intValue = copy_bytes
+                this.add(copy_out)
+                ret.src1 = this.returnBufferRegister
+                this.releaseArcRange(0, this.arcCount, -1)
+                this.add(ret)
+                return
+            }
             ret.src1 = returned
             var return_type = this.context.nodeType(statement.value.nodeId)
             /* 返回值要交给调用方一个计数：新建值本身已带一份；借用值要补 retain。
@@ -1001,6 +1778,11 @@ class MirBuilder {
             return this.thisRegister
         }
         if expression is ArrayLiteralExpr {
+            /* 期望类型是定长数组 T[N]：按内联缓冲构造（不能当 Vector 对象用） */
+            var literal_type = this.context.nodeType(expression.nodeId)
+            if this.isInlineArrayType(literal_type) {
+                return this.lowerInlineArrayLiteral(expression as ArrayLiteralExpr, literal_type)
+            }
             return this.lowerArrayLiteral(expression as ArrayLiteralExpr)
         }
         if expression is MapLiteralExpr {
@@ -1008,6 +1790,10 @@ class MirBuilder {
         }
         if expression is IndexExpr {
             return this.lowerIndexRead(expression as IndexExpr)
+        }
+        if expression is SizeofExpr {
+            /* sizeof 在语义阶段已折叠成编译期常量（类型宽度 / 类布局大小） */
+            return this.emitConstInt(this.context.nodeConstant(expression.nodeId))
         }
         if expression is AddressOfExpr {
             return this.lowerAddressOf(expression as AddressOfExpr)
@@ -1020,6 +1806,9 @@ class MirBuilder {
         }
         if expression is NewExpr {
             return this.lowerNew(expression as NewExpr)
+        }
+        if expression is StructLiteralExpr {
+            return this.lowerStructLiteral(expression as StructLiteralExpr)
         }
         if expression is IsExpr {
             return this.lowerIsInstance(expression as IsExpr)
@@ -1047,7 +1836,13 @@ class MirBuilder {
             return this.lowerAssign(expression as AssignExpr)
         }
         if expression is CallExpr {
-            return this.lowerCall(expression as CallExpr)
+            var call_result = this.lowerCall(expression as CallExpr)
+            /* 返回浮点的调用结果同样必须留在栈槽（SSE 读写的是槽） */
+            var call_result_type = this.context.nodeType(expression.nodeId)
+            if call_result_type != nil && call_result_type.isFloat() {
+                this.forcedSpills.add(call_result)
+            }
+            return call_result
         }
         if expression is TernaryExpr {
             return this.lowerTernary(expression as TernaryExpr)
@@ -1165,6 +1960,8 @@ class MirBuilder {
             var right_is_string = compare_right_type != nil && compare_right_type.isStringType()
             var right_is_nil = compare_right_type != nil && compare_right_type.isNil()
             var left_is_nil = compare_left_type != nil && compare_left_type.isNil()
+            /* 泛型参数（T）的比较：y2 的实参按原值传递（不装箱），这里直接按
+             * 64 位有符号整数比较；数值实例化（maxOf(3, 9)）语义正确。 */
             if compare_left_type != nil && compare_left_type.isFloat() {
                 compare.typeName = "float"
             } else if compare_left_type != nil && compare_left_type.isStringType() &&
@@ -1269,12 +2066,28 @@ class MirBuilder {
         var value = this.lowerExpression(expression.value)
         if expression.operatorText != "=" {
             var current = this.lowerExpression(expression.target)
-            var opcode = mir_binary_opcode(compound_base_operator(expression.operatorText))
-            if opcode == 0 {
-                this.backendError(expression, "MIR 暂不支持复合赋值 '" + expression.operatorText + "'")
-                return value
+            var base_operator = compound_base_operator(expression.operatorText)
+            var target_type = this.context.nodeType(expression.target.nodeId)
+            /* 字符串的 `s += x` 是拼接，不能按整数加法发射（否则拼的是指针） */
+            if base_operator == "+" && target_type != nil && target_type.isStringType() {
+                var concat_dest = this.newRegister()
+                var concat = MirInstr.make(MirOpcode.MoStringConcat)
+                concat.dest = concat_dest
+                concat.src1 = current
+                concat.src2 = value
+                this.add(concat)
+                if this.ownsResult(expression.value) {
+                    this.emitReleaseRegister(value)
+                }
+                value = concat_dest
+            } else {
+                var opcode = mir_binary_opcode(base_operator)
+                if opcode == 0 {
+                    this.backendError(expression, "MIR 暂不支持复合赋值 '" + expression.operatorText + "'")
+                    return value
+                }
+                value = this.emitBinary(opcode, current, value)
             }
-            value = this.emitBinary(opcode, current, value)
         }
         if expression.target is IndexExpr {
             var index_target = expression.target as IndexExpr
@@ -1282,6 +2095,11 @@ class MirBuilder {
             var index_value = this.lowerExpression(index_target.index)
             /* 原生数组：紧凑按元素宽度写入（byte[] 就是 1 字节，不能装箱） */
             var collection_type = this.context.nodeType(index_target.receiver.nodeId)
+            /* 定长数组 T[N] 的下标写：base 是首元素地址，按元素宽度写 */
+            if this.isInlineArrayType(collection_type) {
+                return this.lowerPointerIndex(value, vector_value, index_value,
+                                              collection_type.elementType, true, value)
+            }
             if collection_type != nil && collection_type.isNativeArray() {
                 var store_native = MirInstr.make(MirOpcode.MoArrayStore)
                 store_native.src1 = vector_value
@@ -1292,6 +2110,12 @@ class MirBuilder {
                 store_native.arguments = native_arguments
                 this.add(store_native)
                 return value
+            }
+            /* p[i] = v（Ptr<T>）：按元素宽度写到 base + i*sizeof(T) */
+            if collection_type != nil && collection_type.isPointer() &&
+               collection_type.elementType != nil {
+                return this.lowerPointerIndex(value, vector_value, index_value,
+                                              collection_type.elementType, true, value)
             }
             /* Vector / Map 的下标写：交给运行时（esz 换算 / 哈希探测只有一份实现） */
             if this.isMapType(collection_type) {
@@ -1371,6 +2195,16 @@ class MirBuilder {
             if target_symbol != nil && target_symbol.mirRegister >= 0 {
                 var target_register = target_symbol.mirRegister
                 var local_type = this.context.nodeType(expression.target.nodeId)
+                /* 定长数组 / POD 结构体是值类型：赋值按字节整体拷贝（副本互不影响） */
+                if this.isInlineValueType(local_type) {
+                    var value_bytes = this.inlineValueBytes(local_type)
+                    var copy_value = MirInstr.make(MirOpcode.MoCopyBytes)
+                    copy_value.src1 = target_register
+                    copy_value.src2 = value
+                    copy_value.intValue = value_bytes
+                    this.add(copy_value)
+                    return value
+                }
                 if this.isArcType(local_type) {
                     /* 局部是持有者：借用的右值补计数；随后放掉旧值再写入。
                      * 右值是新建值时直接接管它的那份计数，不能再 release。 */
@@ -1423,6 +2257,18 @@ class MirBuilder {
             this.backendError(expression, "MIR 无法解析 new 的类型")
             return this.emitConstInt(0)
         }
+        /* POD 结构体：堆上分配裸内存（无对象头、calloc 清零），返回 Ptr<Struct> */
+        if class_info.isPodStruct() {
+            var raw_bytes = class_info.objectSize
+            if raw_bytes < 1 {
+                raw_bytes = 1
+            }
+            var raw_instruction = MirInstr.make(MirOpcode.MoNewBytes)
+            raw_instruction.dest = this.newRegister()
+            raw_instruction.intValue = raw_bytes
+            this.add(raw_instruction)
+            return raw_instruction.dest
+        }
         var object_register = this.newRegister()
         var new_instr = MirInstr.make(MirOpcode.MoNewObject)
         new_instr.dest = object_register
@@ -1440,11 +2286,52 @@ class MirBuilder {
             var call = MirInstr.make(MirOpcode.MoCallMethod)
             call.dest = this.newRegister()
             call.arguments = arguments
-            call.symbol = mir_method_symbol(class_info.packageName, class_info.name, "init")
+            /* 构造可能继承自父类（class MyError extends Error {} 没有自己的 init），
+             * 符号必须按**声明该 init 的类**生成，否则链接时找不到 _YI_M_子类_init。 */
+            var constructor_owner = class_info
+            if constructor.symbol != nil && constructor.symbol.ownerClass != nil {
+                constructor_owner = constructor.symbol.ownerClass
+            }
+            call.symbol = mir_method_symbol(constructor_owner.packageName,
+                                            constructor_owner.name, "init")
             this.add(call)
+            this.emitExceptionCheck()
             this.requestedSymbols.add(constructor.symbol)
         }
         return object_register
+    }
+
+    /* 结构体字面量：在栈上开一块临时内联缓冲，清零后按字段名写入。
+     * 值的语义是"这块缓冲的首地址"，与 POD 结构体变量的表示一致。 */
+    lowerStructLiteral(expression: StructLiteralExpr): int {
+        var class_info = this.context.nodeClass(expression.nodeId)
+        if class_info == nil {
+            this.backendError(expression, "MIR 无法解析结构体字面量的类型")
+            return this.emitConstInt(0)
+        }
+        var bytes = class_info.objectSize
+        if bytes < 1 {
+            bytes = 1
+        }
+        var buffer = this.newRegister()
+        this.markWide(buffer, bytes)
+        var clear = MirInstr.make(MirOpcode.MoZeroBytes)
+        clear.src1 = buffer
+        clear.intValue = bytes
+        this.add(clear)
+        for entry in expression.fields {
+            var field = class_info.findField(entry.name)
+            if field == nil || field.offset < 0 {
+                continue
+            }
+            if this.isInlineArrayType(field.type) {
+                this.emitPodArrayFieldStore(buffer, field, -1, entry.value)
+                continue
+            }
+            var value = this.lowerExpression(entry.value)
+            this.emitPodFieldStore(buffer, field, value)
+        }
+        return buffer
     }
 
     /* ---------------------------------------------------------------- 原生数组 */
@@ -1479,6 +2366,9 @@ class MirBuilder {
         var outer_loops = this.loops
         var outer_forced = this.forcedSpills
         var outer_this = this.thisRegister
+        var outer_unwind = this.unwindLabel
+        var outer_try_labels = this.tryCatchLabels
+        var outer_return_buffer = this.returnBufferRegister
         this.lambdaFunctions.add(this.buildLambdaFunction(expression, outer_function))
         this.currentFunction = outer_function
         this.nextRegister = outer_next_register
@@ -1486,6 +2376,9 @@ class MirBuilder {
         this.loops = outer_loops
         this.forcedSpills = outer_forced
         this.thisRegister = outer_this
+        this.unwindLabel = outer_unwind
+        this.tryCatchLabels = outer_try_labels
+        this.returnBufferRegister = outer_return_buffer
         var closure = MirInstr.make(MirOpcode.MoClosure)
         closure.dest = this.newRegister()
         closure.symbol = this.lambdaFunctions[this.lambdaFunctions.length - 1].symbolName
@@ -1500,12 +2393,22 @@ class MirBuilder {
         mir.symbolName = symbol_name
         mir.packageName = outer_function.packageName
         mir.sourcePath = outer_function.sourcePath
+        /* 保留外层已用的 vreg 区间：编号 < outer_register_count 的 vreg 属于外层
+         * 函数（即"被捕获"），本层的 env 与形参从 outer_register_count 起编号，
+         * 否则形参会因为编号太小被当成捕获变量去读外层栈帧（读出 0）。 */
+        var outer_register_count = this.nextRegister
+        /* 捕获变量必须落在**外层**函数的栈槽里：登记到外层那份 forcedSpills，
+         * 否则外层会把该 vreg 分配到寄存器，闭包读到的槽永远是未写过的 0。 */
+        var outer_forced_list = this.forcedSpills
         this.currentFunction = mir
-        this.nextRegister = 0
+        this.nextRegister = outer_register_count
         this.nextLabel = 0
         this.loops = []
         this.forcedSpills = []
         this.thisRegister = -1
+        this.tryCatchLabels = []
+        this.unwindLabel = this.newLabel("unwind")
+        this.returnBufferRegister = -1
         var env_register = this.newRegister()
         mir.parameters.add(env_register)
         mir.thisRegister = -1
@@ -1520,11 +2423,21 @@ class MirBuilder {
             if parameter_kind != nil && parameter_kind.isFloat() {
                 this.forcedSpills.add(register)
             }
+            this.copyInlineParameter(register, parameter_kind, parameter_symbol)
         }
-        var frame = new MirLambdaFrame(this.nextRegister, env_register, this.forcedSpills)
+        /* 闭包按值返回内联值时，返回缓冲形参排在声明形参之后（调用点一致） */
+        var lambda_type = this.context.nodeType(expression.nodeId)
+        var lambda_return_type: TypeInfo = nil
+        if lambda_type != nil {
+            lambda_return_type = lambda_type.returnType
+        }
+        this.returnBufferRegister = this.beginReturnBufferParameter(mir, lambda_return_type)
+        var frame = new MirLambdaFrame(outer_register_count, env_register, outer_forced_list,
+                                       outer_function)
         this.lambdaFrames.add(frame)
         this.lowerStatement(expression.body)
         this.lambdaFrames.remove(this.lambdaFrames.length - 1)
+        this.emitLabel(this.unwindLabel)
         var ret = MirInstr.make(MirOpcode.MoReturn)
         ret.src1 = -1
         this.add(ret)
@@ -1548,6 +2461,10 @@ class MirBuilder {
         load.src1 = frame.envRegister
         load.intValue = stack_slot_offset(register)
         this.add(load)
+        /* 被捕获变量在函数体内没有读取点：登记给死代码消除，别把它的写入删掉 */
+        if frame.outerFunction != nil {
+            frame.outerFunction.capturedRegisters.add(register)
+        }
         /* 被捕获的变量必须留在栈槽里，否则闭包里读不到 */
         frame.outerForcedSpills.add(register)
         return load.dest
@@ -1586,11 +2503,28 @@ class MirBuilder {
             return probe_string.dest
         }
         var target = this.context.nodeClass(expression.nodeId)
+        var object_value = this.lowerExpression(expression.operand)
+        /* `x is Object`：任何非空对象都算（所有类都隐式继承 Object，但隐式父类
+         * 不在继承链里，逐类探测会全部落空；Object 甚至可能没有类信息）。 */
+        var target_text = ""
+        if expression.targetType != nil {
+            target_text = expression.targetType.text()
+        }
+        if target_text == "Object" ||
+           (target_text.length > 7 &&
+            target_text.substring(target_text.length - 7, 7) == ".Object") {
+            var object_non_nil = this.newRegister()
+            var object_compare = MirInstr.make(MirOpcode.MoCompare)
+            object_compare.dest = object_non_nil
+            object_compare.src1 = object_value
+            object_compare.src2 = this.emitConstInt(0)
+            object_compare.intValue = MirCompareOp.McNe
+            this.add(object_compare)
+            return object_non_nil
+        }
         if target == nil {
-            this.lowerExpression(expression.operand)
             return this.emitConstInt(0)
         }
-        var object_value = this.lowerExpression(expression.operand)
         var result = -1
         for candidate in this.context.allClasses {
             if candidate.isInterface() || candidate.isEnum() {
@@ -1660,7 +2594,24 @@ class MirBuilder {
         if member.memberName == "has" && expression.arguments.length >= 1 {
             return this.lowerMapLookup(expression, member, true)
         }
+        if member.memberName == "delete" && expression.arguments.length >= 1 {
+            return this.lowerMapDelete(expression, member)
+        }
         return -1
+    }
+
+    /* m.delete(k)：走 rt_map_delete（键按原始值 + tag 传，和 get/has 一致） */
+    lowerMapDelete(expression: CallExpr, member: MemberExpr): int {
+        this.usesMap = true
+        var map_value = this.lowerExpression(member.receiver)
+        var key_argument = expression.arguments[0].value
+        var key_value = this.lowerExpression(key_argument)
+        var delete_arguments: Vector<int> = []
+        delete_arguments.add(map_value)
+        delete_arguments.add(key_value)
+        this.appendTagArgument(delete_arguments,
+                               this.element_tag(this.context.nodeType(key_argument.nodeId)))
+        return this.emitRuntimeHelper("rt_map_delete", delete_arguments)
     }
 
     /* m.set(k, v) / m[k] = v */
@@ -1887,6 +2838,15 @@ class MirBuilder {
         /* 原生数组的内部字段：长度 32 / 容量 40 / 数据指针 48 / 元素宽度 56 / 标签 64 */
         var native_type = this.context.nodeType(member.receiver.nodeId)
         if native_type != nil && native_type.isNativeArray() {
+            /* 定长数组没有对象头：长度由类型静态确定，数据指针就是它的值本身 */
+            if this.isInlineArrayType(native_type) {
+                if member.memberName == "length" || member.memberName == "cap" {
+                    return this.emitConstInt(native_type.fixedLength)
+                }
+                if member.memberName == "data" {
+                    return this.lowerExpression(member.receiver)
+                }
+            }
             var offset = this.nativeMemberOffset(member.memberName)
             if offset >= 0 {
                 var native_target = this.lowerExpression(member.receiver)
@@ -1922,17 +2882,35 @@ class MirBuilder {
             getter_arguments.add(getter_receiver)
             var getter_call = MirInstr.make(MirOpcode.MoCallMethod)
             getter_call.dest = this.newRegister()
+            /* getter 也可能按值返回内联值：同样由调用方提供返回缓冲 */
+            var getter_buffer = this.attachInlineReturnBuffer(getter_arguments,
+                                                              this.symbolReturnType(member_symbol))
             getter_call.arguments = getter_arguments
             getter_call.symbol = mir_method_symbol(member_symbol.ownerClass.packageName,
                                                    member_symbol.ownerClass.name,
-                                                   member_symbol.name)
+                                                   mir_accessor_method_name(member_symbol))
             this.add(getter_call)
             this.requestedSymbols.add(member_symbol)
+            if getter_buffer >= 0 {
+                return getter_buffer
+            }
             return getter_call.dest
         }
         var field: FieldInfo = nil
         if member_symbol.ownerClass != nil {
             field = member_symbol.ownerClass.findField(member_symbol.name)
+        }
+        /* POD 结构体字段：按 C 布局偏移与字段真实宽度读（接收者可以是一个值，
+         * 也可以是指向结构体的 Ptr<Struct>，两者的值都是结构体首地址）。 */
+        var pod_owner = this.podStructOf(this.context.nodeType(member.receiver.nodeId))
+        if pod_owner != nil {
+            var pod_field = pod_owner.findField(member.memberName)
+            if pod_field != nil && pod_field.offset >= 0 {
+                var pod_base = this.lowerExpression(member.receiver)
+                var pod_dest = this.newRegister()
+                this.emitPodFieldLoad(pod_dest, pod_base, pod_field)
+                return pod_dest
+            }
         }
         if field == nil || field.offset < 0 {
             this.backendError(member, "MIR 暂不支持该成员读取：'" + member.memberName + "'")
@@ -1945,6 +2923,12 @@ class MirBuilder {
         load.src1 = base
         load.intValue = field.offset
         this.add(load)
+        /* 浮点字段必须留在栈槽：浮点运算与打印都按栈槽取双精度值，
+         * 若被分配到通用寄存器，后续 SSE 指令读到的是未写过的槽。 */
+        var field_value_type = this.context.nodeType(member.nodeId)
+        if field_value_type != nil && field_value_type.isFloat() {
+            this.forcedSpills.add(dest)
+        }
         return dest
     }
 
@@ -1973,12 +2957,109 @@ class MirBuilder {
         return -1
     }
 
+    /* 属性写入用的方法符号：同名 setter 优先；没有 setter 时沿用原符号。 */
+    resolveSetterSymbol(symbol: Symbol): Symbol {
+        if symbol == nil || symbol.ownerClass == nil {
+            return symbol
+        }
+        var methods = symbol.ownerClass.findMethods(symbol.name)
+        var index = 0
+        while index < methods.length {
+            if methods[index].accessorKind == AccessorKind.AkSetter {
+                return methods[index].symbol
+            }
+            index += 1
+        }
+        return symbol
+    }
+
+    /* 指针下标的元素地址：base + index * element_size */
+    pointerIndexAddress(base: int, index: int, element_size: int): int {
+        var scaled = index
+        if element_size > 1 {
+            var shifted = this.newRegister()
+            var shift = MirInstr.make(MirOpcode.MoShl)
+            shift.dest = shifted
+            shift.src1 = index
+            shift.src2 = this.emitConstInt(element_shift(element_size))
+            this.add(shift)
+            scaled = shifted
+        }
+        return this.emitBinary(MirOpcode.MoAdd, base, scaled)
+    }
+
+    /* 指针下标 p[i]：地址 = base + i*sizeof(T)，按元素真实宽度读写。
+     * is_store 为真时写 value，否则读进 dest。 */
+    lowerPointerIndex(dest: int, base: int, index: int, element_type: TypeInfo,
+                      is_store: bool, value: int): int {
+        var element_size = native_element_size(element_type)
+        /* 元素本身是内联值（POD 结构体 / 定长数组）：下标的结果是元素的地址，
+         * 读写都按字节整体拷贝，不能用 8 字节的指针语义。 */
+        if this.isInlineValueType(element_type) {
+            var inline_address = this.pointerIndexAddress(base, index, element_size)
+            if is_store {
+                var inline_copy = MirInstr.make(MirOpcode.MoCopyBytes)
+                inline_copy.src1 = inline_address
+                inline_copy.src2 = value
+                inline_copy.intValue = element_size
+                this.add(inline_copy)
+                return value
+            }
+            var address_move = MirInstr.make(MirOpcode.MoMove)
+            address_move.dest = dest
+            address_move.src1 = inline_address
+            this.add(address_move)
+            return dest
+        }
+        var scaled = index
+        if element_size > 1 {
+            var shifted = this.newRegister()
+            var shift = MirInstr.make(MirOpcode.MoShl)
+            shift.dest = shifted
+            shift.src1 = index
+            shift.src2 = this.emitConstInt(element_shift(element_size))
+            this.add(shift)
+            scaled = shifted
+        }
+        var address = this.emitBinary(MirOpcode.MoAdd, base, scaled)
+        if is_store {
+            var store = MirInstr.make(MirOpcode.MoStoreIndirect)
+            if element_size == 1 {
+                store = MirInstr.make(MirOpcode.MoStoreIndirectByte)
+            } else if element_size == 2 {
+                store = MirInstr.make(MirOpcode.MoStoreIndirectWord)
+            } else if element_size == 4 {
+                store = MirInstr.make(MirOpcode.MoStoreIndirectDword)
+            }
+            store.src1 = address
+            store.src2 = value
+            this.add(store)
+            return value
+        }
+        var load = MirInstr.make(MirOpcode.MoLoadIndirect)
+        if element_size == 1 {
+            load = MirInstr.make(MirOpcode.MoLoadIndirectByte)
+        } else if element_size == 2 {
+            load = MirInstr.make(MirOpcode.MoLoadIndirectWord)
+        } else if element_size == 4 {
+            load = MirInstr.make(MirOpcode.MoLoadIndirectDword)
+        }
+        load.dest = dest
+        load.src1 = address
+        this.add(load)
+        return dest
+    }
+
     /* 写字段：base.offset = value */
     lowerFieldWrite(member: MemberExpr, value: int, value_expr: ExprNode): int {
         var member_symbol = this.context.nodeSymbol(member.nodeId)
-        /* 属性访问器：语义层把属性写绑到 setter 方法符号上，按方法调用发射 */
+        /* 属性访问器：语义层把属性写绑到 setter 方法符号上，按方法调用发射。
+         * 简单赋值 `o.p = v` 时语义层绑定的是同名 getter（属性只有一个符号），
+         * 这里换成本类的 setter；复合赋值 `o.p += v` 的读阶段用的是 getter，
+         * 写阶段必须换成 setter，否则会把值当成多余实参传给 getter。 */
         if member_symbol != nil && member_symbol.kind == SymbolKind.SkMethod &&
            member_symbol.ownerClass != nil {
+            var write_symbol = this.resolveSetterSymbol(member_symbol)
             var setter_receiver = this.lowerExpression(member.receiver)
             var setter_arguments: Vector<int> = []
             setter_arguments.add(setter_receiver)
@@ -1986,11 +3067,11 @@ class MirBuilder {
             var setter_call = MirInstr.make(MirOpcode.MoCallMethod)
             setter_call.dest = this.newRegister()
             setter_call.arguments = setter_arguments
-            setter_call.symbol = mir_method_symbol(member_symbol.ownerClass.packageName,
-                                                   member_symbol.ownerClass.name,
-                                                   member_symbol.name)
+            setter_call.symbol = mir_method_symbol(write_symbol.ownerClass.packageName,
+                                                   write_symbol.ownerClass.name,
+                                                   mir_accessor_method_name(write_symbol))
             this.add(setter_call)
-            this.requestedSymbols.add(member_symbol)
+            this.requestedSymbols.add(write_symbol)
             return value
         }
         if member_symbol == nil {
@@ -2014,6 +3095,20 @@ class MirBuilder {
         var field: FieldInfo = nil
         if member_symbol.ownerClass != nil {
             field = member_symbol.ownerClass.findField(member_symbol.name)
+        }
+        /* POD 结构体字段写入：C 布局偏移 + 字段真实宽度 */
+        var pod_write_owner = this.podStructOf(this.context.nodeType(member.receiver.nodeId))
+        if pod_write_owner != nil {
+            var pod_write_field = pod_write_owner.findField(member.memberName)
+            if pod_write_field != nil && pod_write_field.offset >= 0 {
+                var pod_write_base = this.lowerExpression(member.receiver)
+                if this.isInlineArrayType(pod_write_field.type) {
+                    this.emitPodArrayFieldStore(pod_write_base, pod_write_field, value, value_expr)
+                    return value
+                }
+                this.emitPodFieldStore(pod_write_base, pod_write_field, value)
+                return value
+            }
         }
         if field == nil || field.offset < 0 {
             this.backendError(member, "MIR 暂不支持该字段写入：'" + member.memberName + "'")
@@ -2128,9 +3223,16 @@ class MirBuilder {
             }
             var indirect = MirInstr.make(MirOpcode.MoCallIndirect)
             indirect.dest = this.newRegister()
+            /* 返回内联值时返回缓冲紧跟在闭包实参之后 */
+            var closure_buffer = this.attachInlineReturnBuffer(closure_arguments,
+                                                               this.symbolReturnType(callee_symbol))
             indirect.arguments = closure_arguments
             this.add(indirect)
             this.releaseFreshRegisters(closure_fresh)
+            this.emitExceptionCheck()
+            if closure_buffer >= 0 {
+                return closure_buffer
+            }
             return indirect.dest
         }
         return this.emitFunctionCall(expression, callee_symbol)
@@ -2166,6 +3268,7 @@ class MirBuilder {
         call.symbol = mir_method_symbol(base.packageName, base.name, "init")
         this.add(call)
         this.releaseFreshRegisters(fresh_arguments)
+        this.emitExceptionCheck()
         var constructor = base.findConstructor()
         if constructor != nil {
             this.requestedSymbols.add(constructor.symbol)
@@ -2180,13 +3283,23 @@ class MirBuilder {
         if expression.arguments.length > 0 {
             var target_symbol = this.context.nodeSymbol(expression.arguments[0].value.nodeId)
             if target_symbol != nil {
-                instruction.symbol = mir_function_symbol(target_symbol.packageName,
-                                                         target_symbol.name)
+                instruction.symbol = mir_function_symbol_of(target_symbol)
                 this.requestedSymbols.add(target_symbol)
             }
         }
         this.add(instruction)
         return instruction.dest
+    }
+
+    /* 实参求值：形参类型是定长数组而实参写成字面量时，按内联缓冲构造
+     * （否则字面量会变成 Vector 对象，被调方按值拷贝会读到对象头）。 */
+    lowerArgumentValue(value_expression: ExprNode, expected_type: TypeInfo): int {
+        if expected_type != nil && this.isInlineArrayType(expected_type) &&
+           value_expression is ArrayLiteralExpr {
+            return this.lowerInlineArrayLiteral(value_expression as ArrayLiteralExpr,
+                                                expected_type)
+        }
+        return this.lowerExpression(value_expression)
     }
 
     /* 直接函数调用：实参求值 + MoCall（extern 直接写外部名字）。 */
@@ -2204,9 +3317,45 @@ class MirBuilder {
         }
         /* 实参按"命名实参优先、其余顺序填充未占用的形参位置"就位 */
         var assigned: Map<int, int> = new Map<int, int>()
+        var variadic_index = -1
+        var variadic_probe = 0
+        while variadic_probe < parameter_nodes.length {
+            if parameter_nodes[variadic_probe].isVariadic {
+                variadic_index = variadic_probe
+            }
+            variadic_probe += 1
+        }
+        /* 可变参数：从可变位置起的实参打包成一个 Vector 传进去 */
+        var variadic_values: Vector<int> = []
         var positional = 0
         for argument in expression.arguments {
-            var argument_value = this.lowerExpression(argument.value)
+            /* 先定"实参 → 形参"的对应关系，再按形参类型构造实参：定长数组字面量
+             * 必须按内联缓冲构造，否则会被当成 Vector 对象按值拷贝/传递。 */
+            var target = -1
+            if argument.name.length > 0 {
+                var probe = 0
+                while probe < parameter_nodes.length {
+                    if parameter_nodes[probe].name == argument.name {
+                        target = probe
+                    }
+                    probe += 1
+                }
+            } else {
+                while positional < parameter_nodes.length && assigned.has(positional) {
+                    positional += 1
+                }
+                /* 可变参数位置不吃单个实参：从它起的都进打包 Vector */
+                if positional < parameter_nodes.length &&
+                   (variadic_index < 0 || positional < variadic_index) {
+                    target = positional
+                    positional += 1
+                }
+            }
+            var expected_type: TypeInfo = nil
+            if target >= 0 {
+                expected_type = this.context.nodeType(parameter_nodes[target].nodeId)
+            }
+            var argument_value = this.lowerArgumentValue(argument.value, expected_type)
             /* 新建实参的计数在调用结束后归还（被调方只借用；要持有会自己 retain） */
             if this.ownsResult(argument.value) {
                 fresh_arguments.add(argument_value)
@@ -2224,27 +3373,13 @@ class MirBuilder {
                     argument_value = data_register
                 }
             }
-            var target = -1
-            if argument.name.length > 0 {
-                var probe = 0
-                while probe < parameter_nodes.length {
-                    if parameter_nodes[probe].name == argument.name {
-                        target = probe
-                    }
-                    probe += 1
-                }
-            } else {
-                while positional < parameter_nodes.length && assigned.has(positional) {
-                    positional += 1
-                }
-                if positional < parameter_nodes.length {
-                    target = positional
-                    positional += 1
-                }
-            }
             if target < 0 {
                 /* 找不到对应形参（外部函数或可变参数）：按出现顺序追加 */
-                arguments.add(argument_value)
+                if variadic_index >= 0 {
+                    variadic_values.add(argument_value)
+                } else {
+                    arguments.add(argument_value)
+                }
             } else {
                 assigned.set(target, argument_value)
             }
@@ -2252,7 +3387,18 @@ class MirBuilder {
         /* 补齐缺省实参：有默认值就求值默认表达式，没有就填 0 */
         var parameter_index = 0
         while parameter_index < parameter_nodes.length {
-            if assigned.has(parameter_index) {
+            if parameter_index == variadic_index {
+                /* 可变参数位置：把手上的额外实参打包成 Vector */
+                var packed_elements: Vector<int> = variadic_values
+                var packed = this.newRegister()
+                var packed_literal = MirInstr.make(MirOpcode.MoVectorLiteral)
+                packed_literal.dest = packed
+                packed_literal.arguments = packed_elements
+                var variadic_type = this.context.nodeType(parameter_nodes[parameter_index].nodeId)
+                packed_literal.intValue = this.element_tag(variadic_type)
+                this.add(packed_literal)
+                arguments.add(packed)
+            } else if assigned.has(parameter_index) {
                 arguments.add(assigned[parameter_index])
             } else if parameter_nodes[parameter_index].defaultValue != nil {
                 var default_value = this.lowerExpression(parameter_nodes[parameter_index].defaultValue)
@@ -2267,16 +3413,27 @@ class MirBuilder {
         }
         var call = MirInstr.make(MirOpcode.MoCall)
         call.dest = this.newRegister()
+        /* 返回内联值（POD 结构体 / 定长数组）时，由调用方提供返回缓冲，
+         * 缓冲地址是隐含的第 0 个实参；调用结果就是这块缓冲。 */
+        var inline_buffer = -1
+        if !callee_is_extern {
+            inline_buffer = this.attachInlineReturnBuffer(arguments,
+                                                         this.symbolReturnType(callee_symbol))
+        }
         call.arguments = arguments
         if callee_is_extern {
             call.symbol = callee_symbol.name
         } else {
-            call.symbol = mir_function_symbol(callee_symbol.packageName, callee_symbol.name)
+            call.symbol = mir_function_symbol_of(callee_symbol)
             this.requestedSymbols.add(callee_symbol)
         }
         this.add(call)
         for fresh_argument in fresh_arguments {
             this.emitReleaseRegister(fresh_argument)
+        }
+        this.emitExceptionCheck()
+        if inline_buffer >= 0 {
+            return inline_buffer
         }
         return call.dest
     }
@@ -2297,6 +3454,9 @@ class MirBuilder {
             arguments.add(argument_value)
         }
         var dest = this.newRegister()
+        /* 接口方法按值返回内联值时，返回缓冲由调用方提供并追加在实参末尾 */
+        var interface_buffer = this.attachInlineReturnBuffer(arguments,
+                                 this.symbolReturnType(this.context.nodeSymbol(member.nodeId)))
         var end_label = this.newLabel("iface_end")
         for candidate in this.context.allClasses {
             if candidate.isInterface() || candidate.isEnum() {
@@ -2326,6 +3486,7 @@ class MirBuilder {
             call.symbol = mir_method_symbol(candidate.packageName, candidate.name, method_name)
             this.add(call)
             this.releaseFreshRegisters(fresh_arguments)
+            this.emitExceptionCheck()
             this.requestedSymbols.add(implementations[0].symbol)
             var jump_end = MirInstr.make(MirOpcode.MoJump)
             jump_end.target = end_label
@@ -2340,6 +3501,9 @@ class MirBuilder {
         fallback.src1 = zero
         this.add(fallback)
         this.emitLabel(end_label)
+        if interface_buffer >= 0 {
+            return interface_buffer
+        }
         return dest
     }
 
@@ -2370,19 +3534,107 @@ class MirBuilder {
         }
         var call = MirInstr.make(MirOpcode.MoCallMethod)
         call.dest = this.newRegister()
+        /* 按值返回内联值时同样要提供返回缓冲 */
+        var super_buffer = this.attachInlineReturnBuffer(arguments,
+                                                         this.symbolReturnType(base_methods[0].symbol))
         call.arguments = arguments
         call.symbol = mir_method_symbol(base.packageName, base.name, member.memberName)
         this.add(call)
         this.releaseFreshRegisters(fresh_arguments)
+        this.emitExceptionCheck()
         this.requestedSymbols.add(base_methods[0].symbol)
+        if super_buffer >= 0 {
+            return super_buffer
+        }
         return call.dest
     }
 
     /* 实例方法调用：receiver 作为隐式第 0 个实参。 */
+    /* Object.typeName()/toString() 的默认实现：按类 id 派发。
+     * 命中类的自己实现就调用它，否则返回类名常量（与 Object 的默认语义一致）。 */
+    lowerObjectReflectionCall(member: MemberExpr, method_name: string): int {
+        return this.lowerObjectReflection(this.lowerExpression(member.receiver), method_name)
+    }
+
+    lowerObjectReflection(receiver: int, method_name: string): int {
+        var dest = this.newRegister()
+        var end_label = this.newLabel("reflect_end")
+        for candidate in this.context.allClasses {
+            if candidate.isInterface() || candidate.isEnum() {
+                continue
+            }
+            var condition = this.newRegister()
+            var probe = MirInstr.make(MirOpcode.MoIsInstance)
+            probe.dest = condition
+            probe.src1 = receiver
+            probe.intValue = fnv1a_text(candidate.qualifiedName)
+            this.add(probe)
+            var skip_label = this.newLabel("reflect_skip")
+            var branch = MirInstr.make(MirOpcode.MoJumpIfZero)
+            branch.src1 = condition
+            branch.target = skip_label
+            this.add(branch)
+            var own_method: MethodInfo = nil
+            var methods = candidate.findMethods(method_name)
+            var index = 0
+            while index < methods.length {
+                if methods[index].ownerClass == candidate {
+                    own_method = methods[index]
+                }
+                index += 1
+            }
+            if own_method != nil {
+                var call_arguments: Vector<int> = []
+                call_arguments.add(receiver)
+                var call = MirInstr.make(MirOpcode.MoCallMethod)
+                call.dest = dest
+                call.arguments = call_arguments
+                call.symbol = mir_method_symbol(candidate.packageName, candidate.name, method_name)
+                this.add(call)
+                this.requestedSymbols.add(own_method.symbol)
+            } else {
+                var class_name_value = this.emitConstString(candidate.name)
+                var move = MirInstr.make(MirOpcode.MoMove)
+                move.dest = dest
+                move.src1 = class_name_value
+                this.add(move)
+            }
+            var jump_end = MirInstr.make(MirOpcode.MoJump)
+            jump_end.target = end_label
+            this.add(jump_end)
+            this.emitLabel(skip_label)
+        }
+        var empty_value = this.emitConstString("")
+        var fallback = MirInstr.make(MirOpcode.MoMove)
+        fallback.dest = dest
+        fallback.src1 = empty_value
+        this.add(fallback)
+        this.emitLabel(end_label)
+        return dest
+    }
+
     lowerMethodCall(expression: CallExpr, member: MemberExpr): int {
         /* super.method(args)：显式调用父类实现 */
         if member.receiver is SuperExpr {
             return this.lowerSuperMethodCall(expression, member)
+        }
+        /* Object 的 typeName()/toString()：y2 的对象头 [0] 是类 id（哈希）而不是
+         * 类型描述符指针，运行时的 rt_type_name 会把它当指针解引用直接崩。
+         * 这里按类 id 逐个判定，命中后返回类名常量（类自己实现了该方法的就调它）。 */
+        if (member.memberName == "typeName" || member.memberName == "toString") &&
+           expression.arguments.length == 0 {
+            var object_symbol = this.context.nodeSymbol(member.nodeId)
+            var is_object_method = object_symbol != nil &&
+                                   object_symbol.kind == SymbolKind.SkMethod &&
+                                   object_symbol.ownerClass != nil &&
+                                   object_symbol.ownerClass.name == "Object"
+            var dynamic_receiver_type = this.context.nodeType(member.receiver.nodeId)
+            var is_dynamic_receiver = dynamic_receiver_type == nil ||
+                                      dynamic_receiver_type.isAny() ||
+                                      dynamic_receiver_type.isTypeParameter()
+            if is_object_method || is_dynamic_receiver {
+                return this.lowerObjectReflectionCall(member, member.memberName)
+            }
         }
         /* 模块限定函数调用（os.args() / os.exit(1)）：语义层已经把成员节点
          * 绑定到包级函数符号，这里按普通函数调用处理。 */
@@ -2409,6 +3661,9 @@ class MirBuilder {
             }
             var static_call = MirInstr.make(MirOpcode.MoCallMethod)
             static_call.dest = this.newRegister()
+            /* 静态方法没有 this：返回缓冲是第 0 个实参 */
+            var static_buffer = this.attachInlineReturnBuffer(static_arguments,
+                                                              this.symbolReturnType(static_symbol))
             static_call.arguments = static_arguments
             static_call.symbol = mir_method_symbol(static_symbol.ownerClass.packageName,
                                                    static_symbol.ownerClass.name,
@@ -2416,6 +3671,9 @@ class MirBuilder {
             this.add(static_call)
             this.releaseFreshRegisters(static_fresh)
             this.requestedSymbols.add(static_symbol)
+            if static_buffer >= 0 {
+                return static_buffer
+            }
             return static_call.dest
         }
         /* 接口类型接收者：按"实现了该接口的类"逐个做类型判定，命中的分支直接
@@ -2525,6 +3783,9 @@ class MirBuilder {
             }
             dispatch_candidates.add(candidate)
         }
+        /* 返回内联值时先分配返回缓冲：所有派发分支共用同一个缓冲 */
+        var inline_method_buffer = this.attachInlineReturnBuffer(arguments,
+                                                                 this.symbolReturnType(method_symbol))
         if dispatch_candidates.length <= 1 {
             var call = MirInstr.make(MirOpcode.MoCallMethod)
             call.dest = this.newRegister()
@@ -2533,7 +3794,11 @@ class MirBuilder {
                                             method_symbol.ownerClass.name, method_symbol.name)
             this.add(call)
             this.releaseFreshRegisters(fresh_arguments)
+            this.emitExceptionCheck()
             this.requestedSymbols.add(method_symbol)
+            if inline_method_buffer >= 0 {
+                return inline_method_buffer
+            }
             return call.dest
         }
         var dest = this.newRegister()
@@ -2582,6 +3847,9 @@ class MirBuilder {
         this.requestedSymbols.add(method_symbol)
         this.emitLabel(end_label)
         this.releaseFreshRegisters(fresh_arguments)
+        if inline_method_buffer >= 0 {
+            return inline_method_buffer
+        }
         return dest
     }
 
@@ -2613,6 +3881,13 @@ class MirBuilder {
             arguments.add(argument_value)
         }
         var dest = this.newRegister()
+        /* 动态派发：返回类型按"第一个实现"取（所有候选必须同签名） */
+        var dynamic_return_type: TypeInfo = nil
+        var dynamic_methods = candidates[0].findMethods(member.memberName)
+        if dynamic_methods.length > 0 {
+            dynamic_return_type = this.symbolReturnType(dynamic_methods[0].symbol)
+        }
+        var dynamic_buffer = this.attachInlineReturnBuffer(arguments, dynamic_return_type)
         var end_label = this.newLabel("dynamic_end")
         for candidate in candidates {
             var methods = candidate.findMethods(member.memberName)
@@ -2653,6 +3928,9 @@ class MirBuilder {
         this.add(fallback)
         this.emitLabel(end_label)
         this.releaseFreshRegisters(fresh_arguments)
+        if dynamic_buffer >= 0 {
+            return dynamic_buffer
+        }
         return dest
     }
 
@@ -2675,6 +3953,26 @@ class MirBuilder {
     }
 
     /* {k: v} 之外的空字面量也走这里：new Map<K,V>() 与 {} 等价 */
+
+    /* 定长数组字面量 → 内联缓冲（元素按自然宽度紧凑写入）。
+     * 返回的是这块缓冲的地址，与 T[N] 变量的表示一致。 */
+    lowerInlineArrayLiteral(expression: ArrayLiteralExpr, array_type: TypeInfo): int {
+        var bytes = this.inlineArrayBytes(array_type)
+        var buffer = this.newRegister()
+        this.markWide(buffer, bytes)
+        var clear = MirInstr.make(MirOpcode.MoZeroBytes)
+        clear.src1 = buffer
+        clear.intValue = bytes
+        this.add(clear)
+        var element_index = 0
+        for element in expression.elements {
+            var element_value = this.lowerExpression(element)
+            this.lowerPointerIndex(0, buffer, this.emitConstInt(element_index),
+                                   array_type.elementType, true, element_value)
+            element_index += 1
+        }
+        return buffer
+    }
 
     /* 数组字面量 → Vector 对象 */
     lowerArrayLiteral(expression: ArrayLiteralExpr): int {
@@ -2709,6 +4007,11 @@ class MirBuilder {
         var index_value = this.lowerExpression(expression.index)
         var dest = this.newRegister()
         var receiver_type = this.context.nodeType(expression.receiver.nodeId)
+        /* 定长数组 T[N]：值是首元素地址，按 i*sizeof(T) 直接读写（无对象头） */
+        if this.isInlineArrayType(receiver_type) {
+            return this.lowerPointerIndex(dest, target_value, index_value,
+                                          receiver_type.elementType, false, -1)
+        }
         if receiver_type != nil && receiver_type.isNativeArray() {
             var load_array = MirInstr.make(MirOpcode.MoArrayLoad)
             load_array.dest = dest
@@ -2717,6 +4020,11 @@ class MirBuilder {
             load_array.intValue = native_element_size(receiver_type.elementType)
             this.add(load_array)
             return dest
+        }
+        /* p[i]（Ptr<T>）：地址 = base + i*sizeof(T)，按元素宽度读 */
+        if receiver_type != nil && receiver_type.isPointer() && receiver_type.elementType != nil {
+            return this.lowerPointerIndex(dest, target_value, index_value, receiver_type.elementType,
+                                          false, -1)
         }
         var read_arguments: Vector<int> = []
         read_arguments.add(target_value)
@@ -2764,6 +4072,11 @@ class MirBuilder {
                 return dest
             }
             if symbol != nil && symbol.mirRegister >= 0 {
+                /* 定长数组 / POD 结构体：该 vreg 的值就是内联缓冲的首地址
+                 * （&a == &a[0]，&s == &s 的第一字节） */
+                if this.isInlineValueType(this.context.nodeType(operand.nodeId)) {
+                    return symbol.mirRegister
+                }
                 var local_address = MirInstr.make(MirOpcode.MoAddressOf)
                 local_address.dest = dest
                 local_address.src1 = symbol.mirRegister
@@ -2907,19 +4220,16 @@ class MirBuilder {
         }
         var class_info = value_type.classInfo
         if class_info != nil {
-            var text_methods = class_info.findMethods("toString")
-            if text_methods.length > 0 {
-                var call_arguments: Vector<int> = []
-                call_arguments.add(value)
-                var call = MirInstr.make(MirOpcode.MoCallMethod)
-                call.dest = this.newRegister()
-                call.arguments = call_arguments
-                call.symbol = mir_method_symbol(class_info.packageName, class_info.name,
-                                                "toString")
-                this.add(call)
-                this.requestedSymbols.add(text_methods[0].symbol)
-                return call.dest
+            /* 对象 → 文本：按类 id 派发到 toString（没有实现就退回类名），
+             * 与 Object.toString 的默认语义一致。 */
+            return this.lowerObjectReflection(value, "toString")
+        }
+        if value_type.isAny() && expression is CallExpr {
+            /* Object / any 接收者的方法调用拿不到静态返回类型：调用结果本身就是文本 */
+            if !this.ownsResult(expression) {
+                this.emitRetainRegister(value)
             }
+            return value
         }
         return this.emitConstString("<object>")
     }
@@ -3116,10 +4426,61 @@ function mir_function_symbol(package_name: string, name: string): string {
     return "_YI_F_" + symbol_segment(package_name, name)
 }
 
+/* 顶层函数可以重载（同名不同形参类型）：符号名必须带上形参类型签名，
+ * 否则两个 show(...) 共用一个符号，链接后只剩一个函数体。
+ * 无参函数不加后缀，保证 main / init / 运行时工具的符号名保持稳定。 */
+function mir_function_symbol_of(symbol: Symbol): string {
+    if symbol == nil {
+        return "_YI_F_"
+    }
+    var base = mir_function_symbol(symbol.packageName, symbol.name)
+    /* runtime 的函数由后端按硬编码名字直接调用（rt_obj_alloc / rt_alloc ...），
+     * 且 runtime 里没有重载，所以不加形参签名后缀。 */
+    if symbol.packageName == "runtime" {
+        return base
+    }
+    if symbol.type == nil || symbol.type.parameterTypes.length == 0 {
+        return base
+    }
+    var suffix = ""
+    for parameter_type in symbol.type.parameterTypes {
+        var type_name = "any"
+        if parameter_type != nil {
+            type_name = parameter_type.name
+        }
+        var clean = ""
+        var index = 0
+        while index < type_name.length {
+            var code = type_name.charCodeAt(index)
+            var keep = (code >= 'a' && code <= 'z') || (code >= 'A' && code <= 'Z') ||
+                       (code >= '0' && code <= '9')
+            if keep {
+                clean = clean + type_name.substring(index, 1)
+            } else {
+                clean = clean + "_"
+            }
+            index += 1
+        }
+        suffix = suffix + "_" + clean
+    }
+    return base + "$" + suffix
+}
+
 /* 模块级 init 函数符号名：追加源文件路径后缀以唯一化（同包多文件同名 init）。
  * 必须与 buildFunction / 入口桩调用保持一致，否则链接未定义。 */
 function mir_init_symbol(package_name: string, name: string, source_path: string): string {
     return "_YI_F_" + init_symbol_segment(package_name, name, source_path)
+}
+
+/* 某个 init 符号的最终名字：同一文件里可以重复定义多个 init（`function init()`
+ * 允许重复），必须再按声明行号区分，否则三个 init 共用一个函数体。 */
+function mir_init_symbol_of(symbol: Symbol): string {
+    var line = 0
+    if symbol != nil && symbol.declaration != nil && symbol.declaration.location != nil {
+        line = symbol.declaration.location.line
+    }
+    return mir_init_symbol(symbol.packageName, symbol.name, symbol.sourcePath) +
+           "$" + (string)line
 }
 
 /* 方法符号名：_YI_M_<包>_<类>_<方法>（与运行时/调试器的命名约定一致）。 */
@@ -3127,10 +4488,34 @@ function mir_method_symbol(package_name: string, class_name: string, method_name
     return "_YI_M_" + symbol_segment(package_name, class_name + "_" + method_name)
 }
 
-/* 原生数组的元素字节宽度：1/2/4/8（与 runtime.Array 的 esz 约定一致）。 */
+/* 属性访问器的方法名：get/set 同名（`get c` 与 `set c`），符号必须区分开，
+ * 否则两个方法共用 _YI_M_<类>_c，链接后只剩一个函数体 —— 读属性会去调 setter。 */
+function mir_accessor_method_name(symbol: Symbol): string {
+    if symbol == nil {
+        return ""
+    }
+    var declaration = symbol.declaration
+    if declaration != nil && declaration is MethodDeclNode {
+        var method_decl = declaration as MethodDeclNode
+        if method_decl.accessorKind == AccessorKind.AkGetter {
+            return symbol.name + "$get"
+        }
+        if method_decl.accessorKind == AccessorKind.AkSetter {
+            return symbol.name + "$set"
+        }
+    }
+    return symbol.name
+}
+
+/* 原生数组的元素字节宽度：1/2/4/8（与 runtime.Array 的 esz 约定一致）。
+ * POD 结构体元素是内联值，宽度是 sizeof(结构体)。 */
 function native_element_size(element_type: TypeInfo): int {
     if element_type == nil {
         return 8
+    }
+    if element_type.isClassType() && element_type.classInfo != nil &&
+       element_type.classInfo.isPodStruct() && element_type.classInfo.objectSize > 0 {
+        return element_type.classInfo.objectSize
     }
     var name = element_type.name
     if name == "byte" || name == "uint8" || name == "int8" || name == "bool" {

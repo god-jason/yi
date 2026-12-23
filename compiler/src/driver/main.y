@@ -35,6 +35,7 @@ function print_usage(): void {
     print("  --target <目标>    目标三元组或 arch-os 简写（等价于 --arch + --platform）")
     print("  --list-targets     打印目标矩阵")
     print("  --info             打印当前工程信息（y.mod）")
+    print("  --mod <文件>       指定工程文件（默认按查找规则找 y.mod）")
     print("  --emit=tokens      输出词法单元")
     print("  --emit=ast         输出语法树")
     print("  --emit=obj         只生成目标文件（COFF / ELF 随平台）")
@@ -73,6 +74,8 @@ class Options {
     var progArgs: Vector<string> = []
     /* 工程目录（build/clean 用）：空表示当前目录 */
     var projectDir: string = ""
+    /* 显式指定的工程文件（--mod）：空表示按默认查找规则找 y.mod */
+    var modPath: string = ""
 
     init() {
         this.inputs = []
@@ -145,7 +148,7 @@ function parse_args(o: Options): void {
             print_targets()
             os.exit(0)
         } else if argument == "--info" {
-            print_project_info(o.projectDir)
+            print_project_info(o)
             os.exit(0)
         } else if argument == "--lib" || argument == "--test" ||
                   argument == "--keep" || argument == "--noabi" ||
@@ -202,6 +205,15 @@ function parse_args(o: Options): void {
             }
         } else if argument.startsWith("--target=") {
             apply_target(o, argument.substring(9, argument.length - 9))
+        } else if argument == "--mod" {
+            index += 1
+            if index < arguments.length {
+                o.modPath = arguments[index]
+            } else {
+                arg_error("选项 --mod 需要工程文件名")
+            }
+        } else if argument.startsWith("--mod=") {
+            o.modPath = argument.substring(6, argument.length - 6)
         } else if argument == "-C" {
             index += 1
             if index < arguments.length {
@@ -267,12 +279,31 @@ function join_dir(dir: string, name: string): string {
     return dir + "/" + name
 }
 
+/* --mod 指定的工程文件所在目录；没给 --mod 时用 -C 指定的目录（空=当前目录） */
+function project_dir(o: Options): string {
+    if o.modPath.length == 0 {
+        return o.projectDir
+    }
+    var index = o.modPath.length - 1
+    while index >= 0 {
+        var ch = o.modPath.charCodeAt(index)
+        if ch == '/' || ch == '\\' {
+            return o.modPath.substring(0, index)
+        }
+        index -= 1
+    }
+    return ""
+}
+
 /* y.mod 极简解析：key: value 形式的标量，以及 "- 项" 形式的列表段。
  * 支持 sources / modules 两段；# 之后是注释。 */
-function load_project(dir: string): ProjectSpec {
+function load_project(dir: string, mod_path: string): ProjectSpec {
     var spec = new ProjectSpec()
     spec.dir = dir
-    var path = join_dir(dir, "y.mod")
+    var path = mod_path
+    if path.length == 0 {
+        path = join_dir(dir, "y.mod")
+    }
     var text = fs.read_text(path)
     if text.length == 0 {
         return spec
@@ -324,14 +355,14 @@ function load_project(dir: string): ProjectSpec {
     return spec
 }
 
-function print_project_info(dir: string): void {
-    var spec = load_project(dir)
+function print_project_info(o: Options): void {
+    var spec = load_project(project_dir(o), o.modPath)
     if spec.name.length == 0 && spec.sources.length == 0 {
         os.write_stderr("y2: 当前目录没有 y.mod\n")
         os.exit(1)
     }
     print("工程: " + spec.name + " " + spec.version)
-    print("目录: " + join_dir(dir, "."))
+    print("目录: " + join_dir(spec.dir, "."))
     print("入口: " + spec.entry)
     print("产物: " + spec.output)
     print("架构: " + spec.archName + "  平台: " + spec.platformName)
@@ -356,7 +387,7 @@ function print_targets(): void {
 
 /* clean：删掉 y.mod 登记的产物（y2 不产生中间文件与库缓存） */
 function run_clean(o: Options): void {
-    var spec = load_project(o.projectDir)
+    var spec = load_project(project_dir(o), o.modPath)
     if spec.output.length == 0 {
         os.write_stderr("y2: 没有可清理的产物（y.mod 未登记 output）\n")
         return
@@ -371,9 +402,9 @@ function run_clean(o: Options): void {
 
 /* build：按 y.mod 的 sources 列表编译，产物路径取 output */
 function build_project(o: Options): int {
-    var spec = load_project(o.projectDir)
+    var spec = load_project(project_dir(o), o.modPath)
     if spec.sources.length == 0 {
-        os.write_stderr("y2: " + join_dir(o.projectDir, "y.mod") +
+        os.write_stderr("y2: " + join_dir(project_dir(o), "y.mod") +
                         " 里没有 sources 段，无法构建\n")
         return 1
     }

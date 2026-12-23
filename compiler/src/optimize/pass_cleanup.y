@@ -60,12 +60,13 @@ class CopyPropagationPass extends MirPassBase {
                 }
                 argument_index += 1
             }
-            /* 记录/清除别名 */
+            /* 记录/清除别名。清除用"置 -1"而不是 Map.delete：阶段 0 的引导编译器
+             * 把 delete 的参数按原始值传（与装箱约定不一致），用 delete 会踩空指针。 */
             if opcode == MirOpcode.MoMove && instr.src1 >= 0 {
                 aliases.set(instr.dest, instr.src1)
             } else if mir_writes_dest(instr) {
                 if aliases.has(instr.dest) {
-                    aliases.delete(instr.dest)
+                    aliases.set(instr.dest, -1)
                 }
             }
             index += 1
@@ -87,6 +88,11 @@ class DeadCodePass extends MirPassBase {
             for register in mir_read_registers(instr) {
                 used.set(register, true)
             }
+        }
+        /* 被闭包捕获的 vreg 在函数体内没有读取点，但闭包会按栈槽读它，
+         * 必须当成"已使用"，否则写入指令被删掉，闭包永远读到 0。 */
+        for captured in function_node.capturedRegisters {
+            used.set(captured, true)
         }
         var kept: Vector<MirInstr> = []
         var removed = 0
@@ -139,7 +145,8 @@ class BranchSimplifyPass extends MirPassBase {
     }
 }
 
-/* 沿别名链找到最终寄存器（防御性限制跳数，避免异常环导致死循环）。 */
+/* 沿别名链找到最终寄存器（防御性限制跳数，避免异常环导致死循环）。
+ * 别名表里 -1 表示"已失效"，与"没有记录"等价。 */
 function resolve_alias(aliases: Map<int, int>, register: int): int {
     var current = register
     var steps = 0
@@ -148,7 +155,7 @@ function resolve_alias(aliases: Map<int, int>, register: int): int {
             return current
         }
         var next = aliases[current]
-        if next == current {
+        if next < 0 || next == current {
             return current
         }
         current = next

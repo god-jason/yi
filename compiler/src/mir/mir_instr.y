@@ -123,7 +123,21 @@ enum MirOpcode: int {
     /* 原生数组按下标读写：dest = arr[i] / arr[i] = v，
      * intValue = 元素字节宽度（1/2/4/8），紧凑存储、不做装箱。 */
     MoArrayLoad = 66,
-    MoArrayStore = 67
+    MoArrayStore = 67,
+    /* 指针按下标访问（Ptr<T> 的 p[i]）：地址 = base + i*sizeof(T)，
+     * 按元素真实宽度读写（2/4 字节不能按 8 字节来，否则会踩坏相邻元素） */
+    MoLoadIndirectWord = 68,
+    MoLoadIndirectDword = 69,
+    MoStoreIndirectWord = 70,
+    MoStoreIndirectDword = 71,
+    /* 聚合值（定长数组 T[N] / POD 结构体）：这类 vreg 本身是"栈上内联缓冲的
+     * 地址"，不占普通的 8 字节槽。MirFunction.wideRegisters 记录它们的字节数。
+     *   MoZeroBytes: 把 src1 指向的 intValue 个字节清零
+     *   MoCopyBytes: 把 src2 指向的 intValue 个字节拷到 src1 指向处 */
+    MoZeroBytes = 72,
+    MoCopyBytes = 73,
+    /* 分配 intValue 字节的裸内存（无对象头，calloc 清零）：dest = 地址 */
+    MoNewBytes = 74
 }
 
 /* 比较码（与 x86 条件码对应，编码器只做映射） */
@@ -160,6 +174,10 @@ class MirInstr {
     var className: string = ""
     /* 源位置（调试信息） */
     var sourceLine: int = 0
+    /* 字段访存的真实宽度（1/2/4/8）与是否浮点：POD 结构体的窄字段必须按
+     * 实际宽度读写，否则会踩坏相邻字段；float32 字段还要做精度转换。 */
+    var elementWidth: int = 8
+    var isFloatField: bool = false
 
     init(opcode: int) {
         this.opcode = opcode
@@ -218,6 +236,13 @@ class MirFunction {
     var thisRegister: int = -1
     /* 被取过地址的 vreg：必须留在栈槽里（地址才稳定） */
     var forcedSpills: Vector<int> = []
+    /* 被闭包捕获的 vreg：函数体内看不到读取，但闭包体会按栈槽来读，
+     * 死代码消除必须把它们当成"已使用"，否则写入被删、闭包读到 0。 */
+    var capturedRegisters: Vector<int> = []
+    /* 聚合值寄存器（定长数组 / POD 结构体）：这些 vreg 的值是"栈上内联缓冲
+     * 的地址"，缓冲字节数记录在 wideSizes 的同一下标处。 */
+    var wideRegisters: Vector<int> = []
+    var wideSizes: Vector<int> = []
 
     init(name: string) {
         this.name = name
@@ -233,6 +258,9 @@ class MirFunction {
         this.ownerClassName = ""
         this.thisRegister = -1
         this.forcedSpills = []
+        this.capturedRegisters = []
+        this.wideRegisters = []
+        this.wideSizes = []
     }
 
     add(instr: MirInstr): void {

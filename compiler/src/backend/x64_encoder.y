@@ -263,6 +263,50 @@ class X64Encoder {
         this.emitModRm(3, reg, xmm)
     }
 
+    /* movss xmm, [base+disp32]：读 32 位浮点字段 */
+    loadFloat32FromRegDisp(xmm: int, base_reg: int, disp: int): void {
+        this.emitByte(0xF3)
+        this.emitRex(0, xmm, base_reg)
+        this.emitByte(0x0F)
+        this.emitByte(0x10)
+        this.emitModRm(2, xmm, base_reg)
+        if (base_reg & 7) == 4 {
+            this.emitByte(0x24)
+        }
+        this.emitter.emitInt32(disp)
+    }
+
+    /* movss [base+disp32], xmm：写 32 位浮点字段 */
+    storeFloat32ToRegDisp(base_reg: int, xmm: int, disp: int): void {
+        this.emitByte(0xF3)
+        this.emitRex(0, xmm, base_reg)
+        this.emitByte(0x0F)
+        this.emitByte(0x11)
+        this.emitModRm(2, xmm, base_reg)
+        if (base_reg & 7) == 4 {
+            this.emitByte(0x24)
+        }
+        this.emitter.emitInt32(disp)
+    }
+
+    /* cvtss2sd dst, src：单精度 → 双精度 */
+    convertFloat32ToFloat64(dst: int, src: int): void {
+        this.emitByte(0xF3)
+        this.emitRex(0, dst, src)
+        this.emitByte(0x0F)
+        this.emitByte(0x5A)
+        this.emitModRm(3, dst, src)
+    }
+
+    /* cvtsd2ss dst, src：双精度 → 单精度 */
+    convertFloat64ToFloat32(dst: int, src: int): void {
+        this.emitByte(0xF2)
+        this.emitRex(0, dst, src)
+        this.emitByte(0x0F)
+        this.emitByte(0x5A)
+        this.emitModRm(3, dst, src)
+    }
+
     /* mov qword [reg + disp32], imm32：写对象字段常量（对象头 kind/len/cap） */
     storeImmToRegDisp(reg: int, disp: int, value: int): void {
         this.emitRex(1, 0, reg)
@@ -344,6 +388,52 @@ class X64Encoder {
         this.emitModRm(2, src_reg, base_reg)
         if (base_reg & 7) == 4 {
             /* rsp/r12 作为基址时必须跟一个 SIB 字节 */
+            this.emitByte(0x24)
+        }
+        this.emitter.emitInt32(disp)
+    }
+
+    /* movzx reg, word [base + disp32]（0F B7 /r）：按 2 字节读内存 */
+    loadWordFromRegDisp(dst_reg: int, base_reg: int, disp: int): void {
+        this.emitRex(0, dst_reg, base_reg)
+        this.emitByte(0x0F)
+        this.emitByte(0xB7)
+        this.emitModRm(2, dst_reg, base_reg)
+        if (base_reg & 7) == 4 {
+            this.emitByte(0x24)
+        }
+        this.emitter.emitInt32(disp)
+    }
+
+    /* mov reg32, dword [base + disp32]（8B /r）：按 4 字节读内存（零扩展到 64 位） */
+    loadDwordFromRegDisp(dst_reg: int, base_reg: int, disp: int): void {
+        this.emitRex(0, dst_reg, base_reg)
+        this.emitByte(0x8B)
+        this.emitModRm(2, dst_reg, base_reg)
+        if (base_reg & 7) == 4 {
+            this.emitByte(0x24)
+        }
+        this.emitter.emitInt32(disp)
+    }
+
+    /* mov word [base + disp32], reg16（66 89 /r）：按 2 字节写内存 */
+    storeWordToRegDisp(base_reg: int, src_reg: int, disp: int): void {
+        this.emitByte(0x66)
+        this.emitRex(0, src_reg, base_reg)
+        this.emitByte(0x89)
+        this.emitModRm(2, src_reg, base_reg)
+        if (base_reg & 7) == 4 {
+            this.emitByte(0x24)
+        }
+        this.emitter.emitInt32(disp)
+    }
+
+    /* mov dword [base + disp32], reg32（89 /r）：按 4 字节写内存 */
+    storeDwordToRegDisp(base_reg: int, src_reg: int, disp: int): void {
+        this.emitRex(0, src_reg, base_reg)
+        this.emitByte(0x89)
+        this.emitModRm(2, src_reg, base_reg)
+        if (base_reg & 7) == 4 {
             this.emitByte(0x24)
         }
         this.emitter.emitInt32(disp)
@@ -528,6 +618,18 @@ class X64Encoder {
             this.emitModRm(3, 5, REG_RSP)
             this.emitter.emitInt32(frame_size)
         }
+    }
+
+    /* rep stosb：把 AL 重复写 RCX 次到 [RDI]（调用前自行设置 AL=0 / RDI / RCX） */
+    repStosByte(): void {
+        this.emitByte(0xF3)
+        this.emitByte(0xAA)
+    }
+
+    /* rep movsb：[RSI] → [RDI]，共 RCX 字节 */
+    repMovsByte(): void {
+        this.emitByte(0xF3)
+        this.emitByte(0xA4)
     }
 
     epilogue(frame_size: int): void {

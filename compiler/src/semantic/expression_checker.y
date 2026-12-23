@@ -159,6 +159,9 @@ class ExpressionChecker {
         if expression is MapLiteralExpr {
             return this.checkMapLiteral(expression as MapLiteralExpr, expected)
         }
+        if expression is StructLiteralExpr {
+            return this.checkStructLiteral(expression as StructLiteralExpr)
+        }
         if expression is RangeExpr {
             return this.checkRange(expression as RangeExpr)
         }
@@ -236,6 +239,12 @@ class ExpressionChecker {
         }
         if operator_text == "<" || operator_text == "<=" || operator_text == ">" ||
            operator_text == ">=" {
+            /* 泛型参数（类型擦除后是装箱值）无法静态判定宽度：比较交给运行期按
+             * 标签处理，与 `a > b` 在 T 上的语义一致。 */
+            if left_type.isTypeParameter() || right_type.isTypeParameter() ||
+               left_type.isAny() || right_type.isAny() {
+                return this.boolType()
+            }
             if !left_type.isNumeric() || !right_type.isNumeric() {
                 if !left_type.isStringType() || !right_type.isStringType() {
                     this.errorAt(expression, "S0022", "比较运算需要数值或字符串操作数")
@@ -545,8 +554,42 @@ class ExpressionChecker {
         return target_type
     }
 
-    checkSizeof(expression: SizeofExpr): TypeInfo {
-        var empty: Map<string, TypeInfo> = this.context.typeParameters
+    /* 结构体字面量：字段名必须存在且不重复，值的类型要能赋给字段类型 */
+    checkStructLiteral(expression: StructLiteralExpr): TypeInfo {
+        var class_info = this.context.findClassInPackage(expression.typeName,
+                                                         this.context.currentPackage)
+        if class_info == nil {
+            this.errorAt(expression, "S0070", "未定义的结构体类型 '" + expression.typeName + "'")
+            return this.anyType()
+        }
+        if !class_info.isStruct() {
+            this.errorAt(expression, "S0071", "类型 '" + expression.typeName +
+                         "' 不是结构体，不能用结构体字面量初始化")
+            return this.anyType()
+        }
+        this.context.setNodeClass(expression.nodeId, class_info)
+        for entry in expression.fields {
+            var field = class_info.findField(entry.name)
+            if field == nil {
+                this.errorAt(entry, "S0072", "结构体 '" + class_info.name +
+                             "' 没有字段 '" + entry.name + "'")
+                continue
+            }
+            var value_type = this.checkExpression(entry.value, field.type)
+            if field.type != nil && !field.type.isAssignableFrom(value_type) {
+                this.errorAt(entry, "S0073", "字段 '" + entry.name + "' 需要 '" +
+                             field.type.name + "'，实际是 '" + value_type.name + "'")
+            }
+        }
+        return this.context.types.classType(class_info, this.emptyTypeArguments())
+    }
+
+    emptyTypeArguments(): Vector<TypeInfo> {
+        var out: Vector<TypeInfo> = []
+        return out
+    }
+
+    checkSizeof(expression: SizeofExpr): TypeInfo {        var empty: Map<string, TypeInfo> = this.context.typeParameters
         var target_type = this.context.types.voidType()
         if this.statementChecker != nil {
             target_type = this.statementChecker.typeResolver.resolveTypeRef(expression.targetType, empty)
@@ -554,6 +597,11 @@ class ExpressionChecker {
         var size = target_type.width
         if target_type.isClassType() && target_type.classInfo != nil {
             size = target_type.classInfo.objectSize
+        }
+        /* 定长数组 T[N]：sizeof 就是 N * sizeof(T)（内联、无对象头） */
+        if target_type.isNativeArray() && target_type.fixedLength >= 0 &&
+           target_type.elementType != nil {
+            size = target_type.fixedLength * target_type.elementType.width
         }
         this.context.setNodeConstant(expression.nodeId, size)
         return this.intType()
@@ -563,6 +611,10 @@ class ExpressionChecker {
         var operand_type = this.checkExpression(expression.operand, nil)
         if !this.isLValue(expression.operand) {
             this.errorAt(expression, "S0035", "取地址需要可寻址的左值")
+        }
+        /* &a（a 是 T[N] / T[]）得到指向首元素的 Ptr<T>，与 C 数组退化一致 */
+        if operand_type.isNativeArray() && operand_type.elementType != nil {
+            return this.context.types.pointerType(operand_type.elementType)
         }
         return this.context.types.pointerType(operand_type)
     }

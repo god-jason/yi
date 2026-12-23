@@ -379,7 +379,14 @@ class DeclParser {
         }
         this.cursor.expectOperator("{", "接口体")
         while !this.cursor.atEnd() && !this.cursor.checkOperator("}") {
-            if this.cursor.matchOperator(";") {
+            if this.cursor.matchOperator(";") || this.cursor.matchOperator(",") {
+                continue
+            }
+            /* 接口聚合：`interface Rect { Shape  Angle }` —— 裸写的接口名表示
+             * 把该接口的方法集并入本接口（与 `interface Rect extends Shape, Angle` 等价）。 */
+            if this.cursor.isIdentifier() && (this.cursor.peek(1) == nil ||
+               !this.cursor.peek(1).isOperator("(")) {
+                declaration.baseInterfaceNames.add(this.cursor.advance().text)
                 continue
             }
             if this.cursor.checkKeyword("function") {
@@ -430,6 +437,26 @@ class DeclParser {
             field.isStatic = modifiers.is_static
             this.applyModifiers(field, modifiers)
             target.fields.add(field)
+            return
+        }
+        /* 字段省略 var：`x: int = 0`（结构体字段按语言规范一律这个写法）。
+         * 方法名后面一定跟 '('，字段名后面一定跟 ':'，用 NEXT 区分即可。 */
+        if token.tag == TokenTag.TtIdentifier && this.cursor.peek(1) != nil &&
+           this.cursor.peek(1).isOperator(":") {
+            var bare_field_token = this.cursor.advance()
+            var bare_field_name = bare_field_token.text
+            this.cursor.expectOperator(":", "字段类型")
+            var bare_field_type = this.typeParser.parseType()
+            var bare_field_initializer: ExprNode = nil
+            if this.cursor.matchOperator("=") {
+                bare_field_initializer = this.exprParser.parseExpression()
+            }
+            var bare_field = new FieldDeclNode(this.locationOf(bare_field_token), bare_field_name,
+                                               bare_field_type, bare_field_initializer)
+            bare_field.isWeak = modifiers.is_weak
+            bare_field.isStatic = modifiers.is_static
+            this.applyModifiers(bare_field, modifiers)
+            target.fields.add(bare_field)
             return
         }
         /* init 构造 */

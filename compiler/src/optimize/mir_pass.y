@@ -135,34 +135,45 @@ function mir_read_registers(instr: MirInstr): Vector<int> {
 }
 
 /* 简化的常量表：只在直线段（两个标签之间）内有效。
- * 跨控制流合流时值可能不同，因此遇到标签必须清空 —— 这是正确性底线。 */
+ * 跨控制流合流时值可能不同，因此遇到标签必须清空 —— 这是正确性底线。
+ *
+ * 失效（forget）与清空（clear）都用"纪元号"实现，不调用 Map.delete：
+ * 阶段 0 的引导编译器把 Map.delete 的参数按原始值传递（与泛型形参的装箱
+ * 约定不一致），用 delete 的代码在 y1 编出来的产物里会踩空指针。纪元号
+ * 方案只有 Map.set/has/取下标，两个阶段的行为都正确。 */
 class MirConstantTable {
     var values: Map<int, int> = new Map<int, int>()
+    var stamps: Map<int, int> = new Map<int, int>()
+    var epoch: int = 1
 
     clear(): void {
-        this.values.clear()
+        this.epoch += 1
     }
 
     set(register: int, value: int): void {
         if register >= 0 {
             this.values.set(register, value)
+            this.stamps.set(register, this.epoch)
         }
     }
 
     has(register: int): bool {
-        return this.values.has(register)
+        if !this.stamps.has(register) {
+            return false
+        }
+        return this.stamps[register] == this.epoch
     }
 
     get(register: int): int {
-        if this.values.has(register) {
+        if this.has(register) {
             return this.values[register]
         }
         return 0
     }
 
     forget(register: int): void {
-        if this.values.has(register) {
-            this.values.delete(register)
+        if this.has(register) {
+            this.stamps.set(register, 0)
         }
     }
 }

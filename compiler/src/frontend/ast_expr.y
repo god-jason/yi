@@ -407,8 +407,25 @@ class MapLiteralExpr extends ExprNode {
     }
 }
 
-class SizeofExpr extends ExprNode {
-    var targetType: TypeRefNode
+/* 结构体字面量：Vec3 { x: 1.0, y: 2.0 }。字段名必须存在且不重复，顺序任意，
+ * 未列出的字段清零（见语言规范 8.3）。语法上靠 "标识符 { 标识符 :" 的形状识别，
+ * 与普通语句块（if x { ... }）区分开。 */
+class StructLiteralExpr extends ExprNode {
+    var typeName: string = ""
+    var fields: Vector<ArgumentNode> = []
+
+    init(location: SourceLocation, type_name: string) {
+        super(location)
+        this.typeName = type_name
+        this.fields = []
+    }
+
+    describe(): string {
+        return "struct_literal"
+    }
+}
+
+class SizeofExpr extends ExprNode {    var targetType: TypeRefNode
 
     init(location: SourceLocation, target_type: TypeRefNode) {
         super(location)

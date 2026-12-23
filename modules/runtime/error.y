@@ -81,3 +81,23 @@ export class Error {
         return new Error(0, text)
     }
 }
+
+/* 语言规范里的内置错误族（§5.3）：catch 子句可以按这些类型筛选。
+ * 都继承 Error 的构造与 message()，kind 字段沿用父类的 8。 */
+export class RuntimeError extends Error {
+}
+
+export class RangeError extends Error {
+}
+
+export class TypeError extends Error {
+}
+
+export class AssertionError extends Error {
+}
+
+export class IOError extends Error {
+}
+
+export class OverflowError extends Error {
+}
