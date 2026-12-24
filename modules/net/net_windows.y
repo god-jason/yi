@@ -89,10 +89,13 @@ export function net_listen(port: int, backlog: int): int {
     if s < 0 {
         return -1
     }
-    /* SO_REUSEADDR = 4（level SOL_SOCKET = 0xFFFF） */
+    /* SO_EXCLUSIVEADDRUSE = -5（level SOL_SOCKET = 0xFFFF），独占端口。
+     * 不能用 SO_REUSEADDR(4)：Windows 上它会允许别的进程强绑已经处于监听
+     * 状态的端口（端口劫持），两个实例都能"监听成功"，看起来像端口没被占用。
+     * 用独占标志后，第二个 bind 会返回 WSAEADDRINUSE，net_listen 返回 -1。 */
     var one = rt_alloc(8)
     *((Ptr<int>)((int)one + 0)) = 1
-    setsockopt(s, 65535, 4, one, 4)
+    setsockopt(s, 65535, -5, one, 4)
     var addr = net_sockaddr("0.0.0.0", port)
     if bind(s, addr, 16) != 0 {
         closesocket(s)

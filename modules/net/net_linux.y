@@ -2,7 +2,7 @@
 // net 模块 —— Linux 实现（原始 socket 系统调用，无 libc）
 //
 // 系统调用号：41 socket  42 connect  43 accept  49 bind  50 listen
-//             44 sendto  45 recvfrom  3 close
+//             44 sendto  45 recvfrom  54 setsockopt  3 close
 // sockaddr_in 与 Windows 版相同（16 字节，大端端口/地址）
 // ============================================================================
 
@@ -62,6 +62,11 @@ export function net_listen(port: int, backlog: int): int {
     if s < 0 {
         return -1
     }
+    /* SO_REUSEADDR = 2（level SOL_SOCKET = 1）：只放行 TIME_WAIT 状态的旧连接，
+     * 不会允许第二个进程同时监听同一端口（与 Windows 的 SO_REUSEADDR 不同）。 */
+    var reuse = rt_alloc(8)
+    *((Ptr<int>)((int)reuse + 0)) = 1
+    rt_sys_call(54, s, 1, 2, reuse, 4, 0)
     var addr = net_sockaddr("0.0.0.0", port)
     if rt_sys_call(49, s, addr, 16, 0, 0, 0) != 0 {
         rt_sys_call(3, s, 0, 0, 0, 0, 0)
