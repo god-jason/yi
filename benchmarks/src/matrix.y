@@ -1,8 +1,11 @@
 // 矩阵乘法 N×N（扁平一维数组），与 matrix.c / matrix.go 算法一致
-function main(): void {
+import "os"
+import "strconv"
+
+function main(): int {
     var n = 180
-    if rt_os_argc() > 1 {
-        n = atoi(rt_os_argv(1))
+    if os.args().length > 0 {
+        n = strconv.parse_int(os.argv(1), 10)
     }
     var total = n * n
     var a: Vector<int> = []
@@ -37,4 +40,5 @@ function main(): void {
         i += 1
     }
     print("RESULT", acc)
+    return 0
 }

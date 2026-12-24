@@ -149,17 +149,22 @@ class Lexer {
         }
     }
 
-    /* 数字：整数或浮点。允许字母（用于 0x 十六进制），与既有编译器一致。 */
+    /* 数字：整数或浮点。允许字母（用于 0x 十六进制），与既有编译器一致。
+     * 浮点还支持指数部分（e/E 后可选 +/- 再跟数字）：没有这一步时
+     * "1.0e-9" 会被切成 "1.0e" 和 "-9"，所有负指数字面量都被静默截断。 */
     scanNumber() {
         var start_line = this.line
         var start_column = this.column
         var start_offset = this.position
         var marker = this.peek(1)
+        var is_radix_literal = false
         if this.peek(0) == '0' && (marker == 'x' || marker == 'X' || marker == 'b' || marker == 'B') {
+            is_radix_literal = true
             this.advance()
             this.advance()
         }
         var has_dot = false
+        var has_exponent = false
         while !this.atEnd() {
             var code = this.peek(0)
             if code == '.' {
@@ -174,6 +179,23 @@ class Lexer {
                 this.advance()
                 continue
             }
+            /* 指数：只有十进制字面量才有（0x1E 的 E 是数字） */
+            if !is_radix_literal && (code == 'e' || code == 'E') {
+                var sign_code = this.peek(1)
+                var digit_code = sign_code
+                if sign_code == '+' || sign_code == '-' {
+                    digit_code = this.peek(2)
+                }
+                if digit_code >= '0' && digit_code <= '9' {
+                    this.advance()
+                    if sign_code == '+' || sign_code == '-' {
+                        this.advance()
+                    }
+                    has_exponent = true
+                    continue
+                }
+                break
+            }
             if (code >= '0' && code <= '9') || (code >= 'a' && code <= 'z') ||
                (code >= 'A' && code <= 'Z') || code == '_' {
                 this.advance()
@@ -182,7 +204,7 @@ class Lexer {
             break
         }
         var literal = this.source.textBetween(start_offset, this.position)
-        if has_dot {
+        if has_dot || has_exponent {
             var token = this.emit(TokenTag.TtFloat, literal, start_line, start_column, start_offset)
             token.floatValue = strconv.parse_float(literal)
         } else {

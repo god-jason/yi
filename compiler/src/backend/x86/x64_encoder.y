@@ -236,12 +236,86 @@ class X64Encoder {
         this.emitModRm(3, dst, src)
     }
 
+    /* sqrtsd dst, src：标量双精度开方（F2 0F 51 /r） */
+    sqrtScalar(dst: int, src: int) {
+        this.emitByte(0xF2)
+        this.emitRex(0, dst, src)
+        this.emitByte(0x0F)
+        this.emitByte(0x51)
+        this.emitModRm(3, dst, src)
+    }
+
     /* ucomisd dst, src：设置 CF/ZF/PF（用无符号条件码读取结果） */
     ucomisd(dst: int, src: int) {
         this.emitByte(0x66)
         this.emitRex(0, dst, src)
         this.emitByte(0x0F)
         this.emitByte(0x2E)
+        this.emitModRm(3, dst, src)
+    }
+
+    /* andpd dst, src：按位与（清符号位即 fabs，66 0F 54 /r） */
+    andpd(dst: int, src: int) {
+        this.emitByte(0x66)
+        this.emitRex(0, dst, src)
+        this.emitByte(0x0F)
+        this.emitByte(0x54)
+        this.emitModRm(3, dst, src)
+    }
+
+    /* roundsd dst, src, mode：SSE4.1 舍入（66 0F 3A 0B /r ib）
+     * mode：0=就近取偶 1=向下取整(floor) 2=向上取整(ceil) 3=截断 */
+    roundsdScalar(dst: int, src: int, mode: int) {
+        this.emitByte(0x66)
+        this.emitRex(0, dst, src)
+        this.emitByte(0x0F)
+        this.emitByte(0x3A)
+        this.emitByte(0x0B)
+        this.emitModRm(3, dst, src)
+        this.emitByte(mode)
+    }
+
+    /* minsd / maxsd dst, src（F2 0F 5D / 5F /r） */
+    minScalar(dst: int, src: int) {
+        this.emitByte(0xF2)
+        this.emitRex(0, dst, src)
+        this.emitByte(0x0F)
+        this.emitByte(0x5D)
+        this.emitModRm(3, dst, src)
+    }
+
+    maxScalar(dst: int, src: int) {
+        this.emitByte(0xF2)
+        this.emitRex(0, dst, src)
+        this.emitByte(0x0F)
+        this.emitByte(0x5F)
+        this.emitModRm(3, dst, src)
+    }
+
+    /* movq xmm, reg64：把通用寄存器的位模式搬进 xmm（66 REX.W 0F 6E /r） */
+    movqXmmReg(xmm: int, reg: int) {
+        this.emitByte(0x66)
+        this.emitRex(1, xmm, reg)
+        this.emitByte(0x0F)
+        this.emitByte(0x6E)
+        this.emitModRm(3, xmm, reg)
+    }
+
+    /* movq reg64, xmm：把 xmm 的位模式搬进通用寄存器（66 REX.W 0F 7E /r） */
+    movqRegXmm(reg: int, xmm: int) {
+        this.emitByte(0x66)
+        this.emitRex(1, xmm, reg)
+        this.emitByte(0x0F)
+        this.emitByte(0x7E)
+        this.emitModRm(3, xmm, reg)
+    }
+
+    /* movapd dst, src：xmm 之间的 128 位复制（66 0F 28 /r） */
+    movapdXmm(dst: int, src: int) {
+        this.emitByte(0x66)
+        this.emitRex(0, dst, src)
+        this.emitByte(0x0F)
+        this.emitByte(0x28)
         this.emitModRm(3, dst, src)
     }
 
@@ -335,6 +409,22 @@ class X64Encoder {
         this.emitRex(1, 0, reg)
         this.emitByte(0xC1)
         this.emitModRm(3, 4, reg)
+        this.emitByte(amount)
+    }
+
+    /* shr reg, imm8（逻辑右移，C1 /5） */
+    shrRegImm(reg: int, amount: int) {
+        this.emitRex(1, 0, reg)
+        this.emitByte(0xC1)
+        this.emitModRm(3, 5, reg)
+        this.emitByte(amount)
+    }
+
+    /* sar reg, imm8（算术右移，C1 /7） */
+    sarRegImm(reg: int, amount: int) {
+        this.emitRex(1, 0, reg)
+        this.emitByte(0xC1)
+        this.emitModRm(3, 7, reg)
         this.emitByte(amount)
     }
 

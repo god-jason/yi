@@ -1,5 +1,8 @@
 // 快速排序（递归 + 下标读写，与 sort.c / sort.go 算法一致）
-function qsort2(a: Vector<int>, lo: int, hi: int): void {
+import "os"
+import "strconv"
+
+function qsort2(a: Vector<int>, lo: int, hi: int) {
     if lo >= hi {
         return
     }
@@ -25,10 +28,10 @@ function qsort2(a: Vector<int>, lo: int, hi: int): void {
     qsort2(a, i, hi)
 }
 
-function main(): void {
+function main(): int {
     var n = 200000
-    if rt_os_argc() > 1 {
-        n = atoi(rt_os_argv(1))
+    if os.args().length > 0 {
+        n = strconv.parse_int(os.argv(1), 10)
     }
     var a: Vector<int> = []
     var seed = 12345
@@ -46,4 +49,5 @@ function main(): void {
         i += 1000
     }
     print("RESULT", sum + a[0] + a[n - 1])
+    return 0
 }

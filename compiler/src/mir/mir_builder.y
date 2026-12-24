@@ -3694,6 +3694,64 @@ class MirBuilder {
         return this.lowerExpression(member.receiver)
     }
 
+    /* math 里的纯浮点函数：x64 上改写成内建符号，后端直接展开成 SSE 指令
+     * （sqrt/fabs/floor/ceil/round/clamp 是单条指令；exp/log/sin/cos 是
+     * 「硬件指令 + 多项式」的整段内联，无函数调用）。其余架构保留调用
+     * modules/math 的 YI 实现——那些后端还没有浮点算术。
+     * 返回空串表示"不替换"。 */
+    hardwareIntrinsicSymbol(callee_symbol: Symbol, arguments: Vector<int>): string {
+        if this.context.target == nil || this.context.target.arch != "x64" {
+            return ""
+        }
+        if callee_symbol.packageName != "math" || callee_symbol.type == nil ||
+           !callee_symbol.type.isFunction() {
+            return ""
+        }
+        var parameter_types = callee_symbol.type.parameterTypes
+        if parameter_types.length == 0 || parameter_types.length != arguments.length {
+            return ""
+        }
+        var index = 0
+        while index < parameter_types.length {
+            if !parameter_types[index].isFloat() {
+                return ""
+            }
+            index += 1
+        }
+        var name = callee_symbol.name
+        if name == "sqrt" {
+            return "__builtin_sqrt"
+        }
+        if name == "exp" {
+            return "__builtin_exp"
+        }
+        if name == "log" {
+            return "__builtin_log"
+        }
+        if name == "sin" {
+            return "__builtin_sin"
+        }
+        if name == "cos" {
+            return "__builtin_cos"
+        }
+        if name == "fabs" {
+            return "__builtin_fabs"
+        }
+        if name == "floor" {
+            return "__builtin_floor"
+        }
+        if name == "ceil" {
+            return "__builtin_ceil"
+        }
+        if name == "round" {
+            return "__builtin_round"
+        }
+        if name == "clamp" && parameter_types.length == 3 {
+            return "__builtin_clamp"
+        }
+        return ""
+    }
+
     /* 直接函数调用：实参求值 + MoCall（extern 直接写外部名字）。 */
     emitFunctionCall(expression: CallExpr, callee_symbol: Symbol): int {
         var arguments: Vector<int> = []
@@ -3849,7 +3907,10 @@ class MirBuilder {
             arguments.push(multi_buffer)
         }
         call.arguments = arguments
-        if callee_is_extern {
+        var intrinsic_symbol = this.hardwareIntrinsicSymbol(callee_symbol, arguments)
+        if intrinsic_symbol.length > 0 {
+            call.symbol = intrinsic_symbol
+        } else if callee_is_extern {
             call.symbol = callee_symbol.name
         } else {
             call.symbol = mir_function_symbol_of(callee_symbol)

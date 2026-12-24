@@ -1,8 +1,11 @@
 // 字符串构造与字符访问（与 string.c / string.go 算法一致）
-function main(): void {
+import "os"
+import "strconv"
+
+function main(): int {
     var n = 200000
-    if rt_os_argc() > 1 {
-        n = atoi(rt_os_argv(1))
+    if os.args().length > 0 {
+        n = strconv.parse_int(os.argv(1), 10)
     }
     var acc = 0
     var i = 0
@@ -12,4 +15,5 @@ function main(): void {
         i += 1
     }
     print("RESULT", acc)
+    return 0
 }

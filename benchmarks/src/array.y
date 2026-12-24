@@ -1,8 +1,11 @@
 // 动态数组：追加、步长遍历、按索引随机读写（与 array.c / array.go 算法一致）
-function main(): void {
+import "os"
+import "strconv"
+
+function main(): int {
     var n = 2000000
-    if rt_os_argc() > 1 {
-        n = atoi(rt_os_argv(1))
+    if os.args().length > 0 {
+        n = strconv.parse_int(os.argv(1), 10)
     }
     var a: int[] = new int[](n)
     var i = 0
@@ -25,4 +28,5 @@ function main(): void {
         j += 1
     }
     print("RESULT", sum + a[0] + a[n - 1])
+    return 0
 }

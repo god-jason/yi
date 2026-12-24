@@ -1,8 +1,11 @@
 // 字符串键哈希表：构造键 + 插入 + 查找，与 hashstr.c / hashstr.go 算法一致
-function main(): void {
+import "os"
+import "strconv"
+
+function main(): int {
     var n = 200000
-    if rt_os_argc() > 1 {
-        n = atoi(rt_os_argv(1))
+    if os.args().length > 0 {
+        n = strconv.parse_int(os.argv(1), 10)
     }
     var m = new Map<string, int>()
     var i = 0
@@ -19,5 +22,6 @@ function main(): void {
         }
         i += 1
     }
-    print("RESULT", sum + m.size)
+    print("RESULT", sum + m.size())
+    return 0
 }

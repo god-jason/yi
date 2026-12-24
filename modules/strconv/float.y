@@ -243,10 +243,17 @@ export function format_float_g(v: float64): string {
         }
         var e2 = k
         if e2 < 10 {
+            /* 至少两位指数（与 %g 一致） */
             *((Ptr<byte>)((int)buf + o)) = '0'
             o += 1
+            o = mem_put_num(buf, o, e2, 1)
+        } else if e2 >= 100 {
+            /* 三位指数（1e+307）：mem_put_num 按固定宽度输出，必须给足 3 位，
+             * 否则百位会被丢掉（曾输出成 07） */
+            o = mem_put_num(buf, o, e2, 3)
+        } else {
+            o = mem_put_num(buf, o, e2, 2)
         }
-        o = mem_put_num(buf, o, e2, 2)
         return fmt_finish(buf, dig, o)
     }
     if k >= 0 {

@@ -1,8 +1,11 @@
 // 埃氏筛：字节标记表 + 素数计数与求和，与 sieve.c / sieve.go 算法一致
-function main(): void {
+import "os"
+import "strconv"
+
+function main(): int {
     var n = 10000000
-    if rt_os_argc() > 1 {
-        n = atoi(rt_os_argv(1))
+    if os.args().length > 0 {
+        n = strconv.parse_int(os.argv(1), 10)
     }
     var f = new Buffer()
     f.resize(n + 1)
@@ -22,4 +25,5 @@ function main(): void {
         i += 1
     }
     print("RESULT", cnt * 1000000000000 + sum)
+    return 0
 }

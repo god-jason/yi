@@ -1,8 +1,11 @@
 // 整数算术循环：与 loop.c / loop.go 算法一致
-function main(): void {
+import "os"
+import "strconv"
+
+function main(): int {
     var n = 20000000
-    if rt_os_argc() > 1 {
-        n = atoi(rt_os_argv(1))
+    if os.args().length > 0 {
+        n = strconv.parse_int(os.argv(1), 10)
     }
     var i = 0
     var acc = 0
@@ -11,4 +14,5 @@ function main(): void {
         i += 1
     }
     print("RESULT", acc)
+    return 0
 }

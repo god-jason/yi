@@ -839,6 +839,46 @@ class X64CodeGenerator implements MirCodeGenerator {
             this.emitBuiltinPrint(instr)
             return
         }
+        if instr.symbol == "__builtin_sqrt" {
+            this.emitBuiltinSqrt(instr)
+            return
+        }
+        if instr.symbol == "__builtin_fabs" {
+            this.emitBuiltinFabs(instr)
+            return
+        }
+        if instr.symbol == "__builtin_floor" {
+            this.emitBuiltinRound(instr, 1)
+            return
+        }
+        if instr.symbol == "__builtin_ceil" {
+            this.emitBuiltinRound(instr, 2)
+            return
+        }
+        if instr.symbol == "__builtin_round" {
+            this.emitBuiltinHalfUp(instr)
+            return
+        }
+        if instr.symbol == "__builtin_clamp" {
+            this.emitBuiltinClamp(instr)
+            return
+        }
+        if instr.symbol == "__builtin_exp" {
+            this.emitBuiltinExp(instr)
+            return
+        }
+        if instr.symbol == "__builtin_log" {
+            this.emitBuiltinLog(instr)
+            return
+        }
+        if instr.symbol == "__builtin_sin" {
+            this.emitBuiltinSinCos(instr, 0)
+            return
+        }
+        if instr.symbol == "__builtin_cos" {
+            this.emitBuiltinSinCos(instr, 1)
+            return
+        }
         /* 前 4 个实参走寄存器，其余按 Win64 约定压到栈上（[rsp+32] 起）。 */
         var stack_count = instr.arguments.length - 4
         var stack_bytes = 0
@@ -941,6 +981,292 @@ class X64CodeGenerator implements MirCodeGenerator {
         this.loadTo(instr.dest, REG_RCX)
         this.encoder.storeRegToRegDisp(REG_RCX, REG_RAX, 48)
     }
+
+    /* 内建开方：一条 SSE2 指令（sqrtsd）替代 math.sqrt 的 40 轮牛顿迭代。
+     * 浮点 vreg 在 builder 里一律强制溢出，实参与结果都直接是栈槽，
+     * 因此不需要走通用寄存器传参：xmm0 读槽 → 开方 → 写槽。 */
+    emitBuiltinSqrt(instr: MirInstr) {
+        var argument = 0
+        if instr.arguments.length > 0 {
+            argument = instr.arguments[0]
+        }
+        this.encoder.loadXmmFromStack(0, this.slotFor(argument))
+        this.encoder.sqrtScalar(0, 0)
+        if instr.dest >= 0 {
+            this.encoder.storeXmmToStack(this.slotFor(instr.dest), 0)
+        }
+    }
+
+    /* 内建 fabs：清符号位（andpd + 0x7FFF…FF 掩码），无分支也不改变 NaN。 */
+    emitBuiltinFabs(instr: MirInstr) {
+        this.encoder.loadXmmFromStack(0, this.slotFor(instr.arguments[0]))
+        this.encoder.movRegImm(REG_RAX, 1)
+        this.encoder.shlRegImm(REG_RAX, 63)
+        this.encoder.notReg(REG_RAX)
+        this.encoder.movqXmmReg(1, REG_RAX)
+        this.encoder.andpd(0, 1)
+        if instr.dest >= 0 {
+            this.encoder.storeXmmToStack(this.slotFor(instr.dest), 0)
+        }
+    }
+
+    /* 内建 floor / ceil：一条 SSE4.1 的 roundsd（mode 1=向下、2=向上）。
+     * 与 YI 实现的差别只在 -0.0 的符号位（roundsd 保留，截断实现会丢掉）。 */
+    emitBuiltinRound(instr: MirInstr, mode: int) {
+        this.encoder.loadXmmFromStack(0, this.slotFor(instr.arguments[0]))
+        this.encoder.roundsdScalar(0, 0, mode)
+        if instr.dest >= 0 {
+            this.encoder.storeXmmToStack(this.slotFor(instr.dest), 0)
+        }
+    }
+
+    /* 内建 round：与 YI 实现完全一致（floor(v + 0.5)），只是把常量 0.5
+     * 直接放在 xmm1 里，省掉一次函数调用。 */
+    emitBuiltinHalfUp(instr: MirInstr) {
+        this.encoder.loadXmmFromStack(0, this.slotFor(instr.arguments[0]))
+        this.encoder.movRegImm(REG_RAX, 0x3FE0000000000000)
+        this.encoder.movqXmmReg(1, REG_RAX)
+        this.encoder.sseArith(0x58, 0, 1)
+        this.encoder.roundsdScalar(0, 0, 1)
+        if instr.dest >= 0 {
+            this.encoder.storeXmmToStack(this.slotFor(instr.dest), 0)
+        }
+    }
+
+    /* 内建 clamp(v, lo, hi)：maxsd + minsd 两条指令，顺序与 YI 实现一致
+     * （先抬到 lo，再压到 hi）。 */
+    emitBuiltinClamp(instr: MirInstr) {
+        if instr.arguments.length < 3 {
+            this.backendError("__builtin_clamp 缺少实参")
+            return
+        }
+        this.encoder.loadXmmFromStack(0, this.slotFor(instr.arguments[0]))
+        this.encoder.loadXmmFromStack(1, this.slotFor(instr.arguments[1]))
+        this.encoder.maxScalar(0, 1)
+        this.encoder.loadXmmFromStack(1, this.slotFor(instr.arguments[2]))
+        this.encoder.minScalar(0, 1)
+        if instr.dest >= 0 {
+            this.encoder.storeXmmToStack(this.slotFor(instr.dest), 0)
+        }
+    }
+
+    /* 装载 double 常量到指定 xmm：mov r11, imm64 + movq xmm, r11。
+     * 不走数据段是为了不引入重定位；R11 是易失寄存器，代码生成从不把
+     * 浮点 vreg 分配给它，因此可以随便当临时用。 */
+    loadXmmConst(xmm: int, value: float64) {
+        this.encoder.movRegImm(REG_R11, strconv.f64_bits(value))
+        this.encoder.movqXmmReg(xmm, REG_R11)
+    }
+
+    /* 内建 exp：归约 n=round(x/ln2) + 12 项霍纳 + 位拼 2^n，
+     * 与 modules/math 的算法同源，但全程在 xmm 里循环展开，没有调用/栈槽往返。 */
+    emitBuiltinExp(instr: MirInstr) {
+        this.encoder.loadXmmFromStack(0, this.slotFor(instr.arguments[0]))
+        /* 饱和处理：上界钳到 exp 可表示的最大自变量，下界钳到次正规的下溢点 */
+        this.loadXmmConst(1, 709.782712893384)
+        this.encoder.minScalar(0, 1)
+        this.loadXmmConst(1, -745.1332191019411)
+        this.encoder.maxScalar(0, 1)
+        this.encoder.movapdXmm(2, 0)
+        this.loadXmmConst(1, 1.4426950408889634)
+        this.encoder.sseArith(0x59, 2, 1)
+        this.encoder.roundsdScalar(2, 2, 0)
+        this.loadXmmConst(1, 1023.0)
+        this.encoder.minScalar(2, 1)
+        this.loadXmmConst(1, 0.6931471805599453)
+        this.encoder.sseArith(0x59, 1, 2)
+        this.encoder.sseArith(0x5C, 0, 1)
+        /* 霍纳求 e^r：p = c12·r + c11 … + c1·r + 1.0（c1 再乘一次 r 得常数项） */
+        this.loadXmmConst(1, 2.0876756987868099e-09)
+        this.hornerStep(1, 0, 2.5052108385441719e-08)
+        this.hornerStep(1, 0, 2.7557319223985891e-07)
+        this.hornerStep(1, 0, 2.7557319223985889e-06)
+        this.hornerStep(1, 0, 2.4801587301587301e-05)
+        this.hornerStep(1, 0, 1.9841269841269841e-04)
+        this.hornerStep(1, 0, 1.3888888888888889e-03)
+        this.hornerStep(1, 0, 8.3333333333333332e-03)
+        this.hornerStep(1, 0, 4.1666666666666664e-02)
+        this.hornerStep(1, 0, 1.6666666666666666e-01)
+        this.hornerStep(1, 0, 0.5)
+        this.hornerStep(1, 0, 1.0)
+        this.hornerStep(1, 0, 1.0)
+        /* 2^n：拆成两个都在规格化范围内的因子（避免 2^1024 溢出 / 次正规） */
+        this.encoder.floatToInt(REG_RAX, 2)
+        this.encoder.movRegReg(REG_RCX, REG_RAX)
+        this.encoder.sarRegImm(REG_RCX, 1)
+        this.encoder.subRegReg(REG_RAX, REG_RCX)
+        this.encoder.addRegImm(REG_RCX, 1023)
+        this.encoder.shlRegImm(REG_RCX, 52)
+        this.encoder.movqXmmReg(3, REG_RCX)
+        this.encoder.addRegImm(REG_RAX, 1023)
+        this.encoder.shlRegImm(REG_RAX, 52)
+        this.encoder.movqXmmReg(4, REG_RAX)
+        this.encoder.sseArith(0x59, 1, 3)
+        this.encoder.sseArith(0x59, 1, 4)
+        if instr.dest >= 0 {
+            this.encoder.storeXmmToStack(this.slotFor(instr.dest), 1)
+        }
+    }
+
+    /* p = p * r + c（r 在 xmm 里，c 是立即数常量） */
+    hornerStep(p: int, r: int, c: float64) {
+        this.encoder.sseArith(0x59, p, r)
+        this.loadXmmConst(6, c)
+        this.encoder.sseArith(0x58, p, 6)
+    }
+
+    /* 内建 log：位提取指数/尾数 → atanh 多项式 → k·ln2（高/低两段）。
+     * 次正规输入走一次"放大 2^54 后重新提取"的分支。 */
+    emitBuiltinLog(instr: MirInstr) {
+        var skip_label = this.allocLabel()
+        this.encoder.loadXmmFromStack(0, this.slotFor(instr.arguments[0]))
+        this.encoder.movqRegXmm(REG_RAX, 0)
+        this.encoder.movRegReg(REG_RCX, REG_RAX)
+        this.encoder.shrRegImm(REG_RCX, 52)
+        this.encoder.andRegImm(REG_RCX, 2047)
+        this.encoder.movRegImm(REG_R8, 0)
+        this.encoder.testReg(REG_RCX)
+        this.encoder.jcc(CC_NE, skip_label)
+        /* 次正规（指数位为 0）：乘 2^54 变成规格化数，指数补偿 -54 */
+        this.loadXmmConst(1, 18014398509481984.0)
+        this.encoder.sseArith(0x59, 0, 1)
+        this.encoder.movqRegXmm(REG_RAX, 0)
+        this.encoder.movRegReg(REG_RCX, REG_RAX)
+        this.encoder.shrRegImm(REG_RCX, 52)
+        this.encoder.andRegImm(REG_RCX, 2047)
+        this.encoder.movRegImm(REG_R8, 54)
+        this.emitter.labels.set(skip_label, this.emitter.position())
+        /* m = (bits 的尾数位) | 1.0 的指数位 —— 把 x 归约到 [1,2) */
+        this.encoder.movRegImm(REG_RDX, 4503599627370495)
+        this.encoder.andRegReg(REG_RAX, REG_RDX)
+        this.encoder.movRegImm(REG_RDX, 4607182418800017408)
+        this.encoder.orRegReg(REG_RAX, REG_RDX)
+        this.encoder.movqXmmReg(1, REG_RAX)
+        this.loadXmmConst(7, 1.0)
+        this.encoder.sseArith(0x5C, 1, 7)
+        this.encoder.movapdXmm(2, 1)
+        this.loadXmmConst(7, 2.0)
+        this.encoder.sseArith(0x58, 2, 7)
+        this.encoder.movapdXmm(3, 1)
+        this.encoder.sseArith(0x5E, 3, 2)
+        this.encoder.movapdXmm(4, 3)
+        this.encoder.sseArith(0x59, 4, 3)
+        this.encoder.movapdXmm(5, 4)
+        this.encoder.sseArith(0x59, 5, 4)
+        /* t1 = w*(Lg2 + w*(Lg4 + w*Lg6)) */
+        this.loadXmmConst(7, 1.5313837699209373e-01)
+        this.encoder.sseArith(0x59, 7, 5)
+        this.loadXmmConst(6, 2.2222198432149784e-01)
+        this.encoder.sseArith(0x58, 7, 6)
+        this.encoder.sseArith(0x59, 7, 5)
+        this.loadXmmConst(6, 3.9999999999409419e-01)
+        this.encoder.sseArith(0x58, 7, 6)
+        this.encoder.sseArith(0x59, 7, 5)
+        /* t2 = z*(Lg1 + w*(Lg3 + w*(Lg5 + w*Lg7))) */
+        this.loadXmmConst(0, 1.4798198605116586e-01)
+        this.encoder.sseArith(0x59, 0, 5)
+        this.loadXmmConst(6, 1.8183572161618050e-01)
+        this.encoder.sseArith(0x58, 0, 6)
+        this.encoder.sseArith(0x59, 0, 5)
+        this.loadXmmConst(6, 2.8571428743662391e-01)
+        this.encoder.sseArith(0x58, 0, 6)
+        this.encoder.sseArith(0x59, 0, 5)
+        this.loadXmmConst(6, 6.6666666666667351e-01)
+        this.encoder.sseArith(0x58, 0, 6)
+        this.encoder.sseArith(0x59, 0, 4)
+        this.encoder.sseArith(0x58, 0, 7)
+        /* hfsq = 0.5*f*f，s 在 xmm3 */
+        this.loadXmmConst(5, 0.5)
+        this.encoder.sseArith(0x59, 5, 1)
+        this.encoder.sseArith(0x59, 5, 1)
+        this.encoder.movapdXmm(6, 5)
+        this.encoder.sseArith(0x58, 6, 0)
+        this.encoder.sseArith(0x59, 6, 3)
+        /* k = e - 1023 - 补偿；kd = (double)k */
+        this.encoder.addRegImm(REG_RCX, -1023)
+        this.encoder.subRegReg(REG_RCX, REG_R8)
+        this.encoder.intToFloat(7, REG_RCX)
+        this.loadXmmConst(2, 1.9082149292705877e-10)
+        this.encoder.sseArith(0x59, 2, 7)
+        this.encoder.sseArith(0x58, 6, 2)
+        this.encoder.sseArith(0x5C, 5, 6)
+        this.encoder.sseArith(0x5C, 5, 1)
+        this.loadXmmConst(2, 6.9314718036912382e-01)
+        this.encoder.sseArith(0x59, 2, 7)
+        this.encoder.sseArith(0x5C, 2, 5)
+        if instr.dest >= 0 {
+            this.encoder.storeXmmToStack(this.slotFor(instr.dest), 2)
+        }
+    }
+
+    /* 内建 sin / cos：π/2 归约 + sin/cos 两条多项式都算出来再按象限混合，
+     * 全程无跳转（象限用整数位选值 + 符号位异或）。shift=0 是 sin，1 是 cos。 */
+    emitBuiltinSinCos(instr: MirInstr, shift: int) {
+        this.encoder.loadXmmFromStack(0, this.slotFor(instr.arguments[0]))
+        this.loadXmmConst(1, 1.0e15)
+        this.encoder.minScalar(0, 1)
+        this.loadXmmConst(1, -1.0e15)
+        this.encoder.maxScalar(0, 1)
+        this.encoder.movapdXmm(2, 0)
+        this.loadXmmConst(1, 0.6366197723675814)
+        this.encoder.sseArith(0x59, 2, 1)
+        this.encoder.roundsdScalar(2, 2, 0)
+        this.loadXmmConst(1, 1.5707963267341256)
+        this.encoder.sseArith(0x59, 1, 2)
+        this.encoder.sseArith(0x5C, 0, 1)
+        this.loadXmmConst(1, 6.0771005065061922e-11)
+        this.encoder.sseArith(0x59, 1, 2)
+        this.encoder.sseArith(0x5C, 0, 1)
+        this.encoder.floatToInt(REG_RAX, 2)
+        this.encoder.addRegImm(REG_RAX, shift)
+        this.encoder.andRegImm(REG_RAX, 3)
+        this.encoder.movapdXmm(4, 0)
+        this.encoder.sseArith(0x59, 4, 0)
+        /* sin(r) = r + r·z·P(z) */
+        this.loadXmmConst(1, 1.5896909952115501e-10)
+        this.hornerStep(1, 4, -2.5050760253406863e-08)
+        this.hornerStep(1, 4, 2.7557313707070068e-06)
+        this.hornerStep(1, 4, -1.9841269829857949e-04)
+        this.hornerStep(1, 4, 8.3333333333224895e-03)
+        this.hornerStep(1, 4, -1.6666666666666632e-01)
+        this.encoder.movapdXmm(3, 0)
+        this.encoder.sseArith(0x59, 3, 4)
+        this.encoder.sseArith(0x59, 3, 1)
+        this.encoder.sseArith(0x58, 3, 0)
+        /* cos(r) = 1 - z/2 + z²·Q(z) */
+        this.loadXmmConst(5, -1.1359647557788195e-11)
+        this.hornerStep(5, 4, 2.0875723212981748e-09)
+        this.hornerStep(5, 4, -2.7557314351390663e-07)
+        this.hornerStep(5, 4, 2.4801587289476729e-05)
+        this.hornerStep(5, 4, -1.3888888888874110e-03)
+        this.hornerStep(5, 4, 4.1666666666666602e-02)
+        this.encoder.movapdXmm(6, 4)
+        this.encoder.sseArith(0x59, 6, 4)
+        this.encoder.sseArith(0x59, 6, 5)
+        this.loadXmmConst(1, 1.0)
+        this.loadXmmConst(2, 0.5)
+        this.encoder.sseArith(0x59, 2, 4)
+        this.encoder.sseArith(0x5C, 1, 2)
+        this.encoder.sseArith(0x58, 1, 6)
+        /* 按象限混合：j 偶取 sin，j 奇取 cos；j≥2 再翻符号 */
+        this.encoder.movRegReg(REG_RDX, REG_RAX)
+        this.encoder.andRegImm(REG_RDX, 1)
+        this.encoder.intToFloat(6, REG_RDX)
+        this.encoder.movapdXmm(2, 1)
+        this.encoder.sseArith(0x5C, 2, 3)
+        this.encoder.sseArith(0x59, 2, 6)
+        this.encoder.sseArith(0x58, 2, 3)
+        this.encoder.movRegReg(REG_RDX, REG_RAX)
+        this.encoder.andRegImm(REG_RDX, 2)
+        this.encoder.shlRegImm(REG_RDX, 62)
+        this.encoder.movqRegXmm(REG_RCX, 2)
+        this.encoder.xorRegReg(REG_RCX, REG_RDX)
+        this.encoder.movqXmmReg(2, REG_RCX)
+        if instr.dest >= 0 {
+            this.encoder.storeXmmToStack(this.slotFor(instr.dest), 2)
+        }
+    }
+
 
     /* 内建输出：逐个字符串 puts，空格分隔；println 末尾补换行。
      * 字符串在 MIR 里就是 C 字符串指针（ConstString 生成的数据标签）。 */

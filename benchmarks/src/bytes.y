@@ -1,8 +1,11 @@
 // 字节缓冲：逐字节写入 + 32 位小端读取，与 bytes.c / bytes.go 算法一致
-function main(): void {
+import "os"
+import "strconv"
+
+function main(): int {
     var n = 6000000
-    if rt_os_argc() > 1 {
-        n = atoi(rt_os_argv(1))
+    if os.args().length > 0 {
+        n = strconv.parse_int(os.argv(1), 10)
     }
     var b = new Buffer()
     b.resize(n)
@@ -18,4 +21,5 @@ function main(): void {
         i += 4
     }
     print("RESULT", sum + b.getUint8(0) + b.getUint8(n - 1))
+    return 0
 }

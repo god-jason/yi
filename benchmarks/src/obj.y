@@ -1,4 +1,7 @@
 // 对象分配 + 接口派发（每个对象一次面积调用），与 obj.c / obj.go 算法一致
+import "os"
+import "strconv"
+
 interface Shape {
     function area(): int
 }
@@ -43,10 +46,10 @@ class Sq implements Shape {
     }
 }
 
-function main(): void {
+function main(): int {
     var n = 1000000
-    if rt_os_argc() > 1 {
-        n = atoi(rt_os_argv(1))
+    if os.args().length > 0 {
+        n = strconv.parse_int(os.argv(1), 10)
     }
     var acc = 0
     var i = 0
@@ -64,4 +67,5 @@ function main(): void {
         i += 1
     }
     print("RESULT", acc)
+    return 0
 }
