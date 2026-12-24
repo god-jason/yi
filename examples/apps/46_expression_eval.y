@@ -9,7 +9,7 @@ class Parser2 {
     var pos: int = 0
     var failed: bool = false
 
-    tokenize(text: string): void {
+    tokenize(text: string) {
         this.toks = []
         this.pos = 0
         this.failed = false
@@ -23,7 +23,7 @@ class Parser2 {
             }
             if ch == "+" || ch == "-" || ch == "*" || ch == "/" ||
                ch == "(" || ch == ")" {
-                this.toks.add(ch)
+                this.toks.push(ch)
                 i += 1
                 continue
             }
@@ -37,7 +37,7 @@ class Parser2 {
                         break
                     }
                 }
-                this.toks.add(text.substring(start, i - start))
+                this.toks.push(text.substring(start, i - start))
                 continue
             }
             this.failed = true
@@ -62,7 +62,7 @@ class Parser2 {
         return t == s
     }
 
-    parseExpr(): float {
+    parseExpr(): float64 {
         var left = this.parseTerm()
         while this.peek() == "+" || this.peek() == "-" {
             var op = this.next()
@@ -76,7 +76,7 @@ class Parser2 {
         return left
     }
 
-    parseTerm(): float {
+    parseTerm(): float64 {
         var left = this.parseUnary()
         while this.peek() == "*" || this.peek() == "/" {
             var op = this.next()
@@ -94,7 +94,7 @@ class Parser2 {
         return left
     }
 
-    parseUnary(): float {
+    parseUnary(): float64 {
         if this.peek() == "-" {
             this.next()
             return 0.0 - this.parseUnary()
@@ -102,7 +102,7 @@ class Parser2 {
         return this.parsePrimary()
     }
 
-    parsePrimary(): float {
+    parsePrimary(): float64 {
         var t = this.next()
         if t == "(" {
             var v = this.parseExpr()
@@ -120,7 +120,7 @@ class Parser2 {
         return strconv.parse_float(t)
     }
 
-    eval(text: string): float {
+    eval(text: string): float64 {
         this.tokenize(text)
         if this.failed {
             return 0.0
@@ -133,7 +133,7 @@ class Parser2 {
     }
 }
 
-function main(): void {
+function main() {
     var p = new Parser2()
     var exprs: string[] = ["1+2*3", "(1+2)*3", "10/4", "-3+10", "2*(3+(4-1))",
                                 "1/0", "1+", "abc", "((1+2)"]

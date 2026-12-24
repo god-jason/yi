@@ -17,7 +17,7 @@ export var g_none_out_cap: int = 0
 export var g_none_exit_code: int = 0
 
 /* 覆盖堆区间（必须在任何分配之前调用） */
-export function none_set_heap(start: int, end: int): void {
+export function none_set_heap(start: int, end: int) {
     g_none_heap = start
     g_none_heap_end = end
 }
@@ -35,7 +35,7 @@ export function none_exit_code(): int {
     return g_none_exit_code
 }
 
-export function plat_init(): void {
+export function plat_init() {
 }
 
 /* 分配：16 字节对齐的 bump 分配；耗尽返回 0（由 rt_alloc 停机） */
@@ -52,7 +52,7 @@ export function alloc(n: int): int {
     return p
 }
 
-export function free(p: int): void {
+export function free(p: int) {
 }
 
 /* 输出：追加到内存缓冲（首次 4 KiB，不足则翻倍），返回追加的字节数 */
@@ -93,15 +93,15 @@ export function read(fd: int, buf: int, n: int): int {
 }
 
 /* 停机：记录退出码后原地自旋（入口桩随后会 hlt） */
-export function exit(code: int): void {
+export function exit(code: int) {
     g_none_exit_code = code
     while true {
         g_none_exit_code = code
     }
 }
 
-export function heap_lock(): void {
+export function heap_lock() {
 }
 
-export function heap_unlock(): void {
+export function heap_unlock() {
 }

@@ -22,7 +22,7 @@ const MAX_SECONDS = 60
 const CHUNK = 4096
 
 /* 回显一条连接：读到对端关闭为止（read 返回 0），再关闭连接 */
-function echoLoop(st: net.NetStream): void {
+function echoLoop(st: net.NetStream) {
     var buf = bytes.empty(CHUNK)
     while true {
         var n = st.read(buf)
@@ -37,7 +37,7 @@ function echoLoop(st: net.NetStream): void {
     st.close()
 }
 
-function main(): void {
+function main() {
     var port = 7000
     if os.argc() > 1 {
         var p = strconv.atoi(os.argv(1))
@@ -54,7 +54,7 @@ function main(): void {
           (string)MAX_SECONDS + " 秒")
 
     /* 看门狗：到点直接退出进程（主线程此刻可能正阻塞在 accept 上） */
-    thread.Thread.start(function(): void {
+    thread.Thread.start(function() {
         os.sleep(MAX_SECONDS * 1000)
         print("echo-server: 已到 " + (string)MAX_SECONDS + " 秒上限，退出")
         os.exit(0)

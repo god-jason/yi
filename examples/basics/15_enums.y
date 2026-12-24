@@ -44,7 +44,7 @@ function statusText(s: Status): string {
     return text
 }
 
-function main(): void {
+function main() {
     print("Red=" + (string)Color.Red + " Blue=" + (string)Color.Blue)
     print(colorName(Color.Red))
     print(colorName(Color.Green))

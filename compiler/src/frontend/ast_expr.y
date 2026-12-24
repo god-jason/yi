@@ -2,7 +2,7 @@
 // compiler / frontend —— 表达式 AST
 //
 // 覆盖语言支持的表达式形式（与既有编译器一致）：
-//   字面量（int/float/string/char/bool/nil）、标识符、this/super
+//   字面量（int/float64/string/char/bool/nil）、标识符、this/super
 //   二元 / 一元 / 三元 / 赋值（含复合赋值）
 //   调用（含命名实参）、对象创建、数组创建
 //   成员访问、下标、强转、is / as、sizeof、取地址、解引用、前后缀自增
@@ -25,9 +25,9 @@ class IntLiteralExpr extends ExprNode {
 }
 
 class FloatLiteralExpr extends ExprNode {
-    var value: float = 0.0
+    var value: float64 = 0.0
 
-    init(location: SourceLocation, value: float) {
+    init(location: SourceLocation, value: float64) {
         super(location)
         this.value = value
     }

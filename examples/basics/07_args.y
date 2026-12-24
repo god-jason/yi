@@ -15,7 +15,7 @@ function boxed(label: string, width: int = 20, fill: string = "-"): string {
     return "+" + body + "+"
 }
 
-function main(): void {
+function main() {
     print(connect("localhost"))
     print(connect("localhost", 9090))
     print(connect("example.com", 443, true))

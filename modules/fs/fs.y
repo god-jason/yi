@@ -32,7 +32,7 @@ export function read_text(path: string): string {
 }
 
 /* 写整个文本文件（覆盖） */
-export function write_text(path: string, text: string): void {
+export function write_text(path: string, text: string) {
     var f = File.create(path)
     if !f.isOpen() {
         return
@@ -42,7 +42,7 @@ export function write_text(path: string, text: string): void {
 }
 
 /* 追加文本到文件尾 */
-export function append_text(path: string, text: string): void {
+export function append_text(path: string, text: string) {
     var f = File.append(path)
     if !f.isOpen() {
         return
@@ -75,7 +75,7 @@ export function read_bytes(path: string): Buffer {
 }
 
 /* 写 Buffer 的前 length 字节（覆盖） */
-export function write_bytes(path: string, buf: Buffer): void {
+export function write_bytes(path: string, buf: Buffer) {
     var f = File.create(path)
     if !f.isOpen() {
         return
@@ -94,7 +94,7 @@ export function write_bytes(path: string, buf: Buffer): void {
 }
 
 /* 追加 Buffer 的前 length 字节 */
-export function append_bytes(path: string, buf: Buffer): void {
+export function append_bytes(path: string, buf: Buffer) {
     var f = File.append(path)
     if !f.isOpen() {
         return

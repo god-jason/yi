@@ -397,10 +397,10 @@ export class String {
 /* 把字符串直接写进 Vector<string>。
  * 容器的 add 只认"16 字节装箱值地址"（运行时代码里泛型实参是位直通，不会自动装箱），
  * 所以这里临时建一个箱：add 内部会对载荷 retain，箱本身用完立即归还。 */
-function vec_add_str(out: Vector<string>, s: string): void {
+function vec_add_str(out: Vector<string>, s: string) {
     var b = rt_alloc(16)
     *((Ptr<int>)((int)b + 0)) = Tag.Ref
     *((Ptr<int>)((int)b + 8)) = ((int)s)
-    out.add(b)
+    out.push(b)
     rt_free(b)
 }

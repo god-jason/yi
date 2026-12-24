@@ -17,7 +17,7 @@ export var g_memleak: int = 0
 
 /* 打开泄漏跟踪：本文件的 g_memleak 是导出变量（其它包只读），
  * 编译器驱动的 --memleak 通过这个函数打开开关。 */
-export function rt_enable_leak_tracking(): void {
+export function rt_enable_leak_tracking() {
     g_memleak = 1
 }
 
@@ -31,7 +31,7 @@ var g_leak_miss: int = 0
 /* 插入一个块地址（表内 0 = 空槽，-1 = 墓碑）。
  * 同一块只登记一次：重复登记会让"释放一次"后留下僵尸条目，
  * 报告里读到的是被复用的垃圾内容。 */
-function rt_leak_put(base: int): void {
+function rt_leak_put(base: int) {
     var mask = g_leak_cap - 1
     var h = ((base >> 4) * 2654435761) & mask
     var i = 0
@@ -66,7 +66,7 @@ function rt_leak_put(base: int): void {
 }
 
 /* 扩容（容量翻倍）并重插旧表内容 */
-function rt_leak_grow(): void {
+function rt_leak_grow() {
     var ncap = 1024
     if g_leak_cap > 0 {
         ncap = g_leak_cap * 2
@@ -93,14 +93,14 @@ function rt_leak_grow(): void {
     }
 }
 
-function rt_leak_add(base: int): void {
+function rt_leak_add(base: int) {
     if (g_leak_num + g_leak_tomb + 1) * 2 > g_leak_cap {
         rt_leak_grow()
     }
     rt_leak_put(base)
 }
 
-function rt_leak_del(base: int): void {
+function rt_leak_del(base: int) {
     if g_leak_cap == 0 {
         return
     }
@@ -125,7 +125,7 @@ function rt_leak_del(base: int): void {
 }
 
 /* codegen 在 --memleak 的入口桩里调用一次 */
-export function rt_leak_enable(): void {
+export function rt_leak_enable() {
     g_memleak = 1
     if g_leak_cap == 0 {
         rt_leak_grow()
@@ -133,7 +133,7 @@ export function rt_leak_enable(): void {
 }
 
 /* 扫描当前存活块：st[0]=块数 st[1]=对象数 st[2]=字节 st[3]=超大块 st[4]=僵尸条目 */
-function rt_leak_scan(st: int, clsCnt: int, kindCnt: int): void {
+function rt_leak_scan(st: int, clsCnt: int, kindCnt: int) {
     var i = 0
     while i < 13 {
         *((Ptr<int>)((int)clsCnt + (i * 8))) = 0
@@ -201,7 +201,7 @@ var g_leak_base_st: int = 0
 var g_leak_base_cls: int = 0
 var g_leak_base_kind: int = 0
 
-export function rt_leak_snapshot(): void {
+export function rt_leak_snapshot() {
     if g_memleak == 0 || g_leak_cap == 0 || g_leak_base_st != 0 {
         return
     }
@@ -219,7 +219,7 @@ export function rt_leak_snapshot(): void {
  * 泄漏报告要打印"类名"，必须解引用对象 +0 的描述符。为了不去猜指针是否有效，
  * 这里把 rt_new_object 见过的描述符登记下来（只在 --memleak 时启用），
  * 报告里只解引用登记过的地址，避免野指针。 */
-function rt_leak_write_name(p: int): void {
+function rt_leak_write_name(p: int) {
     var n = 0
     while n < 48 && *((Ptr<byte>)((int)p + n)) != 0 {
         n += 1
@@ -230,7 +230,7 @@ function rt_leak_write_name(p: int): void {
 /* 内置 kind → 类型名：见 type.y 的 rt_kind_name */
 
 /* 泄漏报告：退出前调用（rt_mem_report 末尾） */
-export function rt_leak_report(): void {
+export function rt_leak_report() {
     if g_memleak == 0 || g_leak_cap == 0 {
         return
     }
@@ -404,7 +404,7 @@ var g_desc_tab: int = 0
 var g_desc_cap: int = 0
 var g_desc_num: int = 0
 
-function rt_desc_grow(): void {
+function rt_desc_grow() {
     var ncap = 256
     if g_desc_cap > 0 {
         ncap = g_desc_cap * 2
@@ -429,7 +429,7 @@ function rt_desc_grow(): void {
     }
 }
 
-export function rt_desc_add(d: int): void {
+export function rt_desc_add(d: int) {
     if d == 0 {
         return
     }

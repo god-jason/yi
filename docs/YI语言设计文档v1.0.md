@@ -1,94 +1,211 @@
-# YI 语言设计文档 v1.0
+# YI 语言设计文档 v1.0（bootstrap 编译器）
 
-本文是 YI 语言的**语法规范与示例**。编译器内部架构见
+YI 是一门**静态类型、编译型、可自举**的系统级语言：源文件扩展名 `.y`，编译器自身用
+YI 写成。自举链为：
 
-YI 是一门静态类型、编译型、可自举的系统级语言。编译器本身用 YI 写成，自带
-词法/语法/语义分析、五种架构的机器码编码与 PE/ELF 链接器。
+```text
+bin/by.exe      stage-0（C 实现）
+   └─→ bin/y.exe    第一代 YI 编译器（old/）
+          └─→ bin/y2.exe   第二代分层编译器（compiler/，MIR + 多目标后端）
+                 └─→ 固定点（y2 编译自身，产物字节稳定）
+```
 
-- 源文件扩展名：`.y`
-- 工程描述文件：`y.mod`（见 11.1）
-- 支持的架构：`amd64`、`arm64`、`i386`、`arm`、`riscv`、`riscv64`
-- 支持的系统：`windows`、`linux`、`darwin`、`noos`
-- 平台组合：`${os}-${arch}`, 例如 `windows-amd64`、`linux-arm64`、`windows-i386`、`noos-riscv64`
+本文是**语言规范**：语法 + 语义 + 运行时约定 + 工程约定，每章带 BNF 产生式，
+完整文法汇总在[附录 A](#附录-a完整-bnf)。
+
+> **版本说明**：本规范对应 **bootstrap 编译器（v0.5 规划线）**。与当前仓库
+> `bin/y2.exe` 已落地能力的差异，统一列在[附录 C](#附录-c与当前实现的差异)，
+> 未落地的条目按"目标规范"处理。
+
+| 项目 | 取值 |
+| --- | --- |
+| 源文件 | `.y`（UTF-8，可带 BOM） |
+| 工程文件 | `y.mod`（旧名 `yi.mod` 兼容） |
+| 架构 | `x64`、`x86`、`arm`、`arm7`、`arm9`、`m3`、`m4`、`m0`、`mips`、`mips64`、`loongarch`、`arm64`、`riscv` |
+| 平台 | `windows`、`linux`、`darwin`、`noos`（裸机） |
+| 默认目标 | `x64` + 宿主平台 |
+| 语句分隔 | 换行或分号（分号可省略） |
 
 ```yi
-function main(): void {
+function main() {
     print("你好，YI")
 }
 ```
+
+注意：无返回值的函数**不写返回类型**（`void` 已从语言中删除）。
+
+---
+
+## 目录
+
+1. [词法](#1-词法)
+2. [类型系统](#2-类型系统)
+3. [变量与常量](#3-变量与常量)
+4. [表达式](#4-表达式)
+5. [语句](#5-语句)
+6. [函数、闭包与多返回值](#6-函数闭包与多返回值)
+7. [类与对象](#7-类与对象)
+8. [结构体（POD）](#8-结构体pod)
+9. [接口与枚举](#9-接口与枚举)
+10. [泛型](#10-泛型)
+11. [模块、工程与构建](#11-模块工程与构建)
+12. [标准库速查](#12-标准库速查)
+13. [C 语言互操作](#13-c-语言互操作)
+14. [诊断、优化与工具链](#14-诊断优化与工具链)
+15. [完整示例](#15-完整示例)
+- [附录 A：完整 BNF](#附录-a完整-bnf)
+- [附录 B：速查表](#附录-b速查表)
+- [附录 C：与当前实现的差异](#附录-c与当前实现的差异)
 
 ---
 
 ## 1. 词法
 
-### 1.1 关键字
+### 1.1 字符与位置
 
-共 52 个（以 `old/lexer.y` 的 `isKeywordText` 为准）：
+- 源文件按**字节**读入（UTF-8 不重新解码），字符串里的多字节字符原样保存。
+- 文件开头的 UTF-8 BOM（`EF BB BF`）会被跳过。
+- 行号、列号都从 **1** 开始；列按字节计数，换行符重置列号。
 
-```
-var  let  const  function  return  alias  extern
-if  else  switch  case  default  for  while
-break  continue  in  class  extends  interface  this  super
-new  public  private  protected  static  override  weak
-struct  enum  async  inline  await  run  defer  using
-try  catch  finally  throw  where  test
-import  export  is  as  unsafe
-true  false  nil  void
-```
+### 1.2 空白与注释
 
-`implements`、`get`、`set`、`deinit`、`init` 不是词法关键字，而是按上下文识别
-（`implements` 用于类声明、`get`/`set` 用于属性访问器、`init`/`deinit` 是特殊方法名）；
-`let` 与 `var` 同义，`using` 用于自动清理绑定，`where` 用于泛型约束，`test` 引入测试块。
-
-### 1.2 注释
+空白：空格、制表符、回车、换行。换行不产生 token，但**会影响字符串字面量**
+（见 1.4）与 `return` 的取值（见 5.6）。
 
 ```yi
-// 行注释
-/* 块注释（不支持嵌套） */
+// 行注释：到行尾
+/* 块注释：不支持嵌套，遇到第一个 */ 结束 */
 ```
 
-### 1.3 字符串和字符
+未闭合的块注释报 `L0003`，未闭合的字符串报 `L0002`。
 
-双引号 `"` 都作为字符串定界符，无独立字符类型。换行终止字符串。
+### 1.3 标识符与关键字
+
+标识符：`[A-Za-z_][A-Za-z0-9_]*`。关键字共 **46** 个：
+
+```
+var   let     const    function  return   alias    extern
+if    else    switch   case      default  for      while
+break continue in      class     extends  interface
+this  super   new      public    private  protected
+static override weak   struct    enum     async    inline
+await try     catch    finally   throw    import   export
+is    as      test     true      false    nil
+```
+
+与上一版相比删除的关键字：`void`（无返回值不再声明）、`defer`、`using`、`unsafe`、
+`where`。
+
+**上下文关键字**（不在关键字表里，按语法位置识别）：`implements`（类声明）、
+`get` / `set`（属性访问器）、`init` / `deinit`（特殊方法名）、`sizeof`（后跟 `(`）。
+
+**关键字可以作为成员名**：`struct` / `class` / `interface` 的**字段名、方法名、属性名**
+以及成员访问 `x.名字` 都允许关键字，用于对齐外部 API 或数据字段名：
+
+```yi
+struct Header {
+    in: uint32            // in 是关键字，但这里是字段名
+    size: uint32
+}
+
+class Packet {
+    new: int = 0          // 关键字 new 作字段名
+    is(): bool { return this.new > 0 }     // 关键字 is 作方法名
+}
+
+function main() {
+    var h = Header { in: 1, size: 2 }
+    print((string)h.in)
+    var p = new Packet()
+    p.new = 3
+    print((string)p.is())
+}
+```
+
+> 该能力属于 bootstrap 编译器的目标规范；当前 `bin/y2.exe` 的类体解析只接受
+> 标识符作成员名（用关键字会报 `P0024`），见附录 C.2。
+
+局部变量名、参数名、函数名、类名、接口名、枚举名仍然**不能**是关键字。
+
+`let` 与 `var` 同义（都声明可变变量；`let`/`const` 在语义阶段标记为不可变）；
+`async`/`await` 保留关键字但**暂不支持**（计划 0.5 版本实现，当前使用报错）。
+
+### 1.4 字面量
+
+**整数**：十进制、`0x` 十六进制、`0b` 二进制，允许 `_` 分隔（`0x1F`、`0b1010`、`1_000_000`）。
+**浮点**：带小数点且不是 `..` 的形式（`3.14`、`1.0e9`）。
+
+**字符**：单引号包裹**一个字节**，产出 ASCII 码（类型 `int`）：`'a'`、`'\n'`、`'\\'`、`'\''`。
+
+**字符串**：双引号 `"..."` 或反引号 `` `...` ``。
+
+两个新规则：
+
+1. **字符串可以跨行**。字面换行**不进入**字符串值：跨行书写等价于把各行文本首尾相接。
+   需要换行符请写 `\n`。
+2. **相邻字符串自动拼接**。同一条表达式内，两个字符串字面量之间只允许空白、注释与换行，
+   它们会被拼成一个字符串（与跨行书写是同一机制）。
 
 ```yi
 var a = "hello"
-var b = `world`
-var c = "换行转义：\n 制表：\t 反斜杠：\\"
+var b = "hello" " " "world"        // 自动拼接 → "hello world"
+
+var sql = "SELECT id, name "
+          "FROM users "
+          "WHERE id > 0"           // 跨行 → "SELECT id, name FROM users WHERE id > 0"
+
+var greeting = "第一行
+第二行"                                 // 跨行 → "第一行第二行"（不含换行）
+print("要换行请写 \\n：a\nb")
 ```
 
-单引号 `'` 作为字符定界符，与uint8/byte类型对应。
+转义序列：
 
-转义序列：`\n` `\r` `\t` `\\` `\"` `\'`；其余 `\x` 原样丢弃反斜杠。
+| 写法 | 含义 |
+| --- | --- |
+| `\n` | 换行（10） |
+| `\r` | 回车（13） |
+| `\t` | 制表（9） |
+| `\0` | NUL（0） |
+| `\\` | 反斜杠 |
+| `\"` | 双引号 |
+| `\'` | 单引号 |
+| `\x`（其它） | 丢弃反斜杠，保留 `x` |
 
-### 1.4 数字
+### 1.5 运算符与标点
+
+按 **3 字符 → 2 字符 → 1 字符**最长匹配：
+
+| 长度 | 符号 |
+| --- | --- |
+| 3 | `..=` `...` |
+| 2 | `==` `!=` `<=` `>=` `&&` `\|\|` `++` `--` `+=` `-=` `*=` `/=` `%=` `&=` `\|=` `^=` `=>` `..` `->` `::` |
+| 1 | `+` `-` `*` `/` `%` `=` `<` `>` `!` `&` `\|` `^` `~` `?` `:` `;` `,` `.` `(` `)` `[` `]` `{` `}` `@` `#` |
+
+- **`<<` / `>>` 不合并成单个 token**：词法拆成两个 `<` / `>`，这样 `Vector<Vector<int>>`
+  的两个 `>` 能被类型解析器逐个消费；表达式层的移位由表达式解析器把"相邻两个相同符号"
+  组合成移位运算符（见 4.2）。
+- **行首的 `*` 视为解引用**，不并成乘法，因此下面两行是"解引用赋值"：
 
 ```yi
-var hex = 0x1F        // 十六进制
-var bin = 0b1010      // 二进制
-var big = 1_000_000   // 下划线分隔
-var f   = 3.14        // 浮点
+var p = &x
+*p = 99
 ```
 
-### 1.5 运算符与优先级
+### 1.6 词法 BNF
 
-| 优先级 | 运算符 |
-| --- | --- |
-| 1 | `\|\|` |
-| 2 | `&&` |
-| 3 | `\|` |
-| 4 | `^` |
-| 5 | `&` |
-| 6 | `==` `!=` `is` `as` |
-| 7 | `<` `>` `<=` `>=` |
-| 8 | `<<` `>>` |
-| 9 | `+` `-` |
-| 10 | `*` `/` `%` |
-
-一元：`!` `~` `-`；
-自增自减：`++` `--`；
-赋值：`=` `+=` `-=` `*=` `/=` `%=` `&=` `|=` `^=`。
-三元：`? :`
+```bnf
+identifier      ::= ( letter | "_" ) { letter | digit | "_" }
+keyword         ::= ? 1.3 列出的 46 个保留字 ?
+integer-literal ::= decimal | "0x" hex-digits | "0b" bin-digits
+float-literal   ::= digits "." digits [ exponent ]
+string-literal  ::= '"' { string-char | newline } '"'
+                  | '`' { string-char | newline } '`'
+char-literal    ::= "'" ( char | escape ) "'"
+escape          ::= "\" ( "n" | "r" | "t" | "0" | "\" | '"' | "'" | char )
+comment         ::= "//" { ? 除换行外的任意字符 ? }
+                  | "/*" { ? 到第一个 "*/" 为止 ? } "*/"
+```
 
 ---
 
@@ -96,181 +213,348 @@ var f   = 3.14        // 浮点
 
 ### 2.1 基本类型
 
-| 类型 | 说明 |
+| 类型 | 宽度 | 说明 |
+| --- | --- | --- |
+| `bool` | 1 | `true` / `false`，按 0/非 0 解释 |
+| `byte` `int8` `uint8` | 1 | 1 字节整数（`byte` 无符号） |
+| `int16` `uint16` | 2 | 2 字节整数 |
+| `int32` `uint32` | 4 | 4 字节整数 |
+| `int64` `uint64` | 8 | 8 字节整数 |
+| **`int` `uint`** | **目标字长** | 机器字长整数：64 位目标 8 字节，32 位目标 4 字节 |
+| `float32` | 4 | 单精度浮点 |
+| `float64` | 8 | 双精度浮点 |
+| `string` | 目标字长（指针） | 字符串对象，等价于运行时类 `String` |
+| `nil` | 目标字长 | 空引用（唯一的空值） |
+| `any` | 目标字长 | 任意值；`Object` 是它的别名写法 |
+
+已从语言中**删除**的类型名：
+
+| 删除项 | 替代写法 |
 | --- | --- |
-| `int` `uint` | 8 字节有符号/无符号整数（宽度见 2.2） |
-| `bool` | 布尔，取值 `true` / `false`，占 1 字节 |
-| `float` | 双精度浮点（8 字节） |
-| `string` | 字符串（对象）；运行时类为 `String`，可写 `String` 或 `string`，`x is String` 判定字符串实例 |
-| `void` | 无返回值 |
-| `nil` | 空引用 |
+| `void` | 不写返回类型（无返回值函数） |
+| `isize` / `size_t` | `int` / `uint`（已经是机器字长） |
+| `float` / `double` | `float64`（`float32` 表示单精度） |
 
-`string` 与运行时类 `String`（`modules/runtime/string.y`）是同一类型：
-字符串对象的类型描述符就是 `String`，方法（`length/charCodeAt/substring/
-indexOf/.../repeat/equals`）在类里实现，构造用静态工厂
-`String.fromCString/fromCStringN/alloc`；数值/布尔与文本的互转在 `strconv`
-包（`itoa/atoi/parse_float/format_float_g/bool_text`），`String` 也可作为形参/字段的类型名。
+宽度语义：
 
-所有类（包括 `String`、容器与用户类）在未写显式父类时隐式继承运行时类
-`Object`（`modules/runtime/object.y`，无字段，提供 `toString/typeName/equals`），
-因此 `x is Object` 对任何对象为真，`Object` 可作为通用形参类型。
+- 字段、定长数组元素、`Array<T>` 元素、指针解引用（`*p`、`p[i]`）都按**元素自然宽度**
+  访存：读入时按符号/零扩展到机器字长，写回时截断到目标宽度。
+- 局部变量与函数参数统一占一个字长槽，**算术按机器字长进行**，中间结果不会因窄类型
+  溢出而回绕；只有写回字段/元素/指针目标时才截断。
+- 有符号/无符号只影响比较、除法与右移（都按补码执行）。
 
-### 2.2 基础类型的宽度
+### 2.2 引用类型与对象模型
 
-基础类型都是**不装箱的值类型**，在内存里按自然宽度存放（与 C 一致，不随目标字长变化）：
+类实例、字符串、容器都是**堆对象**，布局统一：
 
-| 写法 | 宽度 | 说明 |
+| 偏移 | 内容 |
+| --- | --- |
+| `0` | 类 id（类限定名的 FNV-1a 32 位哈希；`is` 判定用） |
+| `8` | 引用计数 `rc` |
+| `16` | 内建 kind（`Off.Flags`） |
+| `24` | kind（`Off.Kind`） |
+| `32` | 长度（`Len`） |
+| `40` | 容量（`Cap`） |
+| `48` | 数据指针（`Data`） |
+| `56` | 辅助槽（容器元素字节宽度 `ESz`） |
+| `64` | 辅助槽 2（容器元素装箱标签 `ETag`） |
+| 之后 | 类字段（按声明顺序） |
+
+内建 kind：
+
+| kind | 类型 |
+| --- | --- |
+| 1 | `String` |
+| 2 | `Vector<T>` / `List<T>` |
+| 3 | `Map<K,V>` |
+| 4 | `Set<T>` |
+| 5 | `Buffer` |
+| 7 | `File` |
+| 8 | `Error` 及其派生 |
+| 9 | `Event` |
+| 10 | `Array<T>`（原生紧凑数组） |
+
+所有类在未写显式父类时**隐式继承运行时类 `Object`**（提供 `typeName()` /
+`toString()` / `equals()`），因此 `x is Object` 对任何非空引用为真。
+
+### 2.3 容器类型
+
+| 类型 | 语义 | 元素布局 |
 | --- | --- | --- |
-| `bool` | 1 | 布尔 |
-| `byte` `uint8` `int8` | 1 | 有符号/无符号 1 字节整数 |
-| `uint16` `int16` | 2 | 2 字节整数 |
-| `uint32` `int32` | 4 | 4 字节整数 |
-| `float32` | 4 | 单精度浮点（存取时在 32 位位模式与双精度之间转换） |
-| `uint64` `int64` | 8 | 8 字节整数 |
-| `float64` `float` | 8 | 双精度浮点 |
-| `uint` `int` | 4/8 | 4/或8 字节整数，根据CPU宽度决定 |
+| `Array<T>` / `T[]` | 原生紧凑数组，长度不可变 | 按 `sizeof(T)` 紧凑存放 |
+| `T[N]` | **内联定长数组值类型**（见 2.5） | 无对象头，`N * sizeof(T)` 字节 |
+| `Vector<T>` | 动态数组，可增删 | 元素 16 字节装箱 |
+| `List<T>` | 与 `Vector<T>` 同布局的序列（`new List<T>()` 创建） | 同上 |
+| `Map<K,V>` | 哈希映射 | 条目 32 字节（键/值各一箱），空槽 tag = -1 |
+| `Set<T>` | 哈希集合 | 与 Map 同布局，只用键槽 |
+| `Buffer` | 可增长字节缓冲 | 1 字节元素 |
 
-宽度决定类/结构体字段、定长数组元素、`Array<T>` 元素与指针解引用（`*p`、`p[i]`）
-的访存宽度：读入时按符号/零扩展到 64 位寄存器，算术统一按 64 位进行，写回时截断到
-字段宽度（`int32` 溢出不回绕）。局部变量与函数参数仍用 8 字节槽，因此数值语义不受
-影响。
+- 容器都是运行时类，编译任何程序都会自动并入 `runtime`，**不需要 `import`**。
+- 容器是元素的**所有者**：写入时对引用元素 `retain`，删除/销毁时 `release`。
+- **追加统一用 `push(x)`**（`Vector` / `List` / `Set`）；`add` 已删除。
+- `Map`/`Set` 是开放寻址哈希表：容量为 2 的幂，装载因子超过 1/2 时翻倍；
+  迭代顺序由槽位分布决定（不保证插入序）。
 
-### 2.3 类型别名（同一语义的不同写法）
+### 2.4 指针类型
 
-`int8 int16 int32 int64` 与 `int` 同属有符号整数（宽度见 2.2）；
-`uint8 uint16 uint32 uint64` 与 `uint` 同属无符号整数；
-`float32 float64`
-
-
-### 2.4 容器与内建类
-
-| 类型 | 语义 | 布局 |
-| --- | --- | --- |
-| `Array<T>` | 原生紧凑数组，长度不可变，元素按宽度紧凑存放 | kind=1 |
-| `Vector<T>` | 动态数组，元素 16 字节装箱 | kind=2 |
-| `List<T>` | 与 Vector 同布局的序列 | kind=3 |
-| `Map<K,V>` | 哈希映射 | kind=4 |
-| `Set<T>` | 哈希集合 | kind=5 |
-| `Buffer` | 可增长字节缓冲区 | kind=6 |
-| `Error` | 错误基类 | kind=7 |
-| `Event` | 单线程信号 | kind=8 |
-
-### 2.5 其它类型
-
-- 函数类型 `function(A, B): R`
-- 裸指针 `Ptr<T>` / `&T`（见 2.6）
-- 定长数组 `T[N]`（内联值类型，无对象头，见 2.7）、动态数组 `T[]`
-- `struct` C 兼容结构体（POD 值类型，布局/值语义与 C 一致，见第 8 章）
-- `Task<R>`：`async` 函数返回的任务句柄（**语法规划中，尚未实现**）
-
-### 2.6 指针类型与内存访问
-
-裸指针 `Ptr<T>`（等价写法 `&T`）以 64 位整数承载地址，用于直接读写内存。
-指针运算**无需 `unsafe` 块**（`unsafe` 关键字保留，但当前不做检查）。
+裸指针写作 `Ptr<T>`，`&T` 是等价写法，宽度等于目标字长。
 
 ```yi
-// 取地址
 var x: int = 42
 var p: Ptr<int> = &x
-
-// 解引用（读 / 写），按 T 的实际宽度读写（byte 1 字节，其余 8 字节）
-var v = *p
-*p = 99
-
-// 指针下标 p[i]：地址 = base + sizeof(T) * i
-var arr: int[4]                // 定长数组内联值，&arr 即首元素地址（见 2.7）
-var q: Ptr<int> = &arr
-var third = q[2]
-q[2] = 7
-
-// 指针字段访问 p.f：等价 (*p).f，读写 struct/class 字段
-var hdr: Header
-var h: Ptr<Header> = &hdr
-var m = h.magic
-h.len = 128
-
-// 指针算术 p ± n：地址 = base + sizeof(T) * n，结果仍是 Ptr<T>
-var r = q + 3
-var s = r - 1
-
-// sizeof(T)：编译期求值，返回元素字节宽度
-var a = sizeof(int)      // 8
-var b = sizeof(byte)     // 1
-var c = sizeof(Header)   // 字段布局算出的字节数
-
-// 指针与整数互转（纯位直通，不检查）
-var addr: int = (int)q
-var p2: Ptr<int> = (Ptr<int>)0x1234
+var v = *p            // 解引用读
+*p = 99               // 解引用写
+var q: Ptr<int> = p + 3
+var w = q[-1]
+var addr = (int)q            // 指针 → 整数（纯位直通）
+var p2 = (Ptr<int>)0x1234    // 整数 → 指针（纯位直通）
+var n = sizeof(int)          // 目标字长（x64 为 8）
 ```
 
 规则：
 
-- `*p`、`p[i]`、`p.f`、`p ± n` 要求接收者是 `Ptr<T>`；语义阶段按类型分派，
-  与容器下标 `a[i]`（`Vector/Array`）、对象字段 `o.f`（类实例）不冲突。
-- 元素宽度由 `sizeof(T)` 决定，即类型的自然宽度 1/2/4/8（见 2.2，与定长数组
-  `T[N]` 及原生数组 `Array<T>` 的紧凑存储规则一致）。
-- 运行时不再有裸内存原语（原 `rt_mem_load/load8/store/store8/ptr/frame` 已删除）：
-  读写内存直接用上面的运算符语法，例如 `*((Ptr<int>)addr)`、`*((Ptr<byte>)addr) = b`。
-- `(int)p` 与 `(Ptr<T>)addr` 是纯位直通转换，不加任何检查。
+- `*p` / `p[i]` / `p.f` / `p ± n` 要求接收者是 `Ptr<T>`，语义阶段按类型分派，
+  与容器下标 `a[i]`、对象字段 `o.f` 互不冲突。
+- `p[i]` 的地址 = `p + i * sizeof(T)`；`p ± n` 同理，单位是**元素**。
+- 需要按字节偏移时先转整数：`*((Ptr<byte>)((int)p + off))`。
+- `sizeof(T)` 为编译期常量：标量取 2.1 的宽度，`struct` 取布局大小，
+  `T[N]` 返回 `N * sizeof(T)`。
 
-### 2.7 定长数组（T[N]）
+### 2.5 定长数组 `T[N]`
 
-`T[N]` 是**内联的定长数组值类型**，与 C 数组一致：**没有对象头**、没有描述符/长度
-字段，也没有引用计数。直接声明的数组与结构体字段里的数组都直接内联存放在所属
-位置（栈/全局数据/结构体内部），占用 `N * sizeof(T)` 字节。`T[]` 是动态数组，仍是
-带对象头的堆对象，两者不要混用。
+`T[N]` 是**内联值类型**，与 C 数组一致：没有对象头、没有长度字段、不参与 ARC。
 
-- `N` 必须是编译期正整数常量；直接声明的定长数组元素类型 `T` 可以是标量、
-  `Ptr<T>` 或 C 兼容 `struct`；结构体字段中的定长数组元素只允许 8.1 规定的标量类型。
-- 元素紧密连续排列：第 `i` 个元素地址 = 基址 + `i * sizeof(T)`，数组对齐等于元素
-  对齐，`sizeof(T[N]) == N * sizeof(T)` 为编译期常量。
-- 直接声明即内联分配并清零，也可用同长度的数组字面量初始化：
+- `N` 必须是**整数字面量**；运行期长度用 `new T[](n)`。
+- 第 `i` 个元素地址 = 基址 + `i * sizeof(T)`；下标不做越界检查。
+- 直接声明即内联分配并清零；可用同长度数组字面量初始化（元素个数必须等于 `N`）。
+- `&a` 得到指向首元素的 `Ptr<T>`（等价 `&a[0]`）。
+- 值语义：赋值、传参、返回、放进结构体字段都**整体拷贝**。
+- 没有 `length` 成员；不能用 `new` 分配。
 
 ```yi
-var magic: uint8[4] = [127, 69, 76, 70]   // 无对象头，共 4 字节
-var words: uint32[3]                       // 内联 12 字节，初值全 0
+var magic: uint8[4] = [127, 69, 76, 70]   // 内联 4 字节
+var words: uint32[3]                       // 内联 12 字节，全 0
 words[1] = 100
-var p: Ptr<uint32> = &words                // 指向首元素，可传给 C 函数
+var p: Ptr<uint32> = &words
 ```
 
-- 下标 `a[i]` 直接按偏移读写，不做越界检查（与 C 一致）；`&a` 得到 `Ptr<T>` 指向
-  第一个元素（等价于 `&a[0]`），`a` 本身不会隐式变成堆对象。
-- 值语义：赋值、YI 函数传参/返回、放进结构体字段都整体拷贝 `N` 个元素；没有
-  `length` 成员，长度由类型 `T[N]` 静态确定。
-- 数组字面量 `[e0, e1, ...]` 用于初始化 `T[N]` 时，元素个数必须等于 `N`。
-- 定长数组不再用 `new` 分配；需要堆上的可变长缓冲时使用动态数组或 C 侧 `malloc`
-  （返回 `Ptr<T>`）。
+### 2.6 函数类型
+
+`function(A, B): R` 表示函数值（闭包）；返回类型可省略，省略即"无返回值"。
+
+- 函数值在内存里是 **16 字节闭包对象**：`[0]` = 代码地址，`[8]` = 外层栈帧指针（env）。
+- 调用函数值写 `f(args)`，编译器生成间接调用。
+- **闭包已实现**：lambda 可以读取外层函数的局部变量（通过 env 指向的外层栈帧）。
+
+### 2.7 类型转换规则
+
+`(T)x` 形式**只能用白名单内的类型名**：
+
+`int/int8/int16/int32/int64`、`uint/uint8/uint16/uint32/uint64`、`byte`、
+`float32/float64`、`bool/string/String/any`、`Vector/Map/Set/List/Buffer/Array/Error/Event/Object/Ptr`。
+
+`(MyClass)x` 不会解析成强转；类之间的窄化用 `as`。
+
+允许的转换（其余报 `S0034`）：
+
+| 源 → 目标 | 允许 | 语义 |
+| --- | --- | --- |
+| 数值 ↔ 数值 | ✔ | 整数↔浮点真转换；窄化截断 |
+| `string` → 数值/布尔 | ✔ | 按文本解析 |
+| 数值/布尔/对象 → `string` | ✔ | 见下 |
+| 任意 ↔ `any` / `Object` | ✔ | 装箱/位直通 |
+| 引用、指针、函数值 → 整数 | ✔ | 纯位直通 |
+| 整数 → 指针 | ✔ | 纯位直通 |
+| 类 → 父类/接口 | ✔ | 指针不变 |
+| 类型参数 ↔ 任意类型 | ✔ | 擦除后按装箱值处理 |
+
+`(string)x` 的运行时规则：整数 → 十进制文本；`bool` → `"true"`/`"false"`；
+浮点 → 最短往返文本；字符串 → 原值（补一次计数）；对象 → 调用 `toString()`
+（没有实现则退化为类名）；`any`/泛型参数 → 堆对象取文本，其余当整数。
 
 ---
 
 ## 3. 变量与常量
 
 ```yi
-var x = 1               // 可变变量
-const Z = 3             // 常量（不强制不可变）
-var arr: Vector<int> = []   // 显式类型
-var g: int              // 未初始化
+var x = 1                       // 可变，类型由初始值推断
+var y: int = 2                  // 可变，显式类型
+let z = 3                       // 不可变（再次赋值报错）
+const K = 4                     // 同上
+var g: int                      // 未初始化：清零
+var v: Vector<int> = []         // 显式容器类型
+weak var w: Node = nil          // 弱引用（非拥有，不触发 deinit）
 ```
+
+```bnf
+global-var-decl ::= ( "var" | "let" | "const" ) single-var { "," single-var }
+                    [ "=" expression ] [ ";" ]
+var-decl        ::= ( "var" | "let" | "const" ) single-var { "," single-var }
+                    [ "=" expression ]
+single-var      ::= identifier [ ":" type ]
+```
+
+- 单个变量：类型可省略（推断）或只写类型（初值清零/`nil`）。
+- **多个变量**：只在初始化表达式是"多返回值调用"时合法（见 6.5），
+  个数必须与返回值个数一致；这是**唯一的绑定形式**，语言的解构语法已删除。
+- 顶层全局变量与类字段的初值若不是字面量（`new` / `[]` / 调用等），
+  编译器生成隐式全局初始化函数，在 `main` 之前执行。
 
 ---
 
 ## 4. 表达式
 
-```yi
-var a = 1 + 2 * 3
-var b = (a > 5) ? "big" : "small"
-var c = a is int        // 类型判定
-var d = x as string     // 受检转换
-var r = 0..10           // 区间（左闭右开）
-var r2 = 1..=10         // 闭区间
-var s = (string)42      // 类型转换
+### 4.1 优先级与结合性
+
+从低到高：
+
+| 优先级 | 运算符 | 结合性 |
+| --- | --- | --- |
+| 1（最低） | `\|\|` | 左 |
+| 2 | `&&` | 左 |
+| 3 | `\|` | 左 |
+| 4 | `^` | 左 |
+| 5 | `&` | 左 |
+| 6 | `==` `!=` `is` `as` | 左 |
+| 7 | `<` `>` `<=` `>=` | 左 |
+| 8 | `<<` `>>`（相邻 `<<`/`>>` 组合） | 左 |
+| 9 | `+` `-` | 左 |
+| 10（最高） | `*` `/` `%` | 左 |
+| — | 区间 `..` `..=` | 非结合（比二元低一级） |
+| — | 三元 `? :` | 右 |
+| — | 赋值 `=` `+=` `-=` `*=` `/=` `%=` `&=` `\|=` `^=` | 右 |
+
+一元前缀：`-` `!` `~` `+` `&`（取地址） `*`（解引用） `++` `--`；
+后缀：`++` `--`、成员 `.`、调用 `( )`、下标 `[ ]`。
+
+### 4.2 表达式 BNF
+
+```bnf
+expression     ::= ternary [ assign-op expression ]
+assign-op      ::= "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^="
+ternary        ::= binary [ ".." binary | "..=" binary ]
+                 | binary "?" expression ":" expression
+binary         ::= unary { binary-operator unary }
+                 (* 优先级：|| 1, && 2, | 3, ^ 4, & 5, == != is as 6,
+                    < <= > >= 7, << >> 8, + - 9, * / % 10 *)
+unary          ::= ( "-" | "!" | "~" | "+" ) unary
+                 | "&" unary | "*" unary
+                 | ( "++" | "--" ) unary
+                 | postfix
+postfix        ::= primary { "." ( identifier | keyword )
+                          | "(" [ arguments ] ")"
+                          | "[" expression "]"
+                          | "++" | "--" }
+arguments      ::= argument { "," argument }
+argument       ::= [ identifier ":" ] expression        (* 命名实参 *)
+primary        ::= integer-literal | float-literal | string-literal | char-literal
+                 | "true" | "false" | "nil" | "this" | "super"
+                 | "new" type [ "(" [ arguments ] ")" ]
+                 | "sizeof" "(" type ")"
+                 | "function" "(" [ lambda-parameters ] ")" [ ":" type ]
+                       ( "=>" expression | block )
+                 | "(" type ")" unary                     (* 强转，类型名限白名单 *)
+                 | "(" expression ")"
+                 | array-literal | map-literal | struct-literal
+                 | identifier
+array-literal  ::= "[" [ expression { "," expression } ] "]"
+map-literal    ::= "{" [ expression ":" expression
+                         { "," expression ":" expression } ] "}"
+struct-literal ::= identifier "{" identifier ":" expression
+                         { "," identifier ":" expression } "}"
+lambda-params  ::= lambda-param { "," lambda-param }
+lambda-param   ::= identifier ":" type                    (* lambda 形参必须标注类型 *)
 ```
+
+### 4.3 字面量与构造
+
+```yi
+var a = 42
+var f = 3.5
+var s = "text"
+var c = 'A'
+var ok = true
+var nothing = nil
+
+var nums: Vector<int> = [1, 2, 3]           // 数组字面量 → Vector<T>
+var empty: Vector<int> = []                 // 空向量
+var m: Map<string, int> = {"a": 1, "b": 2}  // 映射字面量
+var me: Map<string, int> = {}               // 空映射
+var pt = new Point(1, 2)                    // 构造类实例
+var buf = new byte[](16)                    // 动态数组：16 个 byte
+var fixed: int[4] = [0, 0, 0, 0]            // 定长数组（内联）
+var v3 = Vec3 { x: 1.0, y: 2.0 }            // 结构体字面量（按字段名）
+```
+
+细节：
+
+- 数组字面量元素类型由期望类型或首元素推断；`[1,2,3]` 是 `Vector<int>`。
+  上下文是原生数组类型（`T[]` / `T[N]`）时构造紧凑 `Array<T>`。
+- 映射字面量的键/值类型同样由上下文或首项推断；空 `{}` 需要上下文给出类型。
+- 结构体字面量只在 `标识符 { 标识符 :` 形状下识别。
+- `new T(args)`：分配对象 → 写字段默认值 → 调用 `init`；
+  `new T[](n)` / `new T[n]`：原生数组（长度可为运行期表达式）；
+  `new Struct`：堆上裸结构体，返回 `Ptr<Struct>`。
+
+### 4.4 访问与调用
+
+```yi
+obj.field            // 字段读（field 可以是关键字）
+obj.field = v        // 字段写
+obj.method(a, b)     // 方法调用
+pkg.func(x)          // 模块限定调用
+Class.staticFn()     // 静态方法
+arr[i]               // 容器下标（Vector/Array/Map）
+p.f / p[i] / *p      // 指针访问（Ptr<T>）
+f(1)                 // 调用函数值（闭包）
+```
+
+- 整包导入的模块，成员必须带包前缀（`fs.exists(...)`）；分组导入的成员可直接裸用
+  （见 11.1）。
+- 命名实参 `f(b: 2, a: 1)` 按形参名就位；未给出的形参必须有默认值或被补 0。
+- 可变参数 `function sum(...xs: int)` 在函数体内是 `Vector<int>`；元素类型为
+  `string` 时，数值实参在调用点自动转文本（`print`/`println`/`fmt.sprintf` 依赖它）。
+
+### 4.5 `is` / `as`
+
+- `x is T` → `bool`，仅在 `T` 是引用/容器/接口类型时有意义：
+  - `x is Object` / `x is any`：非 `nil` 即为真；
+  - `x is string`：按对象头 kind == 1 判定；
+  - `x is Vector`/`Map`/`Set`/`Buffer`/`Array`/`Error`/`Event`：按 kind 判定；
+  - `x is 类名` / `x is 接口名`：对"该类及其全部派生类（或实现该接口的类）"
+    的类 id 逐个比较后合并；
+  - `x is int`/`float64` 等**数值类型恒为 `false`**（数值没有类 id）。
+- `x as T` → 静态窄化，**不做运行期检查**（直接沿用指针）。
+
+### 4.6 字符串拼接
+
+`a + b` 在**任一侧是 `string`** 时为拼接，另一侧自动转文本（规则同 2.7 的 `(string)`）：
+`"n = " + 42` → `"n = 42"`。两侧都是数值时是算术加法，`+=` 同理。
+
+```yi
+var s = "合计：" + 3 + "/" + 4       // "合计：3/4"
+var t = "x"
+t += 1                               // "x1"
+```
+
+> 字面量层面的"跨行 + 相邻自动拼接"见 1.4；这里的 `+` 拼接用于变量与表达式。
 
 ---
 
 ## 5. 语句
 
-### 5.1 条件与分支
+语句之间用换行或分号分隔（分号可省略，空语句忽略）。
+
+```bnf
+block          ::= "{" { statement } "}"
+statement      ::= ";" | block | var-decl | weak-var-decl
+                 | if-stmt | while-stmt | for-stmt | switch-stmt
+                 | return-stmt | break-stmt | continue-stmt
+                 | throw-stmt | try-stmt | expression-stmt
+weak-var-decl  ::= "weak" var-decl
+```
+
+### 5.1 条件分支
 
 ```yi
 if x > 0 {
@@ -280,13 +564,13 @@ if x > 0 {
 } else {
     print("零")
 }
-
-switch n {
-case 1: print("一")
-case 2, 3: print("二三")
-default: print("其它")
-}
 ```
+
+```bnf
+if-stmt ::= "if" expression block [ "else" ( if-stmt | block ) ]
+```
+
+条件按"非 0 为真"求值；分支体必须是语句块（没有单语句形式）。
 
 ### 5.2 循环
 
@@ -296,19 +580,57 @@ while i < 10 {
     i += 1
 }
 
-for i in 0..10 {
+for i in 0..10 {          // 区间：左闭右开
+    print(i)
+}
+for i in 1..=3 {          // 闭区间
     print(i)
 }
 
-for k, v in map {       // 遍历映射
-    print(k, v)
-}
+var xs: Vector<int> = [1, 2, 3]
+for v in xs { print(v) }          // 遍历容器
 
-break
-continue
+var m: Map<string, int> = {"a": 1}
+for k, v in m { print(k, v) }     // 遍历映射（键, 值）
+
+for var j = 0; j < 3; j += 1 {    // C 风格
+    print(j)
+}
 ```
 
-### 5.3 异常与清理
+```bnf
+while-stmt ::= "while" expression block
+for-stmt   ::= "for" identifier "in" expression block
+             | "for" identifier "," identifier "in" expression block
+             | "for" ( "var" | "let" | "const" ) identifier "in" expression block
+             | "for" [ var-decl | expression ] ";" [ expression ] ";"
+                     [ expression ] block
+```
+
+可遍历类型：`Vector<T>`、`List<T>`、`Array<T>`、`T[N]`、`Map<K,V>`（两变量形式）、
+`Set<T>`、区间 `a..b` / `a..=b`。**字符串不支持 `for-in`**，请用 `s.charCodeAt(i)`。
+
+### 5.3 `switch`
+
+```yi
+switch n {
+case 1: print("一")
+case 2, 3: print("二三")
+default: print("其它")
+}
+```
+
+```bnf
+switch-stmt    ::= "switch" expression "{" { switch-item } "}"
+switch-item    ::= case-clause | default-clause | ";"
+case-clause    ::= "case" expression { "," expression } ":" { statement }
+default-clause ::= "default" [ ":" ] { statement }
+```
+
+语义：按书写顺序对每个 `case` 值做相等比较，命中即执行并**结束整个 switch**
+（没有穿透，也不需要 `break`）；`case` 后可列多个值。
+
+### 5.4 `try` / `catch` / `finally` / `throw`
 
 ```yi
 try {
@@ -321,158 +643,315 @@ try {
     print("收尾")
 }
 
-function f(): void {
-    var r = open()
-    defer r.close()      // 离开作用域时执行（LIFO）
-    using r2 = open()    // 同 defer，作用于资源
-    throw new Error("失败")
-}
+throw Error.of("请求失败")
 ```
+
+```bnf
+try-stmt     ::= "try" block { catch-clause } [ "finally" block ]
+catch-clause ::= "catch" [ "(" identifier [ ":" type ] ")" ] block
+throw-stmt   ::= "throw" expression
+```
+
+语义：
+
+- `catch (e: T)` 按 `T` 依次匹配抛出值的运行期类型；不写参数（`catch { }`）捕获任意值。
+- 未捕获异常沿调用栈展开（每个调用点后检查"待处理异常"标志并立即返回），
+  直到 `main`；仍未捕获时向 stderr 打印 `uncaught error: <msg>` 并 `exit(3)`。
+- `finally` 无论正常结束还是异常展开都会执行。
+- `throw` 的惯例值是 `Error`：用 `Error.of("消息")` 构造
+  （构造签名 `init(desc: int, text: string)`）；`e.message()` 取文本，
+  `e.stack()` 取抛出点采集到的调用栈。
+
+> 资源清理：语言不再提供 `defer` / `using`，清理只由 ARC（局部对象离开作用域时
+> `release`，计数归零前调用 `deinit`）完成。
+
+### 5.5 `return` / `break` / `continue`
+
+```bnf
+return-stmt   ::= "return" [ expression { "," expression } ]
+break-stmt    ::= "break"
+continue-stmt ::= "continue"
+```
+
+- `return` 只有**在同一行**跟随表达式时才带返回值（换行/`}`/文件结束视为无返回）。
+- 多条返回值用逗号分隔（见 6.5）；个数必须与函数的返回类型列表一致。
+- 非"无返回值"函数缺少返回路径时，兜底返回 0/`nil`。
 
 ---
 
-## 6. 函数
+## 6. 函数、闭包与多返回值
+
+### 6.1 函数声明
 
 ```yi
 function add(a: int, b: int): int {
     return a + b
 }
 
-function greet(name: string = "世界"): void {   // 默认参数
+function greet(name: string = "世界") {   // 无返回类型：不需要写 void
     print("你好，" + name)
 }
 
-inline function sq(x: int): int { return x * x }   // 内联（单 return 表达式展开）
+greet()                  // 默认值生效
+greet(name: "YI")        // 命名实参
 
-// lambda / 闭包
-var inc = function(v: int): int { return v + 1 }
-var f = function(v: int): int => v + 1
-
-// async / await（语法已规划，暂未实现；当前请按普通阻塞函数书写）
-// async function fetch(n: int): int {
-//     return n * 2
-// }
-// var t = fetch(21)
-// var result = await t
-```
-
-### 6.1 内联（inline）
-
-`inline` 是函数声明修饰符，写在顶层 `function` 前（可与其他修饰组合，如
-`export inline function`），只是给优化器的提示，不改变函数语义：函数仍按原样生成、
-仍可正常调用。
-
-```yi
-inline function square(x: int): int { return x * x }
-
-inline function add1(x: int): int {
-    return x + 1
+function sum(...xs: int): int {           // 可变参数
+    var total = 0
+    for v in xs { total += v }
+    return total
 }
 
-function main(): void {
-    print(square(7))        // -O2 下展开并折叠为 49
-}
+extern function strlen(s: Ptr<byte>): uint64   // 外部声明（见 13 章）
 ```
 
-展开规则（`old/opt.y` 的 `tryInline`）：
+```bnf
+function-decl ::= "function" identifier [ type-params ] "(" [ parameters ] ")"
+                  [ return-type ] block
+parameters    ::= parameter { "," parameter }
+parameter     ::= [ "..." ] identifier [ ":" type ] [ "=" expression ]
+type-params   ::= "<" identifier { "," identifier } ">"
+return-type   ::= ":" ( type | "(" type { "," type } ")" )
+```
 
-- **只有函数体恰好是一条 `return <表达式>`** 的顶层函数才会展开；多语句函数即使标了
-  `inline` 也不展开（没有语句级内联）。带 `this` 的方法不参与。
-- 形参在返回表达式里的引用被实参表达式替换；形参出现多次时，要求对应实参是无副作用
-  的简单表达式，否则放弃展开，保持"实参只求值一次"。形参与实参类型需一致。
-- 带类型参数（泛型）的 `inline` 函数不展开。
-- 展开器有递归深度上限，防止互相调用导致代码膨胀。
-- 展开发生在默认优化等级 `-O2` 及以上（`-O3` 更激进，`-Os`/`-Oz` 只做浅内联）；
-  `--no-opt`、`-O0`、`-O1` 不展开。`-v` 的优化统计会显示"内联 N 处"。
-- 只能修饰顶层 `function`；`inline` 后不是 `function` 会报语法错误
-  （"inline 只能用于 function 声明"），方法暂不支持 `inline`。
+- **无返回值不写返回类型**；`void` 已删除，也不能出现在类型位置。
+- 参数可省略类型（按 `any` 处理，不推荐）。
+- 默认值只在调用点未给出该实参时求值。
+- 顶层函数可以重载（同名不同参数列表），调用点按实参打分选最匹配的一个。
+- 泛型约束（`where`）语法已删除：类型参数不携带约束。
 
-示例见 `examples/basics/26_inline.y`（其中 `clampPositive` 是多语句函数，标了
-`inline` 也不会展开）。
+### 6.2 `inline`
 
-### 6.2 init：程序启动钩子
+`inline` 是声明修饰符（`inline function f(...)`），只是优化提示：
 
-顶层 `function init()` 可以**重复定义**（不参与重载，也无需 `export`）。工程文件与
-`modules/` 各包里的所有 init 会在**全局变量初始化之后、`main` 语句之前**按声明
-顺序依次执行，适合做注册表填充、全局状态准备等：
+- 只有函数体**恰为一条 `return <表达式>`** 时才可能展开；多语句函数、带 `this` 的方法、
+  泛型函数不参与。
+- 形参在展开点被实参替换；同一形参出现多次时要求实参无副作用，否则放弃展开。
+- `-O1` 起可用，`-O2`/`-O3` 更积极。
+
+### 6.3 `init`：程序启动钩子
+
+顶层 `function init()` 可以**重复定义**（不参与重载，不需要 `export`）。所有 `init`
+在**全局变量初始化之后、`main` 之前**按声明顺序执行：
 
 ```yi
 var g_ready: bool = false
 
-function init(): void {          // 可重复定义
-    g_ready = true
-}
-function init(): void {
-    print("初始化完成")
+function init() { g_ready = true }
+function init() { print("初始化完成") }
+
+function main() { print(g_ready) }   // true
+```
+
+约束：`init` 不能有参数，不能有返回类型。
+
+### 6.4 Lambda 与闭包（已实现）
+
+```yi
+var inc = function(v: int): int { return v + 1 }
+var twice = function(v: int): int => v * 2      // 单表达式形式
+
+var xs: Vector<int> = [1, 2, 3]
+var ys = xs.map(function(v: int): int { return v * 10 })
+
+// 捕获外层局部变量
+function makeAdder(base: int): function(int): int {
+    return function(v: int): int { return v + base }   // base 被闭包捕获
 }
 
-function main(): void {
-    print(g_ready)               // true
+function main() {
+    var add10 = makeAdder(10)
+    print((string)add10(5))    // 15
 }
 ```
 
-约束：`init()` 不能有参数；返回类型会被忽略（`async` 语法暂未实现）。
-`--test` 模式下 init 同样在测试用例执行前运行。
+```bnf
+lambda         ::= "function" "(" [ lambda-parameters ] ")" [ return-type ]
+                   ( "=>" expression | block )
+lambda-param   ::= identifier ":" type
+```
+
+实现与约束：
+
+- lambda 形参**必须标注类型**（报 `P0005`）。
+- 返回值类型可省略；`=>` 形式直接取表达式类型。
+- 闭包对象 16 字节：`[0]` 代码地址、`[8]` 外层栈帧指针；调用时作为隐含第 0 个实参。
+- 闭包**可以读取**外层函数的局部变量（按"外层栈帧 + 槽偏移"读）。
+  **不要修改**外层变量：捕获是只读快照语义，写回不保证生效。
+- 闭包体的引用计数登记与外层隔离：lambda 返回时只释放自己的局部对象。
+
+### 6.5 多返回值
+
+YI 支持函数返回多个值；接收端用**多变量绑定**（不是解构语法，解构已删除）。
+
+```yi
+function divmod(a: int, b: int): (int, int) {
+    return a / b, a % b
+}
+
+function minMax(xs: Vector<int>): (int, int) {
+    var lo = xs[0]
+    var hi = xs[0]
+    for v in xs {
+        if v < lo { lo = v }
+        if v > hi { hi = v }
+    }
+    return lo, hi
+}
+
+function main() {
+    var q, r = divmod(7, 2)            // q = 3, r = 1
+    print((string)q + " 余 " + (string)r)
+
+    var lo, hi = minMax([3, 1, 4, 1, 5])   // lo = 1, hi = 5
+    print((string)lo + ".." + (string)hi)
+
+    var a: int, b: int = divmod(9, 4)  // 允许显式标注类型
+    var _, rest = divmod(9, 4)         // 用 _ 丢弃某个返回值
+    print((string)a + " " + (string)rest)
+}
+```
+
+规则：
+
+- 返回类型写成 `: (T1, T2, ...)`；`return e1, e2` 的个数必须与之一致。
+- 接收端 `var a, b = f(...)`：个数必须一致；可以用 `_` 占位丢弃。
+- 多返回值**不是一等值**：不能赋给单个变量、不能作为实参传递、不能放进容器。
+  需要保留整套结果时，请定义 `struct` 并按值返回。
+- 多返回值在实现上走"隐藏返回缓冲"（与按值返回结构体同一机制），不产生堆对象。
 
 ---
 
 ## 7. 类与对象
 
+### 7.1 声明
+
 ```yi
 class Point {
-    x: int = 0
-    y: int = 0
+    x: int = 0                 // 字段：可省略 var
+    var y: int = 0             // 也可写 var / let / const
 
-    init(x: int, y: int) {
+    init(x: int, y: int) {     // 构造函数
         this.x = x
         this.y = y
     }
 
-    len2(): int {
+    len2(): int {              // 实例方法（可写可选的 function 前缀）
         return this.x * this.x + this.y * this.y
     }
 
-    static origin(): Point {
+    static origin(): Point {   // 静态方法
         return new Point(0, 0)
+    }
+
+    deinit() {                 // 析构：引用计数归零前调用一次
+        print("Point 释放")
     }
 }
 
 class Point3 extends Point {
     z: int = 0
-    override len2(): int {
+    override len2(): int {     // 覆写
         return super.len2() + this.z * this.z
     }
 }
-
-class FileHandle {
-    deinit() {          // 局部对象离开作用域自动调用
-        this.close()
-    }
-}
 ```
 
-- 成员字段直接写 `字段名: 类型 [= 默认值]`，**不需要 `var`**（`var` 只用于局部变量和
-  全局变量）；`weak` 等修饰写在字段名前，如 `weak parent: Node`
-- 访问控制：`public` `private` `protected`（保留字，语法接受）
-- `weak` 字段：非拥有引用，不触发 deinit
-- 属性访问器：`get` / `set`
+```bnf
+class-decl     ::= "class" identifier [ type-params ]
+                   [ "extends" type-name { "," type-name } ]
+                   [ "implements" type-name { "," type-name } ]
+                   "{" { class-member } "}"
+struct-decl    ::= "struct" identifier [ type-params ]
+                   [ "extends" type-name { "," type-name } ]
+                   [ "implements" type-name { "," type-name } ]
+                   "{" { class-member } "}"
+class-member   ::= { annotation | modifier }
+                   ( field | method | init-decl | deinit-decl | getter | setter )
+member-name    ::= identifier | keyword          (* 关键字可作成员名 *)
+field          ::= [ ( "var" | "let" | "const" ) ] member-name ":" type
+                   [ "=" expression ]
+method         ::= [ "function" ] member-name [ type-params ]
+                   "(" [ parameters ] ")" [ return-type ] block
+init-decl      ::= "init" "(" [ parameters ] ")" block
+deinit-decl    ::= "deinit" "(" ")" block
+getter         ::= "get" member-name "(" ")" [ return-type ] block
+setter         ::= "set" member-name "(" [ parameters ] ")" block
+modifier       ::= "export" | "public" | "private" | "protected"
+                 | "static" | "weak" | "override" | "inline"
+annotation     ::= "@" identifier
+```
+
+### 7.2 字段与访问控制
+
+- 字段两种写法等价：`x: int = 0` 与 `var x: int = 0`；**成员名可以是关键字**
+  （`type: uint32`、`in: int`）。裸字段名后必须跟 `:`，方法名后跟 `(`，据此区分。
+- 修饰符可组合，顺序任意：`private static`、`weak`、`override`、`inline`、
+  `public`/`protected`/`private`/`export`。
+
+**访问控制（严格生效）**：
+
+| 修饰符 | 可见范围 |
+| --- | --- |
+| 省略 / `public` | 任何模块可见 |
+| `protected` | **包内**可见（同包文件可访问，跨包不可） |
+| `private` | **当前文件**内可见（同包其它文件也不可见） |
+| `export` | 跨模块可见的顶层声明（模块边界的显式导出） |
+
+- 越界访问报访问控制错误（`S0080`）；`private` 成员只在声明它的文件里可达。
+- 包的概念见 11.1：`modules/<包>` 下的所有 `.y` 属于同一个包；
+  `y.mod` 工程里每个子目录是一个子模块（子模块之间跨模块访问）。
+
+- `static` **方法**可用（`Point.origin()`）；`static` **字段**可以声明，
+  但当前后端不支持读写（报 `B0001`），共享状态请用顶层全局变量。
+- `weak` 字段是**非拥有引用**：不参与 ARC 计数，不触发 `deinit`，用于打破循环引用。
+- 字段默认值在 `new` 分配之后、`init` 之前写入；未写默认值的字段清零/`nil`。
+
+### 7.3 属性访问器
 
 ```yi
 class Celsius {
-    _c: int = 0
-    get c(): int { return this._c }
-    set c(v: int) { this._c = v }
+    c: int = 0
+    get f(): int { return this.c * 9 / 5 + 32 }
+    set f(v: int) { this.c = (v - 32) * 5 / 9 }
+}
+
+function main() {
+    var t = new Celsius()
+    t.f = 212
+    print((string)t.f)     // 100
 }
 ```
 
+`get name() : T` / `set name(v: T)` 组合成属性 `name`，读写语法与字段相同。
+
+### 7.4 对象生命周期（ARC）
+
+| 场景 | 行为 |
+| --- | --- |
+| 局部变量初始化 | 新建值直接接管计数；借用值补 `retain` |
+| 覆盖持有者（赋值） | 先 `release` 旧值，再 `retain`/接管新值 |
+| 离开作用域 | 对持有者 `release`；`rc == 1` 时先调 `deinit` |
+| 传参 | 被调方**借用**，不转移计数 |
+| 返回 | 新建值直接交出；借用值补 `retain`；或把本作用域那份"移"给调用方 |
+| 容器写入/删除 | 容器作为所有者 `retain` / `release` 元素 |
+
+失败方向是安全的：漏 `release` 只会泄漏，多 `release` 才会踩内存，因此所有
+`release` 都只在"确定持有计数"的登记表里做。**没有 `defer`/`using`**：
+资源清理就是"局部对象离开作用域 + `deinit`"。
+
+### 7.5 继承与多态
+
+- `class B extends A`：单继承，字段按"父类字段在前"布局；方法按类 id 派发。
+- `override` 只做标注；`super.method(...)` 调父类实现，`super(...)` 调父类构造。
+- `A a = new B()` 后 `a.method()` 按运行期类型派发（虚调用）。
+- 显式父类缺省时隐式继承 `Object`。
+
 ---
 
-## 8. 结构体（struct）
+## 8. 结构体（POD）
 
-`struct` 是 **C 兼容的 POD（plain-old-data）值类型**：内存布局与 C 结构体一致，
-用于声明 C 接口的参数/返回值结构，以及直接调用 C 语言实现的库。它没有对象头、
-没有方法、不参与 ARC，不是引用类型；默认在栈上内联分配，也可用 `new Struct` 在堆上
-分配裸结构体（见 8.3）。
+`struct` 是 **C 兼容的 POD 值类型**：布局与 C 结构体一致，无对象头、无方法、
+不参与 ARC。
 
 ### 8.1 声明与字段限制
 
@@ -489,98 +968,68 @@ struct Packet {
     samples: float64[3]
     flags: uint8[2]
 }
+
+struct Header {
+    type: uint32        // 关键字作字段名（见 1.3）
+    size: uint32
+}
 ```
 
-字段**只允许**以下几类类型：
+字段**只允许**：
 
 | 类别 | 允许的类型 |
 | --- | --- |
 | 有符号整数 | `int8` `int16` `int32` `int64` |
 | 无符号整数 | `uint8` `uint16` `uint32` `uint64` |
 | 浮点 | `float32` `float64` |
-| 定长数组 | `T[N]`，`T` 为上表标量类型，`N` 为编译期正整数常量 |
+| 定长数组 | `T[N]`（`T` 为上表标量，`N` 为正整数字面量） |
 
-其余类型一律不能作为字段：`bool`、`string`、`any`、`Ptr<T>`/`&T`、`int`/`uint`/
-`float`/`byte` 等宽度依赖平台或语义不同的别名（请显式写宽度明确的类型名）、类/
-接口/结构体引用、容器、动态数组 `T[]`、函数类型、枚举、泛型参数。
+不允许：`bool`、`string`、`any`、`Ptr<T>`/`&T`、`int`/`uint`/`byte`
+（宽度随目标变化）、类/接口/结构体引用、容器、`T[]`、函数类型、枚举、泛型参数。
 
-`struct` 体内只允许 `字段: 类型` 声明：不支持字段默认值、访问修饰符、`static`/
-`weak`、方法、`init`/`deinit`、`get`/`set`、`extends`/`implements` 和泛型参数。
-`struct` 只能声明在顶层，字段全部公开，**不支持嵌套 `struct` 字段**。字段中的定长
-数组与直接声明的 `T[N]` 一样内联存放、**没有对象头**（见 2.7）。C 结构体中的
-指针字段可用对应字长的整数（64 位目标用 `uint64`，32 位目标用 `uint32`）保存地址，
-读写时再转 `Ptr<T>`。
+`struct` 体内只允许字段声明：不支持字段默认值、访问修饰符、`static`/`weak`、
+方法、`init`/`deinit`、`get`/`set`、`extends`/`implements` 与泛型参数；
+只能声明在顶层；不支持嵌套 `struct` 字段。
 
 ### 8.2 内存布局（与 C 一致）
 
-结构体没有对象头、描述符或隐藏字段，布局遵循目标平台的 C ABI 默认规则：
-
-- 字段按声明顺序依次放置；每个字段偏移向上对齐到该字段的自然对齐：标量的对齐等于
-  其字节宽度（1/2/4/8），定长数组的对齐等于元素类型的对齐、大小为 `N * sizeof(T)`。
-- 结构体总大小向上补齐到所有字段中最大的对齐值（尾部填充），因此 `sizeof(Struct)`
-  是结构体对齐值的整数倍。
-- 采用目标 C ABI 的默认对齐与字节序；不支持 `packed`、位域、联合体（union）。
+- 字段按声明顺序放置，每个字段偏移向上对齐到自然对齐（标量 = 字节宽度，
+  定长数组 = 元素对齐）。
+- 总大小补齐到最大对齐的整数倍（尾部填充）。
+- 不支持 `packed`、位域、union；字节序随目标平台。
 
 ```yi
-struct Packet {                 // 64 位目标
-    tag: uint8                  // 偏移 0
-    id: uint32                  // 偏移 4（1..3 填充）
-    samples: float64[3]         // 偏移 8（大小 24，内联无对象头）
-    flags: uint8                // 偏移 32
-}                               // 总大小 40（33..39 尾部填充到 8 对齐）
+struct Packet {              // 64 位目标
+    tag: uint8               // 偏移 0
+    id: uint32               // 偏移 4（1..3 填充）
+    samples: float64[3]      // 偏移 8（24 字节）
+    flags: uint8             // 偏移 32
+}                            // 总大小 40（33..39 填充）
 ```
 
-`sizeof(Packet) == 40`，与同一目标上 C 编译器的默认布局一致；可用 `sizeof(结构体)`
-与 C 侧的 `sizeof` 核对。`sizeof` 为编译期常量。
-
-### 8.3 值语义与初始化
-
-结构体是值类型，**默认分配在栈上**：局部变量直接内联存放整个结构体；全局变量与
-其它结构体字段也内联在所属存储中，不会隐式堆分配。
+### 8.3 值语义、初始化与堆分配
 
 ```yi
-var a: Vec3                    // 栈上，所有字节清零
+var a: Vec3                  // 栈上内联，全 0
 a.x = 1.0
-a.y = 2.0
-a.z = 3.0
 
 var b = Vec3 { x: 1.0, y: 2.0, z: 3.0 }   // 按字段名初始化
-var c = Vec3 { z: 4.0 }                    // 未列出的字段清零：x=0, y=0, z=4.0
-```
+var c = Vec3 { z: 4.0 }                   // 未列出的字段清零
 
-也可以用 `new` 显式分配到堆上：`new Struct`（空括号 `new Struct()` 等价）在堆上
-分配 `sizeof(Struct)` 字节的裸结构体（**无对象头**、全零初始化），返回指向它的
-`Ptr<Struct>`：
-
-```yi
-var hp: Ptr<Vec3> = new Vec3   // 堆上的 12 字节 Vec3，无对象头
+var hp: Ptr<Vec3> = new Vec3              // 堆上的裸结构体（无对象头）
 hp.x = 1.0
-hp.y = 2.0
-print((string)hp.y)            // 2.0；hp.f 等价 (*hp).f
+print((string)hp.y)                       // 0.0；hp.f 等价 (*hp).f
 ```
 
-- 字面量写作 `类型名 { 字段: 值, ... }`：字段名必须存在且不能重复，顺序任意；未列出
-  的字段全部清零。定长数组字段用同长度的数组字面量初始化：
-  `Packet { tag: 1, id: 7, samples: [1.0, 2.0, 3.0], flags: [0, 1] }`。
-  不支持按位置省略字段名的写法。
-- 赋值、作为参数传入、作为返回值返回都按值**整体拷贝**（定长数组一并拷贝），副本
-  之间互不影响。
-- 没有 `nil`，不能与 `nil` 比较，不使用 ARC/`deinit`；不能继承、不能有方法。
-- 数组字段按 `p.arr[i]` 读写；数组整体随结构体拷贝，不单独分配。
-- 堆上的结构体是裸内存块（无对象头、不受 ARC 管理），用完必须显式释放，释放责任
-  在调用方（与 C 的 `malloc`/`free` 一样）；也可以直接用 C 的 `malloc` 分配后把
-  地址转成 `Ptr<Struct>`，由 C 的 `free` 释放。
+- 赋值、传参、返回都**整体拷贝**（含内联数组）。
+- 没有 `nil`，不能与 `nil` 比较；不参与 ARC，没有 `deinit`。
+- `new Struct` 分配裸内存块，用完需自行释放（或用 C 的 `malloc`/`free`）。
 
-### 8.4 指针与 C 结构体互通
+### 8.4 指针与 C 互通
 
-- `&value` 取结构体值的首地址，得到 `Ptr<Struct>`（直接指向结构体第一字节，没有
-  额外引用层）；`new Struct` 返回堆上裸结构体的 `Ptr<Struct>`；从 C 得到的地址用
-  `(Ptr<Struct>)addr` 转换。
-- `Ptr<Struct>` 的成员访问 `p.f` 等价 `(*p).f`，按字段偏移直接读写；`p[i]` 与
-  `p ± n` 按 `sizeof(Struct)` 步进（见 2.6）。
-- 因此 YI 结构体可以直接对应 C 结构体：C 函数原型中的 `T*` 写成 `Ptr<T>`，
-  `const T*` 同样按 `Ptr<T>` 处理（YI 不做 const 检查）；按值传递/返回的结构体参数
-  直接写类型名：
+- `&value`：指向结构体首字节的 `Ptr<Struct>`；`new Struct`：堆上裸结构体的指针。
+- `p.f` 等价 `(*p).f`；`p[i]`、`p ± n` 按 `sizeof(Struct)` 步进。
+- C 结构体里的指针成员用同宽度整数保存地址，访问时再 `(Ptr<T>)field`。
 
 ```yi
 struct Timespec {
@@ -590,61 +1039,82 @@ struct Timespec {
 
 extern function clock_gettime(clk_id: int32, tp: Ptr<Timespec>): int32
 
-function monoSeconds(): int64 {
+function monotonic(): int64 {
     var ts: Timespec
-    if clock_gettime(1, &ts) != 0 {   // CLOCK_MONOTONIC = 1
-        return 0
-    }
+    if clock_gettime(1, &ts) != 0 { return 0 }
     return ts.tv_sec
 }
 ```
-
-- 结构体字段与 C 结构体逐字段对齐：字段名不必相同（但建议一致），**顺序、类型宽度、
-  定长数组长度必须完全一致**；布局不匹配会读到错误数据。
-- C 侧把结构体作为值参数或返回值时，按目标 C ABI 的聚合体规则传递和返回（见 13.3）。
-- C 结构体里的内联数组（`uint32_t values[4]`）对应 `values: uint32[4]`，与直接声明
-  的 `T[N]` 一样没有对象头；C 函数形参里的数组会退化为指针，在 `extern` 声明中写
-  `Ptr<T>`（直接声明的 `var a: T[N]` 用 `&a` 取得首元素地址）。
-
-### 8.5 实现状态
-
-> 本章是 C 兼容结构体、成员字段省略 `var` 与内联定长数组的**目标规范**。当前仓库里的
-> 编译器仍把 `struct` 按 `class` 解析（`old/parser.y` 的 `parseClass`）、类成员
-> 仍要求 `var`、定长数组仍按带对象头的堆数组实现；因此上面的成员语法、C 布局、字段
-> 限制、值语义、栈上/堆上（`new`）分配、无对象头定长数组与 ABI 传递尚未生效，落地时
-> 需要同步修改解析器、语义阶段、代码生成与链接导入。
 
 ---
 
 ## 9. 接口与枚举
 
+### 9.1 接口
+
 ```yi
 interface Shape {
-    area(): float
+    area(): float64
 }
 interface Angle {
-    angle(): float
+    angle(): float64
 }
 
-//接口聚合
+// 接口聚合：裸写接口名 = 并入它的方法集
 interface Rect {
     Shape
     Angle
 }
 
 class Circle implements Rect {
-    r: float = 1
-    area(): float { return 3.14 * this.r * this.r }
+    r: float64 = 1.0
+    area(): float64 { return 3.14 * this.r * this.r }
+    angle(): float64 { return 0.0 }
 }
 
+function main() {
+    var s: Shape = new Circle()
+    print((string)s.area())
+}
+```
+
+```bnf
+interface-decl ::= "interface" identifier
+                   [ "extends" identifier { "," identifier } ]
+                   "{" { interface-item } "}"
+interface-item ::= ";" | ","
+                 | identifier                          (* 聚合：并入该接口方法集 *)
+                 | [ "function" ] member-name "(" [ parameters ] ")"
+                   [ return-type ] [ ";" ]
+```
+
+- 接口是**结构化匹配**：类实现接口声明的全部方法即可赋值给接口类型；
+  `implements` 只是声明性提示。
+- 接口值 = 对象指针 + 接口表（`itab`）派发：调用点按接口方法槽间接跳转。
+- `interface A extends B, C` 与 `interface A { B  C }` 等价。
+
+### 9.2 枚举
+
+```yi
 enum Color: int {
     Red = 1
     Green = 2
     Blue = 4
 }
+
+function main() {
+    var c = Color.Green
+    print((string)c)          // 2
+}
 ```
 
-接口按结构匹配实现；`implements` 语法接受但不校验。
+```bnf
+enum-decl      ::= "enum" identifier [ ":" type ] "{" { enum-item } "}"
+enum-item      ::= [ "," | ";" ] identifier [ "=" integer-literal ]
+```
+
+- 底层类型只做语法接受，枚举值本质是**整数常量**；未写值时取"前一项 + 1"，首项 0。
+- 成员通过 `枚举名.成员` 访问；值必须是整数字面量。
 
 ---
 
@@ -657,92 +1127,94 @@ class Box<T> {
     get(): T { return this.value }
 }
 
-function firstOf<T>(a: Vector<T>): T {
-    if a.isEmpty() { return nil }
-    return a[0]
+function firstOf<T>(xs: Vector<T>): T {
+    return xs[0]
 }
 
-function maxOf<T>(a: T, b: T): int {
-    return a > b ? a : b
+function gmap<T, U>(xs: Vector<T>, f: function(T): U): Vector<U> {
+    var out: Vector<U> = []
+    for x in xs { out.push(f(x)) }
+    return out
+}
+
+function main() {
+    var xs: Vector<int> = [1, 2, 3]
+    var ys = gmap(xs, function(v: int): int { return v * 10 })   // → Vector<int>
+    print((string)ys[0])                                         // 10
 }
 ```
 
-泛型按"擦除"处理：类型参数在运行期是 16 字节装箱值的地址，类型只参与静态检查。
+```bnf
+type-params    ::= "<" identifier { "," identifier } ">"
+named-type     ::= type-name [ "<" type { "," type } > ]
+```
+
+语义要点：
+
+- **类型擦除**：泛型函数/方法只编译一份实现，类型参数在运行期不携带类型信息。
+- **调用点推导**：自由泛型函数调用时按实参类型推导类型实参（含函数类型参数、
+  类实参、指针与定长数组递归），并用结果替换声明返回类型。
+- 符号名带实例化类型（如 `_YI_F_gmap$_int$_int`），函数体不复制。
+- **不再有 `where` 约束**：类型参数不声明约束，也不会被检查。
 
 ---
 
-## 11. 模块与导入
+## 11. 模块、工程与构建
+
+### 11.1 导入、包与可见性
 
 ```yi
-import "fs"                         // 整包导入：fs.exists(...)
-import "fs" as fs2                  // 模块别名：fs2.exists(...)
-import "net/http"                   // 子包导入：http.get(...)
-import "lib/util.y"                 // 相对文件导入
+import "fs"                          // 整包导入：fs.exists(...)
+import "net/http"                    // 子包：http.get(...)
+import "fs" as f2                    // 模块别名：f2.exists(...)
 
-export function pubFn(): void { }   // 导出符号
+// 分组导入：按名字引入成员（可重命名），引入后可直接裸用
+import "fs" { exists, read_text as readText }
+import "net" { TcpListener as Listener, path }
+
+import "lib/util.y"                  // 相对文件导入（只加入编译单元）
 ```
 
-标准库包位于 `modules/<包>/`：`bytes` `compress` `core` `crypto` `encoding`
-`fmt` `fs` `html` `image` `io` `log` `math` `net` `os` `reflect` `strconv` `sync`
-`testing` `thread` `time` `unicode`（原 `sort` 包已删除，排序并入 `core` 的 `arr_*`；
-原 `collection` 包已并入 `runtime`）。
+```bnf
+import-decl ::= "import" string-literal
+                [ "as" identifier
+                | "{" import-item { "," import-item } "}" ]
+                [ ";" ]
+import-item ::= member-name [ "as" identifier ]
+```
 
-其中 `runtime` 是**基础库**（含容器）：编译任何程序都会自动并入，**不需要 import**；
-其余包一律用 `import` 引入（上例，支持整包与 `as` 别名两种形式，**不支持选择性导入**）。
-**成员必须用「模块名.」做前缀**（`"fs"` → `fs.exists(...)`，`"net/http"` → `http.http_reason(...)`，
-用 `as` 时用别名），裸写模块符号报 `S0068`/`S0069`；该规则对 `modules/` 下的库代码同样适用
-（只有本包内可裸写，runtime 例外）。前缀后可以取包里的函数、变量和类（类也能出现
-在类型位置和 `new` 里），枚举写成 `包名.枚举名.成员`（`log.LogLevel.WARN`）。
-编译生成的符号一律带包名：`_YI_F_<包>_<名>`、`_YI_M_<包>_<类>_<方法>`、
-`_YI_T_/VT_/IF_/META_<包>_<名>`、`_YI_G_<包>_<名>`，接口 id 按"包名.接口名"哈希。
-包路径只用于**定位目录**：`"fs"` 取 `modules/fs/` 整个包，`"net/http"` 取 `modules/net/http/`
-整个子包（目录下所有 `.y` 一起编译，不递归子目录）；指向包内某个文件的写法
-（如 `import "reflect/type"`）是错的，同包文件本就互相可见，直接 `import "reflect"` 即可。
-包目录先查当前工程的 `modules/`，再查编译器目录的 `modules/`。
-`y.mod` 工程内的子目录也是独立模块，子目录模块之间互相引入同样必须使用上述严格
-模块机制（模块路径、前缀访问、`export` 可见性，见 §11.1）。
-runtime 编进同一个单元、符号不加包前缀，提供 `Object`/`String`/`Array<T>`/`Error`/`Event`、
-`Buffer`（可增长字节缓冲，数值写入默认大端、另有 `writeUint*LE` 小端接口，兼作多段字符串
-拼接工具）、容器 `Vector<T>` / `Set<T>` / `Map<K,V>` / `List<T>`、裸内存原语与启动代码。
+三种形态：
 
-**命名约定**：包内**全局函数**一律 snake_case 且尽量不带包名前缀（如 `sqrt`、`parse_int`、
-`read_text`）；**成员方法**一律 camelCase（如 `st.readLine()`、`zw.bytes()`）。
-同一包里的多份文件（如 `compress/zip.y`、`crypto/sha256.y`、`encoding/json.y`）共享包级
-命名空间，因此用 `zip_*`、`sha256*`、`json_*` 前缀区分来源。
+| 形态 | 写法 | 成员访问 |
+| --- | --- | --- |
+| 整包导入 | `import "fs"` | 必须带前缀：`fs.exists(...)` |
+| 模块别名 | `import "fs" as f2` | 用别名：`f2.exists(...)` |
+| **分组导入** | `import "fs" { exists, read_text as readText }` | 直接裸用：`exists(...)`、`readText(...)` |
 
-### 11.1 工程文件 y.mod
+- 分组导入把成员引入**当前命名空间**，重命名用 `as`；与本地同名符号冲突时报错。
+- 包路径只用于**定位目录**：`"fs"` → `modules/fs/` 下所有 `.y`（不递归子目录）；
+  `"net/http"` → `modules/net/http/`。
+- 查找顺序：当前工程 `modules/` → 编译器目录 `modules/`。
+- 跨模块使用的顶层符号必须 `export`，否则报 `S0060`；整包导入时裸写成员报
+  `S0068`/`S0069`。
+- `runtime` 自动并入（容器、字符串、打印、内存原语、启动代码），不需要 `import`。
+- 命名约定：全局函数 snake_case、成员方法 camelCase；同包多文件共享命名空间，
+  用 `前缀_*`（`json_*`、`sha256*`、`zip_*`）区分来源。
 
-`y.mod` 是工程/模块的描述文件，放在工程根目录，用来声明默认目标平台、入口源文件、
-输出路径与源文件列表；旧文件名 `yi.mod` 仍然兼容。编译器从当前目录起向上查找两级
-（当前目录、上级、上上级），优先 `y.mod`，找不到同一个位置的再找 `yi.mod`。
+**严格子目录模块隔离**：
 
-相关命令：
+- `modules/<包>/` 是**基础库**：包名 = 路径首段（`modules/net/http` → 包 `net/http`）。
+- `y.mod` 工程**根目录下的每个子目录都是独立子模块**，模块名 = 相对路径（`/` 分隔，
+  如 `lib/util`）；根目录自身的 `.y` 属于主模块。
+- 同一模块目录内的 `.y` 共享命名空间，可裸名互访；**不同模块之间**必须按 11.1 的
+  模块机制引入（`import` + 前缀或分组导入），并且被引用的顶层符号必须 `export`。
+- 模块归属只由源文件所在目录决定：无论文件通过 `entry`、`sources`、通配符、
+  `deps`/`modules`、伴随文件还是 `import` 展开加入，都归属其目录对应的模块。
+- 相对文件导入（`import "sub/util.y"`）只把文件加入编译单元，**不构成跨模块可见性**。
+- 尚未迁移的旧工程可以在 `y.mod` 里写 `isolate: none` 退回单一命名空间
+  （`compiler/y.mod` 目前就是这种情况，见附录 C.3）。
 
-- `y build`：按当前工程文件构建（默认使用向上查找到的 `y.mod`/`yi.mod`；
-  `--mod <文件>` 可指定其它 mod 文件，见下）
-- `y`（无参数）：有 `y.mod` 且写了 `entry` 时按工程构建
-- `y --info`：打印当前找到的工程信息
-- `y clean`：清理工程输出文件、`.dbg`/`.map`、库缓存 `.yar` 与中间产物（含 `.y/`
-  构建目录）
-
-**指定工程文件（`y build --mod <文件>`，目标规范，尚未实现）**
-
-`y build` 默认使用按上面的查找规则找到的 `y.mod`（没有时找 `yi.mod`）；也可以加
-`--mod <文件>` 直接指定一个 mod 文件，例如 `y build --mod y_dbg.mod`：
-
-- `--mod` 指定的文件与 `y.mod` 格式完全相同；给出 `--mod` 后不再使用默认查找到的
-  `y.mod`，路径相对当前目录解析，文件不存在（或没给 `--mod` 又找不到默认工程文件）
-  报 `C0007`。
-- mod 文件中的所有相对路径（`entry`、`sources`、`deps`/`modules`、`output`）都以
-  该 mod 文件所在目录为基准解析；`.y/` 构建目录也与该 mod 文件同级。
-- 用途是**同一工程、不同输出**：一个工程里可以放多个 mod 文件（如 `y.mod`、
-  `y_dbg.mod`、`y_lib.mod`），分别声明不同的 `entry`、源文件子集、目标平台或
-  输出路径；用 `y build --mod y_dbg.mod` 等切换构建，默认 `y.mod` 保持不变。
-- 输出优先级仍为 `-o` > mod 文件的 `output` > `y build` 默认的 `.y/bin/`；
-  目标优先级仍为命令行 `--target`/`--arch`/`--platform` > mod 文件的
-  `arch`/`platform` > 本机默认。
-
-`y.mod` 使用 YAML 子集，示例：
+### 11.2 工程文件 `y.mod`
 
 ```yaml
 name: ydb
@@ -756,348 +1228,326 @@ output: ../bin/ydb.exe
 sources:
   - yidbg.y
   - dbg_sym.y
-  - "*.y"
   - "src/**/*.y"
 
 modules:
   - runtime
+
+clibs:                        # C 静态库 / 导入库 / 目标文件
+  - ../lib/libminiutf8.a
+  - ../lib/libz.a
+
+ylibs:                        # YI 静态库（.yar 编译单元包）
+  - ../build/libutil.yar
 ```
-
-解析规则：
-
-- 每行是 `key: value`（标量键）或 `- item`（列表项）；`#` 开头的行是注释，空行忽略；
-  值可以用单引号或双引号包裹（外层引号被去掉）；未加引号的值在 `#` 处截断为注释。
-- 缩进不参与语义：`- item` 归属最近一个列表键；只支持 `sources`、`deps`、`modules`
-  三个列表键，不支持行内列表（`[...]`）或嵌套映射；未识别的键被忽略。
 
 | 键 | 作用 |
 | --- | --- |
-| `name` / `version` / `description` | 工程名、版本、说明（仅 `--info` 展示） |
-| `arch` | 默认目标架构，见下方取值 |
-| `platform` | 默认目标平台，见下方取值 |
-| `entry` | 入口源文件（相对所用 mod 文件所在目录） |
-| `output` | 默认输出文件路径（相对所用 mod 文件所在目录；省略时 `y build` 输出到 `.y/bin/`） |
-| `sources` | 源文件列表（相对所用 mod 文件所在目录），支持通配符 |
-| `deps` / `modules` | 依赖模块/目录列表，两个键行为相同 |
+| `name` / `version` / `description` | 工程名/版本/说明（`--info` 展示） |
+| `arch` | 默认架构：`x64`/`x86`/`arm`/`arm7`/`arm9`/`m3`/`m4`/`m0`/`mips`/`mips64`/`loongarch`/`arm64`/`riscv` |
+| `platform` | 默认平台：`windows`/`linux`/`darwin`/`none` |
+| `entry` | 入口源文件（相对 mod 文件所在目录） |
+| `output` | 输出路径（相对 mod 文件所在目录） |
+| `sources` | 源文件列表，支持 `*`、`?`、`**` |
+| `deps` / `modules` | 依赖目录列表（行为相同） |
+| **`isolate`** | 子目录隔离：`subdirs`（默认，每个子目录是子模块）/ `none`（工程内同一命名空间） |
+| **`clibs`** | **C 静态库/目标文件**（`.a`、`.o`；x64 COFF），按顺序交给链接器 |
+| **`ylibs`** | **YI 静态库**（`.yar`，由 `y2 build --lib` 产出的编译单元包） |
 
-- `arch` 取值规范化为 `x64`（别名 `x86_64`/`amd64`）、`x86`（`i386`/`i686`）、
-  `arm64`（`aarch64`）、`arm`（`armv7`/`armv6`）、`riscv`（`riscv64`）。
-- `platform` 取值规范化为 `windows`（`win`/`win32`/`win64`）、`linux`
-  （`gnu`/`gnu-linux`/`unix`）、`darwin`（`macos`/`mac`/`osx`）、`none`
-  （`bare`/`baremetal`/`noos`/`freestanding`/`elf`，裸机）。
-- 目标优先级：`--target` > `--arch`/`--platform` > 所用工程文件的 `arch`/`platform` >
-  本机默认；输出优先级：`-o` > 所用工程文件的 `output` > `y build` 默认的 `.y/bin/`
-  （非 `y build` 的单文件编译按入口文件推导）。
-- 带显式源文件运行 `y` 时，`entry` 与 `sources` 不生效，但 `arch`/`platform` 与
-  `deps`/`modules` 仍然生效。
+- 所有路径相对**所用 mod 文件**所在目录解析。
+- `clibs`/`ylibs` 里的库按声明顺序参与链接：`clibs` 提供 C 符号（`extern` 声明由此
+  解析），`ylibs` 提供已编译的 YI 模块（等价于把对应源码加入 `sources`）。
+  `ylibs` 与同名源码同时出现时以 `.yar` 为准。
+- 找不到库文件报 `C0009`；`ylibs` 版本不兼容报 `C0012`。
+- `isolate: none` 只给尚未迁移的工程用（`compiler/y.mod` 目前就是这种情况），
+  新工程不要写它。
+- 平台后缀过滤同样适用于 `sources`：`_windows.y` / `_linux.y` / `_darwin.y` /
+  `_unix.y` / `_none.y` / `_test.y` 只在与目标匹配时参与编译。
 
-**`y build` 的 `.y/` 构建目录**
+### 11.3 命令行
 
-执行 `y build` 时，在所用工程文件（`y.mod` 或 `--mod` 指定的文件）所在目录创建并
-维护 `.y/` 构建目录，缓存、中间产物、
-目标文件与生成的二进制全部放在里面：
+```text
+y2 [选项] <入口.y> [更多.y ...]      直接编译
+y2 build [选项]                     按 y.mod 编译工程
+y2 clean [选项]                     清理工程产物
+y2 run <文件.y> [选项] [-- 参数]     编译并立即运行
+```
 
-| 目录 | 内容 |
-| --- | --- |
-| `.y/cache/` | 库缓存（runtime 与 modules 的 `.yar` 编译结果） |
-| `.y/temp/` | 临时文件（汇编中间文件、链接临时文件等） |
-| `.y/objs/` | 目标文件（各编译单元的 `.o`） |
-| `.y/bin/` | 生成的二进制文件（可执行文件 / 库产物） |
+常用选项：`-o`、`--arch`、`--platform`、`--target`、`--list-targets`、`--info`、
+`--mod`、`--lib`（产出 YI 静态库 `.yar`）、`--emit=tokens|ast|asm|obj|check`、
+`-O0..-O3`、`-Os`/`-Oz`、`--no-opt`、`--no-regalloc`、`--parallel`、
+`--leak-check`、`--memleak`、`-v`、`--version`。
 
-- `.y/` 与所用工程文件同级，目录不存在时由 `y build` 自动创建；重复构建复用其中的
-  缓存与目标文件。`.y/` 整体是可丢弃的构建产物，可随时删除后重新 `y build`，
-  建议不纳入版本控制。
-- 生成的二进制默认放在 `.y/bin/`；若工程文件写了 `output` 或命令行给了 `-o`，
-  最终二进制写到指定路径（`output` 相对所用工程文件所在目录解析）。用多个 mod
-  文件构建同一工程时，各 mod 文件应写各自的 `output`（或命令行 `-o`）以区分输出。
-- 缓存目录默认为 `.y/cache/`（可用 `--cache-dir` 指定其它位置）；`y clean` 会清理
-  `.y/` 下的缓存、临时文件、目标文件与二进制，以及 `output` 指定的输出。
+### 11.4 构建与自举
 
-`sources` 项的写法：
+```bash
+bash build.sh                 # stage-0 → bin/y.exe → bin/y2.exe
+bash compiler/build.sh        # 只构建编译器
+bin/y2.exe build              # 用 y2 编译 compiler/ 工程（自举）
+```
 
-- 普通路径原样加入（如 `main.y`、`../modules/net/net.y`）；含 `*` 的项按通配符
-  展开：`*` 匹配任意字符串、`?` 匹配单个字符；`dir/` 前缀决定目录，`**` 表示递归
-  子目录。
-  `*.y` 只收当前一层、`src/*.y` 收指定目录一层、`**/*.y` 递归整个工程目录；
-  展开结果按路径字典序排序（保证不同文件系统下产物一致）；通配符一项没有匹配到任何
-  文件时报错 `C0012`。
-
-依赖与平台过滤：
-
-- `deps` / `modules` 的每个条目依次在 `<编译器根>/modules/<名>`、`<编译器根>/<名>`、
-  `<所用工程文件目录>/<名>` 查找目录，递归收集目录下所有 `.y` 加入编译；条目也可以直接写
-  目录路径；三处都找不到时报错 `C0009`。
-- 平台相关源文件按文件名后缀筛选：`_windows.y`、`_linux.y`、`_darwin.y`、
-  `_unix.y`（linux/darwin）、`_none.y`/`_bare.y`（裸机）、`_test.y`（仅 `--test`
-  模式）只在与目标平台/模式匹配时参与编译，不匹配的源文件被跳过；入口文件后缀不匹配
-  报 `C0005`。对于显式列出的 `foo.y`，若同目录存在匹配当前目标的 `foo_windows.y` /
-  `foo_linux.y` / ...（以及测试模式下的 `foo_test.y`），这些文件会自动作为伴随文件
-  加入，不必逐个写进 `sources`。
-- 入口文件所在目录若存在 `y.mod`（或 `yi.mod`），该目录下的所有 `.y`（不含子目录，
-  同样按平台后缀过滤）自动并入同一工程单元，同一目录内的文件之间无需互相 `import`。
-  子目录不在此列：工程根目录下的每个子目录都是一个独立模块，子目录模块之间必须按
-  下面的严格模块机制互相引入。
-- `y build` 找不到工程文件报 `C0007`、给了源文件参数报 `C0008`；`sources` 通配符
-  无匹配报 `C0012`；依赖模块不存在报 `C0009`。
-
-**子目录模块与严格模块引入（目标规范，尚未实现）**
-
-在当前 `y.mod` 工程中，工程根目录（`y.mod` 所在目录）下的每个子目录都是一个独立
-模块，按相对路径递归识别，模块名取相对路径（`/` 分隔，如 `lib/util`）；根目录
-自身的 `.y` 属于主模块（包名为空）。同一模块目录内的 `.y` 文件共享该模块的包级
-命名空间，可以互相裸名访问；**不同子目录（模块）之间互相引入必须使用与标准库包
-相同的严格模块机制**：
-
-- 只能用 `import "<模块路径>"` 或 `import "<模块路径>" as <别名>` 引入其它模块
-  （模块路径相对 `y.mod` 所在目录，如 `import "lib/util"`；默认前缀为路径末段
-  `util`，成员写 `util.greet(...)`，用 `as` 时写别名）；不支持选择性导入。
-- 访问其它模块的成员必须带模块前缀，类同样可出现在类型位置与 `new` 里，枚举写成
-  `模块前缀.枚举名.成员`；跨模块使用的顶层符号（函数、变量、类、接口、枚举等）
-  必须在声明处加 `export`，否则报 `S0060`；裸写其它模块的符号报 `S0068`/`S0069`。
-- 相对文件导入 `import "sub/util.y"`（含 `./`、`../`）只把该文件纳入编译单元，
-  不构成跨模块可见性，不能用来绕过前缀与 `export` 规则。
-- 模块归属只由源文件所在目录决定，与文件如何进入编译单元无关：无论通过 `entry`、
-  `sources`、通配符（含 `**/*.y`）、`deps`/`modules`、伴随文件还是 `import` 展开
-  加入，子目录中的文件仍归属其所在子目录模块。
-- `runtime` 仍自动并入且其符号可在任意模块裸用，不受上述限制。
-- 实现状态：该严格子目录模块隔离是目标规范，尚未实现。当前实现只按路径中的
-  `modules/<包>/` 推导包名（`pkgOfPath`），`y.mod` 工程内文件（含子目录）包名
-  均为空、共用同一命名空间，因此目前子目录之间可以不经 `import` 直接裸名互访。
+自举链：`by.exe`（C 实现）→ `y.exe`（`old/`）→ `y2.exe`（`compiler/`）。
+到达固定点后，用 `y2` 编译 `compiler/` 得到的二进制与上一次产物**字节一致**。
 
 ---
 
-## 12. 全局函数与模块包
+## 12. 标准库速查
 
+包都在 `modules/<包>/`；`runtime` 自动并入，其余需 `import`。
 
-### 12.1 全局函数
+| 包 | 内容 |
+| --- | --- |
+| `runtime` | `Object`/`String`/`Array<T>`/`Vector<T>`/`List<T>`/`Map<K,V>`/`Set<T>`/`Buffer`/`Error`/`Event`、打印、内存原语、启动代码 |
+| `core` | 数组/字符串/排序高阶函数（`arr_*`、`str_*`） |
+| `strconv` | 数值 ↔ 文本（`itoa`/`atoi`/`parse_float`/`format_float_g`/`bool_text`/`itoa_base`） |
+| `fmt` | `sprintf` / `printf` 风格格式化（`%d %s %x %f %e %g %c %%`） |
+| `math` | `sqrt`/`sin`/`cos`/`pow`/`atan2` 等 |
+| `io` / `fs` | 流与文件系统 |
+| `os` | 参数、环境变量、进程、退出、睡眠、标准输出/错误 |
+| 其余 | `time` `encoding` `crypto` `compress` `html` `image` `net` `thread` `sync` `unicode` `log` `testing` `bytes` |
 
-```yi
-print("a", 1, true)        // 可变参数打印
-assert(cond, "msg")        // 断言失败退出
-panic("致命错误")          // 打印并退出
-```
+### 12.1 `Object`
 
-### 12.2 string 内置方法
+| 方法 | 说明 |
+| --- | --- |
+| `typeName(): string` | 类型名 |
+| `toString(): string` | 文本形式（默认类名） |
+| `equals(o): bool` | 相等判定（默认按引用） |
 
-`length isEmpty trim toUpperCase toLowerCase toString contains startsWith endsWith
-indexOf charCodeAt charAt substring replace split toInt toFloat`
+### 12.2 `String`（`string`）
+
+`length`（属性）`isEmpty` `charCodeAt(i)` `charAt(i)` `substring(start, len)`
+`indexOf(sub)` `contains(sub)` `startsWith(p)` `endsWith(p)` `compareTo(o)`
+`equals(o)` `concat(o)` `trim()` `toUpperCase()` `toLowerCase()` `replace(a, b)`
+`split(sep)` `repeat(n)` `toString()` `cstr()`
+
+静态工厂：`String.alloc(n)`、`String.fromCString(p)`、`String.fromCStringN(p, n)`。
 
 ```yi
 var s = "Hello, YI"
-print(s.length)            // 9 get方式，只读
-print(s.toUpperCase())     // "HELLO, YI"
-print(s.charAt(0))         // "H"
-print(s.charCodeAt(0))     // 72
-print(s.split(","))        // ["Hello", " YI"]
-print(atoi("42"))          // 42（strconv）
+print((string)s.length)          // 9
+print(s.toUpperCase())           // HELLO, YI
+print(s.substring(0, 5))         // Hello
+print(s.split(", "))             // ["Hello", "YI"]
 ```
 
-### 12.3 容器方法
+### 12.3 `Vector<T>` / `List<T>`
+
+`Vector<T>`：`length`（属性）`isEmpty` `empty` **`push(x)`** **`pop()`** `get(i)`
+`set(i, x)` `insert(i, x)` `remove(i)` `removeValue(x)` `clear()` `first()` `last()`
+`clone()` `copy()` `concat(o)` `slice(begin, cnt)` `reverse()` `indexOf(x)`
+`contains(x)` `join(sep)` `foreach(f)` `map(f)` `filter(f)` `reduce(init, f)`
+`toString()`
+
+`List<T>`：`length()` **`push(x)`** `get(i)` `set(i, x)` `insert(i, x)` `remove(i)`
+`clear()` `indexOf(x)` `contains(x)`（没有高阶/切片方法；用 `new List<T>()` 创建）
 
 ```yi
-var a: Vector<int> = []
-a.push(1)                  // 追加
-a.length()                 // 长度
-a.get(0)                   // 取元素
-a.set(0, 2)                // 设置
-a.contains(2)              // 是否包含
-a.indexOf(2)               // 下标
-a.clear()                  // 清空
-
-var m = new Map<string, int>()
-m.set("k", 1)
-m.get("k")
-m.has("k")
-m.delete("k")
-m.size()
-m.keys()                   // 所有键
-
-var buf = new Buffer()
-buf.writeUint32(123)
-buf.writeString("ab")
-buf.length()
+var v: Vector<int> = []
+v.push(1)
+v.push(2)
+print((string)v.length)          // 2
+print((string)v[0])              // 1（与 v.get(0) 等价）
+print(v.join(","))               // "1,2"
 ```
 
+> 追加统一叫 `push`；上一版的 `add` 已删除。
 
-## 13. C 语言互操作（C 映射）
+### 12.4 `Map<K,V>` / `Set<T>`
 
-### 13.1 支持范围与实现状态
+`Map`：`size()` `isEmpty()` `set(k, v)` `get(k)` `has(k)` `delete(k)` `clear()`
+`keys()` `values()` `toString()`；下标 `m[k]` 等价 `get`/`set`。
 
-| 能力 | 规范 | 当前实现 |
-| --- | --- | --- |
-| C 函数声明与调用（`extern function`） | 支持 | Windows x64 系统 DLL 导入可用 |
-| 标量类型 `int8..64` / `uint8..64` / `float32` / `float64` | 支持 | 部分：`float32` 仍按 double 传，32 位有符号返回值未符号扩展，Win64 浮点参数计数需修正 |
-| C 兼容 `struct`（布局、按值传参/返回、`Ptr<T>`） | 支持（第 8 章） | 尚未实现：当前 `struct` 仍按 class 语义解析 |
-| 定长数组 `T[N]`（直接声明与 struct 字段） | 支持：内联值、无对象头（见 2.7） | 尚未实现：当前仍按带对象头的堆数组处理 |
-| 调用 C 语言实现的库（静态库/目标文件/自定义 DLL） | 支持 | 尚未实现：当前仅固定导入系统 DLL |
-| 导出 YI 函数给 C | 见 13.6 | 仅 PE 导出表符号，无 C ABI 包装 |
-| C 回调/函数指针、可变参数、C++ | 不支持 | — |
-
-当前实现（C 结构体与 C 库链接尚未落地之前）：Windows x64 上未解析的 `extern` 符号
-按名导入系统 DLL——默认 `msvcrt.dll`，部分 Win32 内核/线程/文件 API 归
-`kernel32.dll`，winsock 名称归 `ws2_32.dll`（判断表写死在 `old/pe.y`）；被导入
-的 DLL 里找不到名字时，程序在加载阶段失败（加载器报找不到过程入口点，进程无输出
-退出）。Linux/ELF 链接器不做动态导入，未解析符号在链接时报"未解析符号"；其余架构
-目前只能输出汇编/目标文件。
-
-### 13.2 extern 声明与符号名
+`Set`：`size()` `isEmpty()` **`push(x)`** `remove(x)` `has(x)` `clear()` `values()`
+`toString()`。
 
 ```yi
-extern function c_strlen(s: Ptr<byte>): uint64     // 实际 C 符号 strlen
-extern function memset(dst: Ptr<byte>, v: int32, n: uint64): Ptr<byte>
-extern function c_remove(path: Ptr<byte>): int32   // 实际 C 符号 remove
-extern "C" function c_getenv(name: Ptr<byte>): Ptr<byte>  // "C" 可写，仅作可读性
+var m: Map<string, int> = {}
+m["a"] = 1
+print((string)m["a"])
+
+var st: Set<string> = new Set<string>()
+st.push("x")
+print((string)st.has("x"))
 ```
 
-- `extern function` 只有签名、没有函数体（末尾分号可省略）；调用语法与普通函数相同。
-- **声明名就是 C 符号名**，区分大小写，不加下划线或任何修饰。
-- 唯一的名字改写规则：声明名以 `c_` 开头时，链接的 C 符号名去掉这个前缀
-  （`c_remove`→`remove`、`c_getenv`→`getenv`、`c_free`→`free`），用来避开同包或
-  程序里同名的 YI 函数。
-- `extern "C"` 的字符串被解析后忽略，不改变任何行为（`extern` 本来就是 C ABI）。
-- 作用域：直接写在用户程序（不属于任何包）里时按普通顶层函数名访问；写在
-  `modules/` 的包里时只以「包名.名字」登记，供包内使用（如 `os/plat_windows.y`、
-  `fs/fs_windows.y`、`net/net_windows.y`）。
-- 签名里请使用与 C 原型完全对应的显式宽度类型（`int32`、`uint64`、`float64`…），
-  不要用 `int`/`float` 这类平台宽度/别名类型代替 C 的 `int`/`double`；结构体、指针与
-  定长数组按第 8 章和 13.5 映射。
-- 不支持 `extern var` 声明（全局变量请用 C 访问函数）；不支持 C 可变参数声明；
-  不要在 `extern` 签名里用 `string`/类/容器类型——它们会按对象引用原样传给 C，
-  不做任何转换（C 字符串用 `Ptr<byte>` + `cstr()`/`String.fromCString`）。
+### 12.5 `Array<T>`（原生数组 / `T[]`）
 
-### 13.3 调用约定与参数/返回值
+字段：`length`、`cap`、`data`、`esz`、`etag`。
+方法：`isEmpty` `empty` `get(i)` `set(i, v)` `first()` `last()` `indexOf(v)`
+`contains(v)` `clone()` `concat(o)` `slice(begin, cnt)` `join(sep)` `foreach(f)`
+`map(f)` `filter(f)` `reduce(init, f)` `text()` `textAt(off, cnt)` `getUint8(i)`
+`setUint8(i, v)` `toString()`
 
-`extern` 调用按目标平台的 C ABI 执行：标量按宽度放入整数/浮点寄存器，结构体按聚合体
-规则传递和返回。
+### 12.6 `Buffer`
 
-- Windows x64：前 4 个**参数位置**各占一个寄存器槽，浮点类型（`float32`/`float64`）
-  放 `XMM0`–`XMM3`，整数/指针/小结构体放 `RCX`、`RDX`、`R8`、`R9`（按位置一一对应，
-  不是整数与浮点各自计数）；第 5 个起入栈，调用方预留 32 字节影子空间，栈参数从
-  `(%rsp)+32` 起。
-- Linux（SysV x64）：前 6 个整数/指针参数进 `RDI`、`RSI`、`RDX`、`RCX`、`R8`、
-  `R9`，前 8 个浮点参数进 `XMM0`–`XMM7`（各自计数），超出部分按顺序入栈。
-- 标量：`int8..int64`/`uint8..uint64` 与指针走对应宽度的整数寄存器；`float32` 按
-  32 位单精度、`float64` 按 64 位双精度走 XMM；返回值在 `%rax`/`%eax` 或 `%xmm0`，
-  窄整型按 C ABI 的符号/零扩展规则处理（C 返回 `int32_t` 负值时 YI 侧得到 -1）。
-- 结构体按值：
-  - Windows x64：大小 1/2/4/8 字节的结构体按整数放进寄存器；其它大小由调用方分配
-    临时副本并传指针。返回时 8 字节及以下走 `RAX`，更大的由调用方提供隐藏返回地址
-    （通过 `RCX` 传入）。
-  - Linux（SysV x64）：不超过 16 字节的结构体按 eightbyte 分类为 INTEGER/SSE 进
-    整数/浮点寄存器（最多各两个）；更大的走栈/隐藏返回指针。具体以目标 ABI 为准。
-  - 结构体形参/返回值直接写类型名，由编译器按上述规则生成传递序列；YI 自身普通函数
-    （非 `extern`）的结构体按值语义传参/返回，内部寄存器约定由 YI 实现决定。
-- 固定长度数组字段在结构体内联布局；作为 C 函数形参时数组退化为指针，`extern` 声明
-  写 `Ptr<T>`。
+`length()` `isEmpty()` `reserve(n)` `writeUint8/16/32/64(v)`（大端）
+`writeUint16LE/32LE/64LE(v)` `writeBytes(p, n)` `writeString(s)` `appendBytes(b)`
+`getUint8/16/32/64(i)` `setUint8/16/32/64(i, v)` `clear()` `resize(n)`
+`textAt(off, n)` `text()` `toHex()` `bytes()` `toString()`；
+静态构造 `Buffer.from(s)`、`Buffer.fromHex(s)`。
 
-> 当前实现注记：`old/backend_*.y` 的 `placeArgsC` 目前把浮点参数按 double 且
-> 独立计数处理，`float32` 与 Win64 混合参数顺序尚未按上述 ABI 修正；32 位有符号
-> 返回值也未做符号扩展（如 `atoi("-1")` 得到 `4294967295`）。这些属于待修实现问题，
-> 以本节规范为准。
+### 12.7 `Error` / `Event`
 
-### 13.4 C 类型映射
+- `Error`：`init(desc: int, text: string)`、`message()`、`capture()`、`stack()`，
+  静态工厂 `Error.of(text)`。派生：`RuntimeError`、`RangeError`、`TypeError`、
+  `AssertionError`、`IOError`、`OverflowError`。
+- `Event`：`set()`、`reset()`、`isSet()`、`wait()`、`waitTimeout(ms)`。
 
-| C 类型 | YI 写法 | 说明 |
-| --- | --- | --- |
-| `int8_t` / `signed char` | `int8` | 1 字节 |
-| `uint8_t` / `unsigned char` | `uint8` | 1 字节 |
-| `int16_t` / `short` | `int16` | 2 字节 |
-| `uint16_t` / `unsigned short` | `uint16` | 2 字节 |
-| `int32_t` / `int` | `int32` | 4 字节 |
-| `uint32_t` / `unsigned int` | `uint32` | 4 字节 |
-| `int64_t` / `long long` | `int64` | 8 字节 |
-| `uint64_t` / `unsigned long long` | `uint64` | 8 字节 |
-| `size_t` / `intptr_t` / `uintptr_t` / `ptrdiff_t` | 64 位目标 `uint64`/`int64`，32 位目标 `uint32`/`int32` | 指针宽度 |
-| `float` | `float32` | 4 字节 |
-| `double` | `float64`（`float` 是它的别名） | 8 字节 |
-| `void*` / `T*` / `const T*` | `Ptr<T>` / `Ptr<byte>` | 8 字节（32 位目标 4 字节） |
-| `char*`（C 字符串） | `Ptr<byte>` | YI `string` 不是 `char*` |
-| `struct Foo` | `struct Foo` | 第 8 章；字段仅标量与定长数组 |
-| `T field[N]`（结构体内） | `field: T[N]` | 内联数组，无对象头 |
-| `T arg[]`（函数形参） | `Ptr<T>` | C 数组形参退化为指针 |
-| `bool` / `_Bool` | 不能作 struct 字段；`extern` 签名用 `uint8`/`int32` | 按 0/非 0 解释 |
-| `long double`、函数指针、`va_list` | 不支持 | — |
+### 12.8 内建全局函数
 
-```yi
-extern function c_strlen(s: Ptr<byte>): uint64
-extern function memset(dst: Ptr<byte>, v: int32, n: uint64): Ptr<byte>
-extern function c_remove(path: Ptr<byte>): int32
-
-function main(): void {
-    var s = "hello"
-    print((string)c_strlen((Ptr<byte>)s.cstr()))   // 5
-
-    var buf = new byte[](8)
-    memset(&buf, 0, 8)
-    buf[0] = 65
-    print((string)buf[0])                          // 65
-}
-```
-
-- 传入 YI `string` 要用 `s.cstr()`（返回内部 NUL 结尾字节缓冲的地址，当前返回类型是
-  `int`，转 `(Ptr<byte>)`）；从 C 的 `char*` 构造 YI 字符串用
-  `String.fromCString(addr)` / `String.fromCStringN(addr, n)`（会复制字节）。
-- 可通过 `extern` 调 C 的 `malloc`/`free`（如 `extern function malloc(n: uint64): Ptr<byte>`、
-  `extern function c_free(p: Ptr<byte>): void`）；C 堆内存不受 YI ARC 管理，需要手动
-  配对释放。`new byte[](n)` 是连续字节缓冲，`&buf` 取元素首地址，可用于传 C 输出缓冲。
-
-### 13.5 C 结构体、定长数组与指针
-
-- YI `struct` 与 C 结构体二进制兼容（第 8 章）：字段顺序、类型宽度、定长数组长度与
-  C 头文件一致即可直接互通；`sizeof` 结果应与 C 侧一致。
-- 指针：`extern` 签名中的 `T*`/`const T*` 写成 `Ptr<T>`；`&value` 得到指向结构体
-  首字节的 `Ptr<Struct>`；`new Struct` 在堆上分配裸结构体并返回 `Ptr<Struct>`；
-  从 C 得到的地址用 `(Ptr<T>)addr` 转换。`p.f`、`p[i]`、`p ± n` 按结构体布局直接
-  工作（见 8.4、2.6）。
-- 按值：`extern function f(v: Packet): Packet` 按目标 C ABI 传递/返回结构体值
-  （见 13.3）。
-- 定长数组：结构体字段 `T[N]` 与 C 的 `T field[N]` 一一对应，内联存放、无额外头；
-  通过 `p.arr[i]` 读写。直接声明的 `var a: T[N]` 同样无对象头，`&a` 得到指向首元素的
-  `Ptr<T>`，可传给 C 函数；C 函数形参中的数组是指针，声明为 `Ptr<T>`。
-- 指针字段：受 8.1 字段类型限制，C 结构体里的指针成员用同宽度整数保存地址
-  （64 位目标 `uint64`，32 位目标 `uint32`），访问时再 `(Ptr<T>)field`。
-- 传给 C 的动态字节缓冲用 `new byte[](n)`（连续内存），`&buf` 得到 `Ptr<byte>`。
-- C 结构体含位域、`#pragma pack`、union、`long double` 或非默认对齐时不支持直接映射。
-
-```yi
-// 对照 C 侧：struct packet { uint8_t tag; uint32_t values[4]; uint8_t flags; };
-struct Packet {
-    tag: uint8          // 偏移 0
-    values: uint32[4]   // 偏移 4（1..3 填充），大小 16
-    flags: uint8        // 偏移 20
-}                       // 总大小 24（21..23 尾部填充）
-
-extern function lib_send(fd: int32, p: Ptr<Packet>, n: uint64): int32
-extern function lib_make_packet(): Packet      // 按值返回
-
-function main(): void {
-    var pkt = Packet { tag: 1, values: [10, 20, 30, 40], flags: 1 }
-    print((string)sizeof(Packet))               // 24
-    print((string)pkt.values[2])                // 30
-    // lib_send(1, &pkt, (uint64)sizeof(Packet)) // 假设已链接对应 C 库
-    // var q = lib_make_packet()                // 按值返回，整体拷贝到 YI 结构体
-}
-```
-
-### 13.6 导出到 C 与 C 库链接现状
-
-- 顶层 `export function` 位于用户程序单元（不属于任何包）时，Windows x64 链接器会
-  把导出名（YI 函数名）写入 PE 导出表，内部符号形如 `_YI_F_<名字>`；`modules/`
-  包里的 `export` 只表示跨包可见，不写导出表。
-- 导出函数沿用 YI 内部调用约定（`placeArgs`），没有按 C ABI 生成包装器或头文件；
-  C 程序不能稳定地直接调用导出的 YI 函数，也不能直接使用 YI 的类/字符串/容器对象。
-- C 库链接（规划、尚未实现）：目标是由工程配置/命令行把 C 静态库、目标文件或自定义
-  DLL 交给链接器，使 `extern` 声明能解析任意 C 库符号；当前 Windows x64 只按符号名
-  导入 `msvcrt`/`kernel32`/`ws2_32` 中的系统函数，Linux/ELF 与其它架构尚不支持链接
-  外部 C 库。C 回调/函数指针、C 头文件自动生成、可变参数 C 函数也不支持。
-- 明确不支持 C++（名字改编、类、引用、异常、模板均无支持）。
+| 函数 | 说明 |
+| --- | --- |
+| `print(...)` | 打印实参（空格分隔，不换行），每个实参先转字符串 |
+| `println(...)` | 同上，末尾换行 |
+| `assert(cond, msg)` | 失败时 stderr 打 `assertion failed: msg` 并 `exit(1)` |
+| `panic(msg)` | stderr 打 `panic: msg` 并 `exit(2)` |
+| `sizeof(T)` | 类型的字节宽度（编译期常量） |
 
 ---
 
-## 14. 完整示例
+## 13. C 语言互操作
+
+### 13.1 支持范围
+
+| 能力 | 状态 |
+| --- | --- |
+| `extern function` 声明与调用 | 支持 |
+| 标量 `int8..64`/`uint8..64`/`float32`/`float64` | 支持 |
+| C 兼容 `struct`（布局、**按值或指针**传参/返回） | 支持 |
+| 定长数组 `T[N]`（直接声明与 struct 字段） | 支持（内联、无对象头） |
+| 链接 C 静态库/目标文件（`y.mod` 的 `clibs`） | 支持（x64 COFF 目标文件/归档，按需拉起成员） |
+| YI 静态库（`y.mod` 的 `ylibs`） | 支持（`.yar` 源码包，等价于加入 `sources`） |
+| 把 YI 函数导出给 C 调用 | **不在支持范围**（不生成 C ABI 包装） |
+| C 回调/函数指针、可变参数、C++ | 不支持 |
+
+### 13.2 声明与符号名
 
 ```yi
-// 计算斐波那契数列前 n 项之和
+extern function c_strlen(s: Ptr<byte>): uint64      // 实际 C 符号 strlen
+extern function memset(dst: Ptr<byte>, v: int32, n: uint64): Ptr<byte>
+extern "C" function c_getenv(name: Ptr<byte>): Ptr<byte>
+```
+
+- `extern function` 只有签名、没有函数体（末尾 `;` 可省略）。
+- **声明名就是 C 符号名**，区分大小写；以 `c_` 开头时链接名去掉前缀
+  （`c_strlen` → `strlen`、`c_free` → `free`），用于避开同名的 YI 函数。
+- 签名请写**显式宽度类型**（`int32`/`uint64`/`float64`…），不要用 `int`/`uint`
+  （宽度随目标变化，除非确实对应 C 的 `long`/指针字长）。
+- 不支持 `extern var`、C 可变参数；不要在签名里用 `string`/类/容器（会按对象指针
+  原样传入，不做转换；C 字符串用 `Ptr<byte>` + `cstr()`）。
+
+### 13.3 调用约定
+
+- **Windows x64**：前 4 个**参数位置**各占一个寄存器槽，浮点走 `XMM0`–`XMM3`，
+  整数/指针/小结构体走 `RCX`/`RDX`/`R8`/`R9`；第 5 个起入栈，调用方预留 32 字节
+  影子空间。
+- **Linux（SysV x64）**：前 6 个整数/指针参数走 `RDI`/`RSI`/`RDX`/`RCX`/`R8`/`R9`，
+  前 8 个浮点参数走 `XMM0`–`XMM7`（各自计数），超出部分入栈。
+- 返回值：整数/指针在 `RAX`，浮点在 `XMM0`；小结构体按 ABI 放寄存器，
+  大结构体由调用方提供隐藏返回地址。
+- YI 自身普通函数（非 `extern`）的传参/返回由编译器实现决定。
+
+### 13.4 C 类型映射
+
+| C 类型 | YI 写法 |
+| --- | --- |
+| `int8_t` / `signed char` | `int8` |
+| `uint8_t` / `unsigned char` | `uint8` |
+| `int16_t` / `short` | `int16` |
+| `uint16_t` / `unsigned short` | `uint16` |
+| `int32_t` / `int` | `int32` |
+| `uint32_t` / `unsigned int` | `uint32` |
+| `int64_t` / `long long` | `int64` |
+| `uint64_t` / `unsigned long long` | `uint64` |
+| `size_t` / `intptr_t` / `uintptr_t` | `uint` / `int`（机器字长） |
+| `float` | `float32` |
+| `double` | `float64` |
+| `void*` / `T*` / `const T*` | `Ptr<byte>` / `Ptr<T>` |
+| `char*`（C 字符串） | `Ptr<byte>`（YI `string` 不是 `char*`） |
+| `struct Foo` | `struct Foo`（字段仅标量与定长数组） |
+| `T field[N]` | `field: T[N]` |
+| `T arg[]`（形参） | `Ptr<T>` |
+| `bool` / `_Bool` | `extern` 签名用 `uint8` 或 `int32`（按 0/非 0） |
+| `long double`、函数指针、`va_list` | 不支持 |
+
+### 13.5 结构体参数/返回值：值或指针
+
+`extern` 声明里，结构体既可按**值**传/返，也可用 `Ptr<Struct>` 传地址，
+两种都支持，按目标 C ABI 处理：
+
+```yi
+struct Packet {
+    tag: uint8
+    values: uint32[4]
+    flags: uint8
+}
+
+// 按值返回 + 按指针传参
+extern function lib_make_packet(): Packet
+extern function lib_send(fd: int32, p: Ptr<Packet>, n: uint64): int32
+
+// 按值传参 + 按值返回
+extern function lib_roundtrip(p: Packet): Packet
+
+function main() {
+    var pkt = lib_make_packet()                  // 按值返回，整体拷进 YI 结构体
+    print((string)pkt.values[2])
+
+    var local = Packet { tag: 1, values: [10, 20, 30, 40], flags: 1 }
+    lib_send(1, &local, (uint64)sizeof(Packet))  // 传地址（最常用）
+    var echoed = lib_roundtrip(local)            // 按值传参、按值返回
+    print((string)echoed.tag)
+}
+```
+
+规则：
+
+- **按值**：形参/返回类型直接写结构体名；布局必须与 C 完全一致（字段顺序、宽度、
+  数组长度）。
+- **按指针**：写成 `Ptr<Struct>`，YI 侧用 `&local`（栈上值）或 `new Struct`（堆上）
+  取地址；C 侧声明为 `T*` / `const T*`。
+- 字段比较与拷贝按布局进行；含位域/`#pragma pack`/union 的 C 结构体不支持直接映射。
+- C 结构体的指针成员用同宽度整数保存地址，用时再 `(Ptr<T>)field`。
+
+---
+
+## 14. 诊断、优化与工具链
+
+### 14.1 诊断码前缀
+
+| 前缀 | 阶段 | 示例 |
+| --- | --- | --- |
+| `L` | 词法 | `L0001` 非法字符、`L0002` 未结束字符串、`L0003` 未结束注释 |
+| `P` | 语法 | `P0002` 期望类型名、`P0003` 数组长度非字面量、`P0021` 顶层不允许该声明 |
+| `S` | 语义 | `S0020` 未定义标识符、`S0034` 不支持的转换、`S0060` 未导出、`S0068` 缺模块前缀、`S0080` 访问控制违规 |
+| `B` | 后端/MIR | `B0001` MIR 暂不支持该构造 |
+| `C` | 驱动/工程 | `C0004` 缺少 `main`、`C0007` 找不到工程文件、`C0009` 依赖/库缺失 |
+
+诊断格式：`路径:行:列: error[码]: 消息`。
+
+### 14.2 优化与代码生成
+
+- 默认 `-O1`；`-O2` 起做单表达式函数内联；`-O0`/`--no-opt` 关闭优化。
+- 寄存器分配：线性扫描，只用**被调者保存寄存器**（`RBX`/`RSI`/`RDI`/`R12`–`R15`），
+  跨调用无需落栈；存在循环回边时区间保守延伸到函数末尾。`--no-regalloc` 强制走栈槽。
+- 传参与返回值使用 `RCX`/`RDX`/`R8`/`R9`/`RAX` 与 `XMM0..3`，与分配池不冲突。
+- 死代码消除、常量折叠、`--parallel` 函数级并行代码生成。
+- 运行期内存统一由运行时分配器给出；引用计数归零即销毁对象，没有暂停式 GC。
+
+### 14.3 中间产物与自检
+
+- `--emit=tokens|ast|asm|obj|check` 分别停在词法/语法/汇编/目标文件/语义检查。
+- `-v` 打印各阶段信息与 MIR 文本（`func 名字` … `end`）。
+- `--leak-check` 打印分配统计；`--memleak` 跟踪存活块并在退出时输出泄漏报告。
+- `bash examples/run_all.sh` 跑全量示例回归（编译 + 运行 + 与 `expect/` 比对）。
+
+---
+
+## 15. 完整示例
+
+```yi
+// 斐波那契前 n 项之和；演示多返回值、闭包、容器、结构体、枚举
 function fibSum(n: int): int {
     var a = 0
     var b = 1
@@ -1113,23 +1563,446 @@ function fibSum(n: int): int {
     return sum
 }
 
+function divmod(a: int, b: int): (int, int) {
+    return a / b, a % b
+}
+
 class Counter {
     n: int = 0
-    tick(): void { this.n += 1 }
+    tick() { this.n += 1 }
     value(): int { return this.n }
 }
 
-function main(): void {
+struct Pair {
+    a: int32
+    b: int32
+}
+
+enum Mode: int {
+    Idle = 0
+    Run = 1
+}
+
+function main() {
     var c = new Counter()
     var i = 0
     while i < 5 { c.tick(); i += 1 }
 
     var nums: Vector<int> = []
     var j = 0
-    while j < 10 { nums.add(j); j += 1 }
+    while j < 10 { nums.push(j * j); j += 1 }
 
-    print("counter =", c.value())
-    print("fibSum(10) =", fibSum(10))
+    var squares = nums.map(function(v: int): int { return v * 2 })
+
+    var p = Pair { a: 1, b: 2 }
+    var table: Map<string, int> = {"only": 1}
+    var set: Set<string> = new Set<string>()
+    set.push("x")
+
+    var q, r = divmod(17, 5)
+
+    print("counter =", (string)c.value())
+    print("fibSum(10) =", (string)fibSum(10))
     print("nums =", nums)
+    print("squares[3] =", (string)squares[3])
+    print("pair =", (string)(p.a + p.b))
+    print("map =", (string)table["only"], "set has x =", (string)set.has("x"))
+    print("mode =", (string)Mode.Run)
+    print("divmod =", (string)q, "余", (string)r)
 }
 ```
+
+---
+
+## 附录 A：完整 BNF
+
+EBNF 约定：`::=` 定义、`|` 选择、`[ x ]` 可省略、`{ x }` 重复 0 次以上、
+`( x )` 分组、`"x"` 终结符、`? x ?` 自然语言说明。
+
+```bnf
+(* ---------- 程序与声明 ---------- *)
+
+program         ::= { ";" | top-declaration }
+
+top-declaration ::= { annotation | modifier } declaration-head
+
+declaration-head ::= import-decl | function-decl | extern-decl
+                   | class-decl | struct-decl | interface-decl
+                   | enum-decl | alias-decl | global-var-decl | test-decl
+
+modifier        ::= "export" | "public" | "private" | "protected"
+                  | "static" | "weak" | "override" | "inline" | "async"
+annotation      ::= "@" identifier
+
+import-decl     ::= "import" string-literal
+                    [ "as" identifier
+                    | "{" import-item { "," import-item } "}" ] [ ";" ]
+import-item     ::= member-name [ "as" identifier ]
+
+function-decl   ::= "function" identifier [ type-params ]
+                    "(" [ parameters ] ")" [ return-type ] block
+extern-decl     ::= "extern" [ string-literal ] "function" identifier
+                    [ type-params ] "(" [ parameters ] ) [ return-type ] [ ";" ]
+
+return-type     ::= ":" ( type | "(" type { "," type } ")" )
+
+class-decl      ::= "class" identifier [ type-params ] [ extends ] [ implements ]
+                    "{" { class-member } "}"
+struct-decl     ::= "struct" identifier [ type-params ] [ extends ] [ implements ]
+                    "{" { class-member } "}"
+extends         ::= "extends" type-name { "," type-name }
+implements      ::= "implements" type-name { "," type-name }
+
+interface-decl  ::= "interface" identifier
+                    [ "extends" identifier { "," identifier } ]
+                    "{" { interface-item } "}"
+interface-item  ::= ";" | ","
+                  | identifier
+                  | [ "function" ] member-name "(" [ parameters ] ")"
+                    [ return-type ] [ ";" ]
+
+enum-decl       ::= "enum" identifier [ ":" type ]
+                    "{" { [ "," | ";" ] identifier [ "=" integer-literal ] } "}"
+
+alias-decl      ::= "alias" identifier [ "=" ] type [ ";" ]
+global-var-decl ::= ( "var" | "let" | "const" ) single-var { "," single-var }
+                    [ "=" expression ] [ ";" ]
+test-decl       ::= "test" string-literal block
+
+class-member    ::= { annotation | modifier } member-head
+member-head     ::= field-decl | method-decl | init-decl | deinit-decl
+                  | getter-decl | setter-decl | ";"
+member-name     ::= identifier | keyword          (* 关键字可作成员名 *)
+field-decl      ::= [ ( "var" | "let" | "const" ) ] member-name ":" type
+                    [ "=" expression ]
+method-decl     ::= [ "function" ] member-name [ type-params ]
+                    "(" [ parameters ] ")" [ return-type ] block
+init-decl       ::= "init" "(" [ parameters ] ")" block
+deinit-decl     ::= "deinit" "(" ")" block
+getter-decl     ::= "get" member-name "(" ")" [ return-type ] block
+setter-decl     ::= "set" member-name "(" [ parameters ] ")" block
+
+parameters      ::= parameter { "," parameter }
+parameter       ::= [ "..." ] identifier [ ":" type ] [ "=" expression ]
+type-params     ::= "<" identifier { "," identifier } ">"
+
+(* ---------- 类型 ---------- *)
+
+type            ::= function-type | pointer-type | named-type { array-suffix }
+function-type   ::= "function" "(" [ type { "," type } ] ")" [ return-type ]
+pointer-type    ::= "&" type | "Ptr" "<" type ">"
+named-type      ::= type-name [ "<" type { "," type } ">" ]
+type-name       ::= identifier { "." identifier }
+array-suffix    ::= "[" [ integer-literal ] "]"
+
+(* ---------- 语句 ---------- *)
+
+block           ::= "{" { statement } "}"
+statement       ::= ";" | block | var-decl | weak-var-decl
+                  | if-stmt | while-stmt | for-stmt | switch-stmt
+                  | return-stmt | break-stmt | continue-stmt
+                  | throw-stmt | try-stmt | expression-stmt
+
+var-decl        ::= ( "var" | "let" | "const" ) single-var { "," single-var }
+                    [ "=" expression ]
+single-var      ::= identifier [ ":" type ]
+weak-var-decl   ::= "weak" var-decl
+
+if-stmt         ::= "if" expression block [ "else" ( if-stmt | block ) ]
+while-stmt      ::= "while" expression block
+
+for-stmt        ::= "for" identifier "in" expression block
+                  | "for" identifier "," identifier "in" expression block
+                  | "for" ( "var" | "let" | "const" ) identifier "in"
+                        expression block
+                  | "for" [ var-decl | expression ] ";" [ expression ] ";"
+                        [ expression ] block
+
+switch-stmt     ::= "switch" expression "{" { switch-item } "}"
+switch-item     ::= case-clause | default-clause | ";"
+case-clause     ::= "case" expression { "," expression } ":" { statement }
+default-clause  ::= "default" [ ":" ] { statement }
+
+return-stmt     ::= "return" [ expression { "," expression } ]
+break-stmt      ::= "break"
+continue-stmt   ::= "continue"
+throw-stmt      ::= "throw" expression
+
+try-stmt        ::= "try" block { catch-clause } [ "finally" block ]
+catch-clause    ::= "catch" [ "(" identifier [ ":" type ] ")" ] block
+expression-stmt ::= expression
+
+(* ---------- 表达式 ---------- *)
+
+expression      ::= ternary [ assign-op expression ]
+assign-op       ::= "=" | "+=" | "-=" | "*=" | "/=" | "%="
+                  | "&=" | "|=" | "^="
+
+ternary         ::= binary [ ".." binary | "..=" binary ]
+                  | binary "?" expression ":" expression
+
+binary          ::= unary { binary-operator unary }
+binary-operator ::= "||" | "&&" | "|" | "^" | "&"
+                  | "==" | "!=" | "is" type | "as" type
+                  | "<" | "<=" | ">" | ">=" | "<<" | ">>"
+                  | "+" | "-" | "*" | "/" | "%"
+
+unary           ::= ( "-" | "!" | "~" | "+" ) unary
+                  | "&" unary | "*" unary
+                  | ( "++" | "--" ) unary | postfix
+
+postfix         ::= primary { "." member-name
+                           | "(" [ arguments ] ")"
+                           | "[" expression "]"
+                           | "++" | "--" }
+
+primary         ::= integer-literal | float-literal | string-literal
+                  | char-literal | "true" | "false" | "nil"
+                  | "this" | "super"
+                  | "new" type [ "(" [ arguments ] ")" ]
+                  | "sizeof" "(" type ")"
+                  | "function" "(" [ lambda-parameters ] ")" [ return-type ]
+                        ( "=>" expression | block )
+                  | "(" type ")" unary
+                  | "(" expression ")"
+                  | array-literal | map-literal | struct-literal | identifier
+
+arguments       ::= argument { "," argument }
+argument        ::= [ member-name ":" ] expression
+
+lambda-parameters ::= lambda-parameter { "," lambda-parameter }
+lambda-parameter  ::= identifier ":" type
+
+array-literal   ::= "[" [ expression { "," expression } ] "]"
+map-literal     ::= "{" [ entry { "," entry } ] "}"
+entry           ::= expression ":" expression
+struct-literal  ::= identifier "{" field-init { "," field-init } "}"
+field-init      ::= member-name ":" expression
+```
+
+---
+
+## 附录 B：速查表
+
+### B.1 关键字（46）
+
+```
+var let const function return alias extern
+if else switch case default for while break continue in
+class extends interface this super new
+public private protected static override weak
+struct enum async inline await
+try catch finally throw import export is as test
+true false nil
+```
+
+已删除：`void`、`defer`、`using`、`unsafe`、`where`。
+
+### B.2 上下文关键字
+
+`implements`、`get`、`set`、`init`、`deinit`、`sizeof`
+（关键字还可以作成员名，见 1.3）
+
+### B.3 运算符
+
+| 类别 | 符号 |
+| --- | --- |
+| 算术 | `+` `-` `*` `/` `%` |
+| 位运算 | `&` `\|` `^` `~` `<<` `>>` |
+| 比较 | `==` `!=` `<` `<=` `>` `>=` |
+| 逻辑 | `&&` `\|\|` `!` |
+| 类型 | `is` `as` `(T)x` `sizeof(T)` |
+| 其它 | `? :` `..` `..=` |
+| 自增自减 | `++` `--`（前缀与后缀） |
+| 赋值 | `=` `+=` `-=` `*=` `/=` `%=` `&=` `\|=` `^=` |
+| 指针 | `&x` `*p` `p[i]` `p.f` `p ± n` |
+
+### B.4 类型宽度
+
+| 宽度 | 类型 |
+| --- | --- |
+| 1 | `bool` `byte` `int8` `uint8` |
+| 2 | `int16` `uint16` |
+| 4 | `int32` `uint32` `float32` |
+| 8 | `int64` `uint64` `float64` |
+| 目标字长 | `int` `uint` `string` `nil` `any` `Ptr<T>` |
+
+已删除：`void`、`isize`、`size_t`、`float`、`double`。
+
+### B.5 对象头与装箱
+
+| 偏移 | 含义 |
+| --- | --- |
+| `0` | 类 id（FNV-1a 32 位） |
+| `8` | 引用计数 |
+| `16` / `24` | 内建 kind（Flags / Kind） |
+| `32` / `40` / `48` | 长度 / 容量 / 数据指针 |
+| `56` / `64` | `Aux`（容器 `ESz`）/ `Aux2`（容器 `ETag`） |
+| 之后 | 类字段 |
+
+装箱值（16 字节）：`[0]` tag、`[8]` 载荷；tag：`0` nil、`1` bool、`2` int、
+`3` uint、`4` float、`5` ref。
+kind：`1` String、`2` Vector/List、`3` Map、`4` Set、`5` Buffer、`7` File、
+`8` Error、`9` Event、`10` Array。
+
+### B.6 访问控制
+
+| 修饰符 | 可见范围 |
+| --- | --- |
+| 省略 / `public` | 任何模块 |
+| `protected` | 包内 |
+| `private` | 当前文件 |
+
+---
+
+## 附录 C：与当前实现的差异
+
+本规范是 **bootstrap 编译器（v0.5 规划线）** 的语言定义。当前仓库
+`bin/y2.exe` 的落地情况如下：
+
+### C.1 已落地
+
+- 词法/语法/语义检查、五架构机器码后端、PE/ELF 链接、自举固定点。
+- 类/继承/虚调用/接口派发/属性访问器/`init`/`deinit`/`weak`/ARC。
+- **闭包**：lambda 捕获外层局部变量、函数类型与间接调用。
+- `struct` POD（C 布局、字面量、`new Struct`、`Ptr<Struct>` 字段与下标、
+  按值传参/返回）；定长数组 `T[N]` 真内联（无对象头、值语义拷贝）。
+- 泛型（类型擦除 + 调用点实参推导 + 符号名实例化）。
+- 异常（`throw`/`try`/`catch`/`finally`，返回式栈展开）。
+- 容器与标准库；`extern function`；结构体按值/按指针传给 C。
+
+### C.2 新规范条目在 y2 的落地方式
+
+| 条目 | 实现 |
+| --- | --- |
+| `int`/`uint` 机器字长 | `TypeTable` 按目标字长注册（`wordSize`）：x64/arm64/riscv 为 8 字节，x86/arm/arm7/arm9/m3/m4/m0/mips 为 4 字节 |
+| `nil` 为机器字长 | `nil` 类型宽度取 `wordSize` |
+| 关键字作成员名 | 类体字段/方法/属性名与成员访问、结构体字面量字段名都接受关键字 |
+| 删除 `void` | 关键字表移除；`parseTypeName` 只接受标识符，`: void` 报 `S0015` |
+| 删除 `float` / `double` / `isize` / `size_t` | 类型表中已无这些名字，写错报 `S0015`；浮点统一 `float32`/`float64` |
+| `Vector`/`List`/`Set` 的 `add` → `push` | 容器与示例全部改名；`Vector.add` 仅保留给第一代编译器内部生成的调用 |
+| 删除 `defer` / `using` / `unsafe` | 关键字表移除，语句解析分支删除；资源释放改由 ARC + `deinit` |
+| 删除解构 | `var (` 起手报 `P0029`，提示改写 `var a, b = f()` |
+| 多返回值 `: (T1, T2)` | `return a, b` + `var a, b = f()`；调用方提供隐藏返回缓冲（每槽 8 字节），被调方逐值写入，引用值在 `return` 时转移计数。限制：返回值不能是 POD 结构体/定长数组（报 `S0087`） |
+| 分组导入 `import "pkg" { a, b as c }` | 成员在签名解析后按别名登记到该文件的文件作用域；函数与全局变量可用，类型成员报 `S0088` |
+| 删除 `where` | 关键字表移除，`where` 约束不再解析 |
+| 严格访问控制 | 默认 `public`；`protected` 限同包；`private` 限当前文件；越界报 `S0080`（成员访问、静态成员、跨包导入都会检查） |
+| 字符串跨行 + 相邻自动拼接 | 词法层：字面换行不进入字符串值，相邻字符串字面量（中间只允许空白/注释）拼成一个 token |
+| `y.mod` 的 `clibs` | 真实链接：程序先产出 COFF 目标文件，再由 `CoffLinker` 与 C 目标文件/归档一起按 AMD64 规则应用重定位（REL32/ADDR64/ADDR32/ADDR32NB/SECREL/SECTION）并写 PE；归档成员"按需拉起"，系统 DLL 导入生成跳转桩 |
+| `y.mod` 的 `ylibs` | `y2 build --lib` 把工程源码打成 `.yar` 编译单元包；使用方登记后展开到 `compiler/build/ylib/<库名>/` 并入 `sources`（与规范"等价于加入 sources"一致） |
+| 严格子目录模块隔离 | `isolate: subdirs`（默认）：工程每个子目录是独立子模块，跨子模块必须 `import "<目录>"` + 前缀调用；`modules/` 下的基础库仍按首段取包名 |
+| 不导出 YI 函数给 C | 一致（y2 只有 PE 导出表符号，无 C ABI 包装） |
+
+### C.3 尚未在 y2 落地
+
+| 条目 | 说明 |
+| --- | --- |
+| `clibs` 的目标范围 | 只支持 x64/windows 的 COFF 目标文件与归档（`.o`/`.a`）；MSVC 导入库（`.lib` 里的 `xxx.dll` 成员）与 32 位目标报 `C0009` |
+| `ylibs` 的形态 | `.yar` 存的是源码包而不是机器码归档，跨目标可直接复用，但不会跳过前端 |
+| 编译器自身的子目录隔离 | `compiler/y.mod` 写了 `isolate: none`：`src/frontend`、`src/semantic`、`src/mir` 等层之间仍是裸名互访，迁移成"每层一个子模块 + 限定名"后才能打开 |
+
+### C.4 其它限制（两个版本一致）
+
+| 项 | 现状 |
+| --- | --- |
+| `async` / `await` | 语法保留，**计划 0.5 版本实现**，当前使用报 `P0020`/`P0004` |
+| 反射（`@meta`、`modules/reflect`、JSON/YAML 反射编解码） | 已整体移除；`examples/apps/61_meta_reflect.y` 不参与回归 |
+| `for-in` 遍历字符串 | 不支持（请用 `charCodeAt`） |
+| 具名函数作为函数值传递 | 不支持（请用 lambda） |
+| `static` 字段读写 | 后端不支持（`B0001`）；`static` 方法可用 |
+| `(UserClass)x` 强转 | 不支持（用 `as`） |
+| `x is int` 等数值类型判定 | 恒为 `false` |
+| `switch` 穿透 | 不支持（每分支自动结束） |
+| C 回调/函数指针、可变参数、C++ | 不支持 |
+
+---
+
+## 附录 D　目标矩阵与汇编覆盖
+
+### D.1 目标矩阵（`y2 --list-targets`）
+
+| 架构 | 三元组 | 指令集 / 模式 | 调用约定 | 产物 |
+| --- | --- | --- | --- | --- |
+| `x64` | `x86_64-<os>-gnu` | x86-64 | SysV / Win64 | PE32+ / ELF64（可执行 + 目标文件） |
+| `x86` | `i386-<os>-gnu` | IA-32 | cdecl | COFF 目标文件 |
+| `arm` | `armv7-<os>-gnu` | ARMv7-A（A32） | AAPCS32 | ELF32（可执行 + 目标文件） |
+| `arm7` | `armv4t-<os>-gnu` | ARMv4T（A32） | AAPCS32 | ELF32（可执行 + 目标文件） |
+| `arm9` | `armv5te-<os>-gnu` | ARMv5TE（A32） | AAPCS32 | ELF32（可执行 + 目标文件） |
+| `m3` | `thumbv7m-none-gnu` | ARMv7-M（Thumb-2） | AAPCS32 | ELF32（可执行 + 目标文件） |
+| `m4` | `thumbv7em-none-gnu` | ARMv7E-M（Thumb-2） | AAPCS32 | ELF32（可执行 + 目标文件） |
+| `m0` | `thumbv6m-none-gnu` | ARMv6-M（Thumb-1） | AAPCS32 | ELF32（可执行 + 目标文件） |
+| `arm64` | `aarch64-<os>-gnu` | AArch64 | AAPCS64 | ELF64（可执行 + 目标文件） |
+| `mips` | `mipsel-<os>-gnu` | MIPS32 r2（o32） | o32 | ELF32（可执行 + 目标文件） |
+| `mips64` | `mips64el-<os>-gnu` | MIPS64 r2（n64） | n64 | ELF64（可执行 + 目标文件） |
+| `loongarch` | `loongarch64-<os>-gnu` | LoongArch64（LA64） | LP64 | ELF64（可执行 + 目标文件） |
+| `riscv` | `riscv64-<os>-gnu` | RV64IM + A | LP64 | ELF64（可执行 + 目标文件） |
+
+各 ARM 变体的差异：
+| 能力 | `arm`（v7-A） | `arm7`（v4T） | `arm9`（v5TE） | `m3`（v7-M） | `m4`（v7E-M） | `m0`（v6-M） |
+| --- | --- | --- | --- | --- | --- | --- |
+| 指令状态 | A32 | A32 | A32 | Thumb-2 | Thumb-2 | Thumb-1（全 16 位） |
+| `movw`/`movt` | 有 | **无**（改走文字池 `ldr rd,[pc,#off]`） | **无**（同左） | 有 | 有 | **无**（文字池 `ldr rd,[pc,#imm8*4]`） |
+| 硬件除法 | `sdiv` | **无**（内联软件除法助手） | **无**（同左） | `sdiv` | `sdiv` | **无**（内联软件除法） |
+| 条件执行 | 指令条件码 | 指令条件码 | 指令条件码 | IT 块（编码器自动生成） | IT 块（同左） | **无**（改写成 `b<inv>` 短跳转） |
+| 帧指针 | r11 | r11 | r11 | r11 | r11 | r7（Thumb-1 够不着 r11，槽位按 `[sp+偏移]` 访问） |
+| 分支范围 | ±32MB | ±32MB | ±32MB | ±16MB | ±16MB | 条件 ±256 / 无条件 ±2KB（超范围报错） |
+| 函数符号 | 偶数地址 | 偶数地址 | 偶数地址 | **st_value LSB=1** | **st_value LSB=1** | **st_value LSB=1** |
+| 重定位 | CALL / MOVW / MOVT | CALL / ABS32 | CALL / ABS32 | THM_CALL / THM_MOVW / THM_MOVT | 同左 | THM_CALL / ABS32 |
+
+`arm7`/`arm9`/`m0` 的两处回退是内建实现，不依赖外部运行时：
+文字池在函数末尾统一铺开（`ldr` 的立即数在落盘前回填），
+32 位有符号除法用一段内联助手（逐位长除法 + 符号修正），
+因此 `--emit=obj` 与直接产出静态可执行文件都不产生未定义符号。
+
+### D.2 手写汇编（`.s` → 目标文件）
+
+汇编器按 `--arch` 自动选择语法与目标文件格式，与编译器共用同一套编码路径：
+
+| 架构 | 语法 | 覆盖范围 | 输出的目标文件 |
+| --- | --- | --- | --- |
+| `x64` / `x86` | Intel（`asm_assembler.y`） | 传送/算术/逻辑/移位/乘除、`movzx`/`movsx`/`movsxd`、`adc`/`sbb`、`inc`/`dec`、`rol`/`ror`/`rcl`/`rcr`/`shl`/`shr`/`sar`、`bt` 族、`bswap`、`xchg`、`cmovcc`、`setcc`、`push`/`pop`/`call`/`jmp`/`jcc` | COFF（x64 Linux 下为 ELF64） |
+| `x64` / `x86` | Intel SIMD（`asm_x86_simd.y`） | MMX（`padd`/`psub`/`pmul`/`pack`/`punpck`/`psll` 族/`pshufw`/`emms`）、SSE（`movaps`/`movups`/`movss`/`movsd`/算术/比较/`shufps`/`movmskps`）、SSE2（`movdqa`/`movdqu`/`movd`/`movq`/整数 `p*` 指令/`pshufd`/`pslldq`）、SSE3（`addsub`/`hadd`/`hsub`/`movddup`）、SSSE3（`pshufb`/`phadd`/`pabs`/`palignr`/`pmulhrsw`）、SSE4.1（`ptest`/`pmulld`/`pminsb` 族/`pmovsx`/`pmovzx`/`round`/`blend`/`pblendw`/`pinsr`/`pextr`/`dpps`/`pclmulqdq`）、SSE4.2（`pcmpestr*`/`pcmpistr*`/`crc32`）、AVX（上述指令的 `v` 形式，VEX 两/三字节前缀、`xmm`/`ymm` 随寄存器宽度定 `VEX.L`、`vzeroupper`/`vperm2f128`/`vpermilps`/`vbroadcastss`/`vinsertf128`/`vextractf128`/`vptest`）、FMA3（`vfmadd`/`vfmsub`/`vfnmadd`/`vfnmsub` 的 132/213/231 与 `vfmaddsub`/`vfmsubadd`） | COFF（x64 Linux 下为 ELF64） |
+| `arm` / `arm7` / `arm9` | ARM（`asm_arm.y`） | 数据处理 16 条（条件码 + S + 三种操作数）、`movw`/`movt`、乘法族（`mul`/`mla`/`umull`/`umlal`/`smull`/`smlal`）、`ldr`/`str`/`ldrb`/`strb` 全部寻址方式、`ldrh`/`strh`/`ldrsb`/`ldrsh`/`ldrd`/`strd`、`ldm`/`stm`（ia/ib/da/db + 栈别名）、`push`/`pop`、`swp`/`swpb`、`mrs`/`msr`、`bx`/`blx`、`clz`、`qadd` 族、`smul<x><y>`/`smla<x><y>`、`sdiv`/`udiv`、`adr`、`b`/`bl`（条件）、`swi`/`svc`、`bkpt`、`ldr rd,=expr`（文字池） | ELF32（EM_ARM） |
+| `m3` / `m4` | Thumb-2（`asm_thumb.y`） | 数据处理 16 条（条件码自动套 IT）、16 位短形式（`movs`/`adds`/`subs`/`cmp`/`and`/`eor`/`orr`/`tst`/`mul`/`mvn`/`neg`/`push`/`pop`/`rev` 族/`sxtb` 族/`cbz`/`cbnz`/`it`）、32 位形式（`movw`/`movt`/`adc`/`sbc`/移位/`ldm`/`stm`/`ldrd`/`strd`/`mla`/`sdiv`/`udiv`/`clz`）、`ldr`/`str` 家族、`b`/`b.cond`/`bl`/`bx`/`blx`、`svc`/`bkpt` | ELF32（EM_ARM，Thumb 符号） |
+| `m0` | Thumb-1（`asm_thumb1.y`） | 只接受 16 位编码：`movs`/`mov`/`adds`/`add`/`subs`/`sub`（含 `sp` 形式）、`cmp`、`and`/`orr`/`eor`/`bic`/`mvn`/`tst`、`adc`/`sbc`/`neg`/`rsb`/`mul`、`lsl`/`lsr`/`asr`（立即数与寄存器）、`ldr`/`str`/`ldrb`/`strb`/`ldrh`/`strh`/`ldrsb`/`ldrsh`（立即数偏移、寄存器偏移、`sp` 相对）、`push`/`pop`、`b`/`b.cond`/`bl`/`bx`/`svc`/`nop`；出现 32 位专有指令（`movw`/`it`/`sdiv` 等）直接报错 | ELF32（EM_ARM，Thumb 符号） |
+| `arm64` | AArch64（`asm_arm64.y`） | `mov`/`movz`/`movn`/`movk`/`adr`、`add`/`sub`/`adds`/`subs`（立即数/移位寄存器/扩展）、`and`/`orr`/`eor`/`bic`/`orn`/`eon`/`ands`（位掩码立即数）、`adc`/`sbc`、`mul`/`madd`/`msub`/`mneg`/长乘/`udiv`/`sdiv`、`lsl`/`lsr`/`asr`/`ror`（立即数与寄存器）、位域族、`csel` 族、`clz`/`rbit`/`rev` 族、`cmp`/`cmn`/`tst`、`ldr`/`str` 家族（无符号/有符号/前索引/后索引/寄存器偏移）、`ldp`/`stp`、`b`/`bl`/`b.cond`/`cbz`/`cbnz`/`tbz`/`tbnz`/`br`/`blr`/`ret`、`svc`/`brk`/`hlt`/`nop` | ELF64（EM_AARCH64） |
+| `riscv` | GNU as（`asm_riscv.y`） | RV32/64 I（算术、逻辑、移位、比较、分支、跳转、访存、`lui`/`auipc`）、M 扩展（乘除取余及 `*w`）、A 扩展（`lr`/`sc`/`amo*`）、系统指令（`ecall`/`ebreak`/`fence`/CSR）、伪指令（`li`/`la`/`mv`/`not`/`neg`/`seqz` 族/`beqz` 族/`j`/`jr`/`ret`/`call`/`tail`/`nop`） | ELF64（EM_RISCV） |
+| `mips` / `mips64` | MIPS（`asm_mips.y`） | 算术 `addu/daddu/subu/dsubu/and/or/xor/nor/slt/sltu`、立即数 `addiu/daddiu/addi/andi/ori/xori/slti/sltiu/lui`、移位立即数与寄存器形式、乘除 `mult/multu/div/divu/mfhi/mflo`、访存 `lb/lbu/lh/lhu/lw/lwu/ld/sb/sh/sw/sd`、分支 `beq/bne/beqz/bnez/blez/bgtz/bltz/bgez/b`、跳转 `j/jal/jr/jalr`、`syscall/break`、伪指令 `li/la/move/not/neg/mul/div/rem/ret`（延迟槽自动补 `nop`） | ELF32（mips）/ ELF64（mips64），EM_MIPS |
+| `loongarch` | LoongArch（`asm_loongarch.y`） | 算术 `add.d/sub.d/and/or/xor/nor/slt/sltu/mul.d/div.d/mod.d`、立即数 `addi.d/slti/sltui/andi/ori/xori/lu12i.w/lu32i.d/lu52i.d`、移位 `slli.d/srli.d/srai.d/slli.w/srli.w/srai.w` 与寄存器形式、访存 `ld.b/ld.h/ld.w/ld.d/ld.bu/ld.hu/ld.wu/st.*`、分支 `beq/bne/blt/bge/bltu/bgeu/beqz/bnez/b`、跳转 `bl/jirl`、`syscall/break/nop`、伪指令 `li.d/la/la.local/move/not/neg/ret` | ELF64（EM_LOONGARCH） |
+
+汇编入口与 C 工具链里的 `as` 对应：
+
+```bash
+y2 app.s --arch=arm7 --emit=obj -o app.o     # 输出 ELF32（EM_ARM）
+y2 app.s --arch=m3   --emit=obj -o app.o     # Thumb-2，符号带 Thumb 位
+y2 app.s --arch=m4   --emit=obj -o app.o     # Thumb-2，符号带 Thumb 位
+y2 app.s --arch=m0   --emit=obj -o app.o     # Thumb-1（只接受 16 位指令）
+y2 app.s --arch=arm64 --emit=obj -o app.o    # ELF64（EM_AARCH64）
+y2 app.s --arch=mips   --emit=obj -o app.o   # ELF32（EM_MIPS，o32）
+y2 app.s --arch=mips64 --emit=obj -o app.o   # ELF64（EM_MIPS，n64）
+y2 app.s --arch=loongarch --emit=obj -o app.o  # ELF64（EM_LOONGARCH）
+y2 app.s --arch=riscv --emit=obj -o app.o    # ELF64（EM_RISCV）
+```
+
+x64/x86 的 SIMD 覆盖到 MMX / SSE / SSE2 / SSE3 / SSSE3 / SSE4.1 / SSE4.2 /
+AVX / FMA3 的常用指令（见上表），AVX 的 256 位整数指令属于 AVX2，
+编码按通用的 VEX 形式发出；ARM 目标的 VFP/NEON、RISC-V 的 F/D 扩展、
+MIPS 的 MSA、LoongArch 的 LSX/LASX 仍不在汇编覆盖范围内，
+出现在源码里会报 `A0001`（未知指令）。
+
+### D.3 后端源码组织
+
+`compiler/src/backend/` 按架构分目录，公共设施留在根下：
+
+| 目录 | 内容 |
+| --- | --- |
+| `backend/` | `byte_emitter.y`（字节发射与重定位）、`mir_codegen.y`（后端接口与工厂）、`register_allocator.y` |
+| `backend/x86/` | `x64_encoder.y`、`x86_encoder.y`、`x64_codegen.y`、`x86_codegen.y`、`coff32_writer.y`、`import_table.y`、`asm_assembler.y`、`asm_x86_simd.y` |
+| `backend/arm/` | `arm_encoder.y`（A32）、`thumb2_encoder.y`、`thumb1_encoder.y`、`arm_codegen.y`、`asm_arm.y`、`asm_thumb.y`、`asm_thumb1.y`、`arm64_encoder.y`、`arm64_codegen.y`、`asm_arm64.y` |
+| `backend/riscv/` | `riscv_encoder.y`、`riscv_codegen.y`、`asm_riscv.y` |
+| `backend/mips/` | `mips_encoder.y`（mips32/mips64 共用）、`mips_codegen.y`、`asm_mips.y` |
+| `backend/loongarch/` | `la64_encoder.y`、`la64_codegen.y`、`asm_loongarch.y` |
+
+每个架构目录内固定三件套：`*_encoder.y`（指令编码）、`*_codegen.y`
+（MIR → 机器码 + ELF 写出）、`asm_*.y`（手写汇编 → 目标文件）。
+`compiler/y.mod` 的 `sources` 段按同样的分组登记，新增架构时两边一起加。

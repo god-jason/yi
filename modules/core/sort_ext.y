@@ -12,7 +12,7 @@
 // 名字以 arr_ 前缀（与 core 的其他数组工具一致）；in_place 版本原地修改并返回 void。
 // ============================================================================
 
-function arr_insert(xs: Vector<int>, v: int): void {
+function arr_insert(xs: Vector<int>, v: int) {
     var pos = xs.length
     var k = 0
     while k < xs.length {
@@ -25,7 +25,7 @@ function arr_insert(xs: Vector<int>, v: int): void {
     xs.insert(pos, v)
 }
 
-function arr_insert_str(xs: Vector<string>, v: string): void {
+function arr_insert_str(xs: Vector<string>, v: string) {
     var pos = xs.length
     var k = 0
     while k < xs.length {
@@ -50,7 +50,7 @@ export function arr_sort(xs: Vector<int>): Vector<int> {
 }
 
 /* 原地升序 */
-export function arr_sort_in_place(xs: Vector<int>): void {
+export function arr_sort_in_place(xs: Vector<int>) {
     var i = 1
     while i < xs.length {
         var v = xs[i]
@@ -86,8 +86,8 @@ export function arr_sort_desc(xs: Vector<int>): Vector<int> {
 }
 
 /* 返回新的升序浮点数组 */
-export function arr_sort_floats(xs: Vector<float>): Vector<float> {
-    var out: Vector<float> = []
+export function arr_sort_floats(xs: Vector<float64>): Vector<float64> {
+    var out: Vector<float64> = []
     var i = 0
     while i < xs.length {
         var v = xs[i]
@@ -106,7 +106,7 @@ export function arr_sort_floats(xs: Vector<float>): Vector<float> {
     return out
 }
 
-export function arr_sort_floats_in_place(xs: Vector<float>): void {
+export function arr_sort_floats_in_place(xs: Vector<float64>) {
     var i = 1
     while i < xs.length {
         var v = xs[i]
@@ -131,7 +131,7 @@ export function arr_sort_strings(xs: Vector<string>): Vector<string> {
     return out
 }
 
-export function arr_sort_strings_in_place(xs: Vector<string>): void {
+export function arr_sort_strings_in_place(xs: Vector<string>) {
     var i = 1
     while i < xs.length {
         var v = xs[i]
@@ -166,7 +166,7 @@ export function arr_sort_strings_desc(xs: Vector<string>): Vector<string> {
 }
 
 /* 自定义比较（less(a,b) 为 true 表示 a 排在 b 前） */
-export function arr_sort_by(xs: Vector<int>, less: function(int, int): bool): void {
+export function arr_sort_by(xs: Vector<int>, less: function(int, int): bool) {
     var i = 1
     while i < xs.length {
         var v = xs[i]
@@ -180,7 +180,7 @@ export function arr_sort_by(xs: Vector<int>, less: function(int, int): bool): vo
     }
 }
 
-export function arr_sort_strings_by(xs: Vector<string>, less: function(string, string): bool): void {
+export function arr_sort_strings_by(xs: Vector<string>, less: function(string, string): bool) {
     var i = 1
     while i < xs.length {
         var v = xs[i]

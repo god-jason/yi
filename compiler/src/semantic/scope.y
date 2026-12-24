@@ -32,9 +32,9 @@ class Scope {
             var existing = this.symbols[symbol.name]
             if existing.isFunction() && symbol.isFunction() {
                 if existing.overloads.length == 0 {
-                    existing.overloads.add(existing)
+                    existing.overloads.push(existing)
                 }
-                existing.overloads.add(symbol)
+                existing.overloads.push(symbol)
                 return true
             }
             return false
@@ -83,7 +83,7 @@ class Scope {
         return this.symbols.size()
     }
 
-    clear(): void {
+    clear() {
         /* 语义阶段收尾：本作用域持有的符号引用要真正放掉（clear 不减计数） */
         this.symbols.releaseAll()
         this.parent = nil

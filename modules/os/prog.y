@@ -14,7 +14,7 @@ export var g_argc: int
 export var g_argv: int
 
 /* 入口桩调用：保存 argc/argv（argv 是 C 字符串指针数组） */
-export function rt_set_args(argc: int, argv: int): void {
+export function rt_set_args(argc: int, argv: int) {
     g_argc = argc
     g_argv = argv
 }
@@ -35,7 +35,7 @@ export function args(): Vector<string> {
     var out: Vector<string> = []
     var i = 1
     while i < argc() {
-        out.add(argv(i))
+        out.push(argv(i))
         i += 1
     }
     return out

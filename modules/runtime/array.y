@@ -15,7 +15,7 @@
 //
 // 对象布局（与 codegen 的内联下标访问约定一致）：
 //   kind 24（10=Array） length 32  cap 40  data 48  esz 56（元素字节宽度）
-//   etag 64（元素装箱标签：0 nil、1 bool、2 int、3 uint、4 float、5 ref）
+//   etag 64（元素装箱标签：0 nil、1 bool、2 int、3 uint、4 float64、5 ref）
 //
 // 泛型参数按"擦除"处理：方法内的 T 形参仍是 16 字节装箱值的指针
 // （调用点负责装箱），方法体按 etag/esz 还原成原始值。
@@ -66,7 +66,7 @@ export class Array<T> {
         return *((Ptr<int>)((int)p + 0))
     }
 
-    storeRaw(i: int, v: int): void {
+    storeRaw(i: int, v: int) {
         if i < 0 || i >= this.length {
             return
         }
@@ -148,7 +148,7 @@ export class Array<T> {
         return this.boxAt(i)
     }
 
-    set(i: int, v: T): void {
+    set(i: int, v: T) {
         var raw = *((Ptr<int>)((int)v + 8))
         /* 引用元素：数组持有引用，写入时 retain（覆盖旧值不释放，避免借用逃逸） */
         if this.etag == Tag.Ref {
@@ -211,7 +211,7 @@ export class Array<T> {
      * 回调按原始值（int）传递：原生数组一般用于基础类型。
      * 引用类型元素（string / 对象）在回调里是裸指针。 */
 
-    foreach(f: function(int): void): void {
+    foreach(f: function(int)) {
         var i = 0
         while i < this.length {
             f(this.loadRaw(i))
@@ -318,7 +318,7 @@ export class Array<T> {
         return this.loadRaw(off)
     }
 
-    setUint8(off: int, v: int): void {
+    setUint8(off: int, v: int) {
         this.storeRaw(off, v & 255)
     }
 

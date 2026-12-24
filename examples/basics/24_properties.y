@@ -31,7 +31,7 @@ class Counter {
     }
 }
 
-function main(): void {
+function main() {
     var t = new Temperature()
     t.celsius = 100
     print("华氏 " + (string)t.fahrenheit)

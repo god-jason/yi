@@ -17,7 +17,7 @@ class LinkedList {
     }
 
     /* 追加到尾部 */
-    append(v: int): void {
+    append(v: int) {
         var n = new Node(v)
         if this.head == nil {
             this.head = n
@@ -33,7 +33,7 @@ class LinkedList {
     }
 
     /* 头插 */
-    prepend(v: int): void {
+    prepend(v: int) {
         var n = new Node(v)
         n.next = this.head
         this.head = n
@@ -74,7 +74,7 @@ class LinkedList {
         return false
     }
 
-    reverse(): void {
+    reverse() {
         var prev: Node = nil
         var cur = this.head
         while cur != nil {
@@ -100,7 +100,7 @@ class LinkedList {
     }
 }
 
-function main(): void {
+function main() {
     var list = new LinkedList()
     list.append(1)
     list.append(2)

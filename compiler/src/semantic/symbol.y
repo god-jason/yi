@@ -34,6 +34,8 @@ class Symbol {
     var isMutable: bool = false
     var isExported: bool = false
     var isPrivate: bool = false
+    /* 访问控制级别：public / protected（包内）/ private（当前文件） */
+    var visibility: int = Visibility.VtPublic
     var isWeak: bool = false
     var isVariadic: bool = false
     /* 声明所在包（跨包可见性检查） */
@@ -60,6 +62,7 @@ class Symbol {
         this.isMutable = false
         this.isExported = false
         this.isPrivate = false
+        this.visibility = Visibility.VtPublic
         this.isWeak = false
         this.isVariadic = false
         this.packageName = ""
@@ -88,7 +91,7 @@ class Symbol {
     candidatesWithArity(argument_count: int): Vector<Symbol> {
         var out: Vector<Symbol> = []
         if this.overloads.length == 0 {
-            out.add(this)
+            out.push(this)
             return out
         }
         for candidate in this.overloads {
@@ -99,7 +102,7 @@ class Symbol {
                 maximum = 1000000
             }
             if argument_count >= minimum && argument_count <= maximum {
-                out.add(candidate)
+                out.push(candidate)
             }
         }
         return out

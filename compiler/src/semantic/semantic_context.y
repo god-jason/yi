@@ -26,6 +26,8 @@ class SemanticContext {
     var packageScopes: Map<string, Scope> = new Map<string, Scope>()
     /* 每个文件的 import 别名表：源文件路径 → (别名 → 包名) */
     var fileImports: Map<string, Map<string, string>> = new Map<string, Map<string, string>>()
+    /* 分组导入：源文件路径 → (别名 → 包限定名)，如 import "pkg" { open as openFile } */
+    var fileMemberImports: Map<string, Map<string, string>> = new Map<string, Map<string, string>>()
     /* 别名声明推迟到第二遍解析 */
     var aliasDeclarations: Vector<AliasDeclNode> = []
     /* 参与本次编译的语法树（按文件） */
@@ -54,6 +56,8 @@ class SemanticContext {
     var currentClass: ClassInfo
     var currentFunction: Symbol
     var currentReturnType: TypeInfo
+    /* 多返回值函数：第 2..n 个返回类型（`: (T1, T2)`），单返回值时为空 */
+    var currentExtraReturnTypes: Vector<TypeInfo> = []
     var currentScope: Scope
     var typeParameters: Map<string, TypeInfo> = new Map<string, TypeInfo>()
     var loopDepth: int = 0
@@ -75,6 +79,7 @@ class SemanticContext {
         this.fileScopes = new Map<string, Scope>()
         this.packageScopes = new Map<string, Scope>()
         this.fileImports = new Map<string, Map<string, string>>()
+        this.fileMemberImports = new Map<string, Map<string, string>>()
         this.aliasDeclarations = []
         this.programs = []
         this.globalScope = new Scope(nil, 0)
@@ -92,6 +97,7 @@ class SemanticContext {
         this.currentClass = nil
         this.currentFunction = nil
         this.currentReturnType = nil
+        this.currentExtraReturnTypes = []
         this.currentScope = this.globalScope
         this.typeParameters = new Map<string, TypeInfo>()
         this.loopDepth = 0
@@ -103,16 +109,16 @@ class SemanticContext {
     }
 
     /* 保证节点结果表长度足够（nodeId 从 1 开始，索引 0 留空）。 */
-    ensureNodeCapacity(node_id: int): void {
+    ensureNodeCapacity(node_id: int) {
         while this.nodeTypes.length <= node_id {
-            this.nodeTypes.add(nil)
-            this.nodeSymbols.add(nil)
-            this.nodeClasses.add(nil)
-            this.nodeStaticClasses.add(nil)
+            this.nodeTypes.push(nil)
+            this.nodeSymbols.push(nil)
+            this.nodeClasses.push(nil)
+            this.nodeStaticClasses.push(nil)
         }
     }
 
-    setNodeType(node_id: int, type: TypeInfo): void {
+    setNodeType(node_id: int, type: TypeInfo) {
         this.ensureNodeCapacity(node_id)
         this.nodeTypes[node_id] = type
     }
@@ -124,7 +130,7 @@ class SemanticContext {
         return this.nodeTypes[node_id]
     }
 
-    setNodeSymbol(node_id: int, symbol: Symbol): void {
+    setNodeSymbol(node_id: int, symbol: Symbol) {
         this.ensureNodeCapacity(node_id)
         this.nodeSymbols[node_id] = symbol
     }
@@ -136,7 +142,7 @@ class SemanticContext {
         return this.nodeSymbols[node_id]
     }
 
-    setNodeClass(node_id: int, class_info: ClassInfo): void {
+    setNodeClass(node_id: int, class_info: ClassInfo) {
         this.ensureNodeCapacity(node_id)
         this.nodeClasses[node_id] = class_info
     }
@@ -149,7 +155,7 @@ class SemanticContext {
     }
 
     /* 标记节点为"类型引用"（模块.类）：其成员访问按静态成员解析。 */
-    setNodeStaticClass(node_id: int, class_info: ClassInfo): void {
+    setNodeStaticClass(node_id: int, class_info: ClassInfo) {
         this.ensureNodeCapacity(node_id)
         this.nodeStaticClasses[node_id] = class_info
     }
@@ -161,7 +167,7 @@ class SemanticContext {
         return this.nodeStaticClasses[node_id]
     }
 
-    setNodeConstant(node_id: int, value: int): void {
+    setNodeConstant(node_id: int, value: int) {
         this.nodeIntValues.set(node_id, value)
         this.nodeIsConstant.set(node_id, true)
     }
@@ -184,13 +190,13 @@ class SemanticContext {
             return false
         }
         this.classMap.set(class_info.qualifiedName, class_info)
-        this.allClasses.add(class_info)
+        this.allClasses.push(class_info)
         if this.shortNames.has(class_info.name) {
             var list = this.shortNames[class_info.name]
-            list.add(class_info.qualifiedName)
+            list.push(class_info.qualifiedName)
         } else {
             var new_list: Vector<string> = []
-            new_list.add(class_info.qualifiedName)
+            new_list.push(class_info.qualifiedName)
             this.shortNames.set(class_info.name, new_list)
         }
         return true
@@ -230,7 +236,7 @@ class SemanticContext {
         return scope
     }
 
-    popScope(): void {
+    popScope() {
         if this.currentScope != nil && this.currentScope.parent != nil {
             this.currentScope = this.currentScope.parent
         }
@@ -258,7 +264,7 @@ class SemanticContext {
     }
 
     /* 登记 import 别名（同一文件内后写的别名覆盖先写的）。 */
-    registerImport(source_path: string, alias_name: string, package_name: string): void {
+    registerImport(source_path: string, alias_name: string, package_name: string) {
         if !this.fileImports.has(source_path) {
             this.fileImports.set(source_path, new Map<string, string>())
         }
@@ -275,6 +281,15 @@ class SemanticContext {
             return mapping[alias_name]
         }
         return ""
+    }
+
+    /* 分组导入 import "pkg" { member as alias }：登记"别名 → 包限定名"，
+     * 声明收集结束后由 DeclarationCollector 把符号按别名放进文件作用域。 */
+    registerMemberImport(source_path: string, alias_name: string, qualified_name: string) {
+        if !this.fileMemberImports.has(source_path) {
+            this.fileMemberImports.set(source_path, new Map<string, string>())
+        }
+        this.fileMemberImports[source_path].set(alias_name, qualified_name)
     }
 
     /* runtime 是基础库：任何包都可以裸写它的符号（print / assert / panic 等）。 */
@@ -299,7 +314,7 @@ class SemanticContext {
     /* 语义阶段结束：断开类信息与节点结果的引用，让 ARC 立刻回收。
      * 这里统一用 releaseAll() 而不是 clear()：clear() 只把长度归零，
      * 缓冲里每个元素仍各占一个引用计数（等于没释放）。 */
-    release(): void {
+    release() {
         for class_info in this.allClasses {
             class_info.declaration = nil
             class_info.baseClass = nil
@@ -318,6 +333,7 @@ class SemanticContext {
         this.fileScopes.releaseAll()
         this.packageScopes.releaseAll()
         this.fileImports.releaseAll()
+        this.fileMemberImports.releaseAll()
         this.aliasDeclarations.releaseAll()
         this.programs.releaseAll()
         this.nodeTypes.releaseAll()
@@ -337,6 +353,7 @@ class SemanticContext {
         this.currentClass = nil
         this.currentFunction = nil
         this.currentReturnType = nil
+        this.currentExtraReturnTypes = []
         this.currentScope = nil
         this.globalScope = nil
     }

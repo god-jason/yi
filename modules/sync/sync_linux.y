@@ -12,13 +12,13 @@ export function sync_mutex_new(): int {
     return p
 }
 
-export function sync_mutex_lock(h: int): void {
+export function sync_mutex_lock(h: int) {
 }
 
-export function sync_mutex_unlock(h: int): void {
+export function sync_mutex_unlock(h: int) {
 }
 
-export function sync_mutex_free(h: int): void {
+export function sync_mutex_free(h: int) {
 }
 
 export function sync_sem_new(initial: int, max: int): int {
@@ -27,13 +27,13 @@ export function sync_sem_new(initial: int, max: int): int {
     return p
 }
 
-export function sync_sem_wait(h: int): void {
+export function sync_sem_wait(h: int) {
 }
 
-export function sync_sem_post(h: int, n: int): void {
+export function sync_sem_post(h: int, n: int) {
 }
 
-export function sync_sem_free(h: int): void {
+export function sync_sem_free(h: int) {
 }
 
 export function sync_event_new(manual: bool, initial: bool): int {
@@ -46,13 +46,13 @@ export function sync_event_new(manual: bool, initial: bool): int {
     return p
 }
 
-export function sync_event_set(h: int): void {
+export function sync_event_set(h: int) {
     if h != 0 {
         *((Ptr<int>)((int)h + 0)) = 1
     }
 }
 
-export function sync_event_reset(h: int): void {
+export function sync_event_reset(h: int) {
     if h != 0 {
         *((Ptr<int>)((int)h + 0)) = 0
     }
@@ -65,5 +65,5 @@ export function sync_event_wait(h: int, ms: int): int {
     return *((Ptr<int>)((int)h + 0))
 }
 
-export function sync_event_free(h: int): void {
+export function sync_event_free(h: int) {
 }

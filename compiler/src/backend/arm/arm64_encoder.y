@@ -125,11 +125,11 @@ class Arm64Encoder {
         return this.emitter.position()
     }
 
-    emitWord(value: int): void {
+    emitWord(value: int) {
         this.emitter.emitInt32(value)
     }
 
-    bindLabel(name: string): void {
+    bindLabel(name: string) {
         this.labels.set(name, this.emitter.position())
     }
 
@@ -141,29 +141,29 @@ class Arm64Encoder {
     }
 
     /* 三寄存器形式：word = base | Rm<<16 | Rn<<5 | Rd */
-    emitRegReg(base: int, rd: int, rn: int, rm: int): void {
+    emitRegReg(base: int, rd: int, rn: int, rm: int) {
         this.emitWord(base | ((rm & 31) << 16) | ((rn & 31) << 5) | (rd & 31))
     }
 
     /* 两寄存器形式（Rn 固定 XZR）：word = base | Rm<<16 | Rd */
-    emitRegOnly(base: int, rd: int, rm: int): void {
+    emitRegOnly(base: int, rd: int, rm: int) {
         this.emitWord(base | ((rm & 31) << 16) | (rd & 31))
     }
 
     /* ------------------------------------------------------------ 立即数 */
 
     /* MOVZ Rd, #imm16, lsl #(16*hw) */
-    movz(rd: int, imm16: int, hw: int): void {
+    movz(rd: int, imm16: int, hw: int) {
         this.emitWord(0xD2800000 | ((hw & 3) << 21) | ((imm16 & 0xFFFF) << 5) | (rd & 31))
     }
 
     /* MOVK Rd, #imm16, lsl #(16*hw)：只改 16 位半字，其余位保持 */
-    movk(rd: int, imm16: int, hw: int): void {
+    movk(rd: int, imm16: int, hw: int) {
         this.emitWord(0xF2800000 | ((hw & 3) << 21) | ((imm16 & 0xFFFF) << 5) | (rd & 31))
     }
 
     /* MOVN Rd, #imm16, lsl #(16*hw)：Rd = ~(imm16 << (16*hw)) */
-    movn(rd: int, imm16: int, hw: int): void {
+    movn(rd: int, imm16: int, hw: int) {
         this.emitWord(0x92800000 | ((hw & 3) << 21) | ((imm16 & 0xFFFF) << 5) | (rd & 31))
     }
 
@@ -171,7 +171,7 @@ class Arm64Encoder {
      * 两条"一条指令搞定"的特殊情形先短路，减少常量密集处的代码体积：
      *   [0, 0xFFFF]      → movz
      *   [-0x10000, -1]   → movn（按补码 ~x 展开） */
-    movRegImm(rd: int, value: int): void {
+    movRegImm(rd: int, value: int) {
         if value >= 0 && value <= 0xFFFF {
             this.movz(rd, value, 0)
             return
@@ -198,114 +198,114 @@ class Arm64Encoder {
     /* ------------------------------------------------------------ 算术/逻辑 */
 
     /* ADD Xd, Xn, Xm */
-    addReg(rd: int, rn: int, rm: int): void {
+    addReg(rd: int, rn: int, rm: int) {
         this.emitRegReg(0x8B000000, rd, rn, rm)
     }
 
     /* ADD Xd, Xn, #imm12（imm ∈ [0,4095]） */
-    addImm(rd: int, rn: int, imm: int): void {
+    addImm(rd: int, rn: int, imm: int) {
         this.emitWord(0x91000000 | ((imm & 4095) << 10) | ((rn & 31) << 5) | (rd & 31))
     }
 
     /* SUB Xd, Xn, Xm */
-    subReg(rd: int, rn: int, rm: int): void {
+    subReg(rd: int, rn: int, rm: int) {
         this.emitRegReg(0xCB000000, rd, rn, rm)
     }
 
     /* SUB Xd, Xn, #imm12 */
-    subImm(rd: int, rn: int, imm: int): void {
+    subImm(rd: int, rn: int, imm: int) {
         this.emitWord(0xD1000000 | ((imm & 4095) << 10) | ((rn & 31) << 5) | (rd & 31))
     }
 
-    andReg(rd: int, rn: int, rm: int): void {
+    andReg(rd: int, rn: int, rm: int) {
         this.emitRegReg(0x8A000000, rd, rn, rm)
     }
 
-    orrReg(rd: int, rn: int, rm: int): void {
+    orrReg(rd: int, rn: int, rm: int) {
         this.emitRegReg(0xAA000000, rd, rn, rm)
     }
 
-    eorReg(rd: int, rn: int, rm: int): void {
+    eorReg(rd: int, rn: int, rm: int) {
         this.emitRegReg(0xCA000000, rd, rn, rm)
     }
 
     /* MUL Xd, Xn, Xm（MADD 的 Ra = XZR 形式） */
-    mulReg(rd: int, rn: int, rm: int): void {
+    mulReg(rd: int, rn: int, rm: int) {
         this.emitRegReg(0x9B007C00, rd, rn, rm)
     }
 
     /* SDIV Xd, Xn, Xm */
-    sdivReg(rd: int, rn: int, rm: int): void {
+    sdivReg(rd: int, rn: int, rm: int) {
         this.emitRegReg(0x9AC00C00, rd, rn, rm)
     }
 
     /* MSUB Xd, Xn, Xm, Xa：Xd = Xa - Xn * Xm（取模用） */
-    msubReg(rd: int, rn: int, rm: int, ra: int): void {
+    msubReg(rd: int, rn: int, rm: int, ra: int) {
         this.emitWord(0x9B008000 | ((rm & 31) << 16) | ((ra & 31) << 10) |
                       ((rn & 31) << 5) | (rd & 31))
     }
 
-    lslReg(rd: int, rn: int, rm: int): void {
+    lslReg(rd: int, rn: int, rm: int) {
         this.emitRegReg(0x9AC02000, rd, rn, rm)
     }
 
     /* ASR：算术右移（整数除法语义，与 x64 的 sar 对应） */
-    asrReg(rd: int, rn: int, rm: int): void {
+    asrReg(rd: int, rn: int, rm: int) {
         this.emitRegReg(0x9AC02800, rd, rn, rm)
     }
 
     /* NEG Xd, Xm（SUB Xd, XZR, Xm） */
-    negReg(rd: int, rm: int): void {
+    negReg(rd: int, rm: int) {
         this.emitRegOnly(0xCB0003E0, rd, rm)
     }
 
     /* MVN Xd, Xm（ORN Xd, XZR, Xm）：按位取反 */
-    mvnReg(rd: int, rm: int): void {
+    mvnReg(rd: int, rm: int) {
         this.emitRegOnly(0xAA2003E0, rd, rm)
     }
 
     /* MOV Xd, Xm（ORR Xd, XZR, Xm）；不处理 SP，SP 相关传送用 addImm(rd, rn, 0) */
-    movRegReg(rd: int, rm: int): void {
+    movRegReg(rd: int, rm: int) {
         this.emitRegOnly(0xAA0003E0, rd, rm)
     }
 
     /* CMP Xn, Xm（SUBS XZR, Xn, Xm） */
-    cmpReg(rn: int, rm: int): void {
+    cmpReg(rn: int, rm: int) {
         this.emitWord(0xEB00001F | ((rm & 31) << 16) | ((rn & 31) << 5))
     }
 
     /* CMP Xn, #imm12（SUBS XZR, Xn, #imm12） */
-    cmpImm(rn: int, imm: int): void {
+    cmpImm(rn: int, imm: int) {
         this.emitWord(0xF100001F | ((imm & 4095) << 10) | ((rn & 31) << 5))
     }
 
     /* CSET Xd, cond：条件成立置 1，否则 0（CSINC + 取反条件） */
-    csetReg(rd: int, cond: int): void {
+    csetReg(rd: int, cond: int) {
         this.emitWord(0x9A9F07E0 | (((cond ^ 1) & 15) << 12) | (rd & 31))
     }
 
     /* ------------------------------------------------------------ 访存 */
 
     /* LDR Xt, [Xn, #byteOffset]：无符号偏移形式，要求 8 对齐、0..32760 */
-    load64(rt: int, rn: int, byte_offset: int): void {
+    load64(rt: int, rn: int, byte_offset: int) {
         this.emitWord(0xF9400000 | (((byte_offset / 8) & 4095) << 10) |
                       ((rn & 31) << 5) | (rt & 31))
     }
 
     /* STR Xt, [Xn, #byteOffset]：无符号偏移形式，要求 8 对齐、0..32760 */
-    store64(rt: int, rn: int, byte_offset: int): void {
+    store64(rt: int, rn: int, byte_offset: int) {
         this.emitWord(0xF9000000 | (((byte_offset / 8) & 4095) << 10) |
                       ((rn & 31) << 5) | (rt & 31))
     }
 
     /* LDUR Xt, [Xn, #byteOffset]：有符号 9 位偏移，-256..255（栈槽访问主力） */
-    load64Unscaled(rt: int, rn: int, byte_offset: int): void {
+    load64Unscaled(rt: int, rn: int, byte_offset: int) {
         this.emitWord(0xF8400000 | ((byte_offset & 511) << 12) |
                       ((rn & 31) << 5) | (rt & 31))
     }
 
     /* STUR Xt, [Xn, #byteOffset]：有符号 9 位偏移，-256..255 */
-    store64Unscaled(rt: int, rn: int, byte_offset: int): void {
+    store64Unscaled(rt: int, rn: int, byte_offset: int) {
         this.emitWord(0xF8000000 | ((byte_offset & 511) << 12) |
                       ((rn & 31) << 5) | (rt & 31))
     }
@@ -313,81 +313,81 @@ class Arm64Encoder {
     /* ------------------------------------------------------------ 帧 */
 
     /* stp x29, x30, [sp, #-16]! —— 保存帧指针与返回地址，同时下移栈指针 */
-    pushFrame(): void {
+    pushFrame() {
         /* imm7 = -16/8 = -2 → 低 7 位 0x7E */
         this.emitWord(0xA9800000 | (0x7E << 15) | (Arm64Reg.X30 << 10) |
                       (Arm64Reg.R31 << 5) | Arm64Reg.X29)
     }
 
     /* ldp x29, x30, [sp], #16 —— 恢复帧指针与返回地址，同时上移栈指针 */
-    popFrame(): void {
+    popFrame() {
         /* imm7 = 16/8 = 2 */
         this.emitWord(0xA8C00000 | (2 << 15) | (Arm64Reg.X30 << 10) |
                       (Arm64Reg.R31 << 5) | Arm64Reg.X29)
     }
 
     /* mov x29, sp（ADD x29, sp, #0） */
-    movFpFromSp(): void {
+    movFpFromSp() {
         this.addImm(Arm64Reg.X29, Arm64Reg.R31, 0)
     }
 
     /* mov sp, x29（ADD sp, x29, #0） */
-    movSpFromFp(): void {
+    movSpFromFp() {
         this.addImm(Arm64Reg.R31, Arm64Reg.X29, 0)
     }
 
     /* ret */
-    ret(): void {
+    ret() {
         this.emitWord(0xD65F03C0)
     }
 
     /* ------------------------------------------------------------ 分支与符号 */
 
     /* b label：函数内标签，位移留待回填 */
-    b(label: string): void {
+    b(label: string) {
         var at = this.emitter.position()
         this.emitWord(0x14000000)
-        this.branchFixups.add(new Arm64BranchFixup(at, label, 0x14000000,
+        this.branchFixups.push(new Arm64BranchFixup(at, label, 0x14000000,
                                                   Arm64FixKind.Branch26))
     }
 
     /* cbz Xt, label（64 位） */
-    cbz(rt: int, label: string): void {
+    cbz(rt: int, label: string) {
         var base_word = 0xB4000000 | (rt & 31)
         var at = this.emitter.position()
         this.emitWord(base_word)
-        this.branchFixups.add(new Arm64BranchFixup(at, label, base_word,
+        this.branchFixups.push(new Arm64BranchFixup(at, label, base_word,
                                                    Arm64FixKind.Branch19))
     }
 
     /* cbnz Xt, label（64 位） */
-    cbnz(rt: int, label: string): void {
+    cbnz(rt: int, label: string) {
         var base_word = 0xB5000000 | (rt & 31)
         var at = this.emitter.position()
         this.emitWord(base_word)
-        this.branchFixups.add(new Arm64BranchFixup(at, label, base_word,
+        this.branchFixups.push(new Arm64BranchFixup(at, label, base_word,
                                                    Arm64FixKind.Branch19))
     }
 
     /* bl symbol：调用点，位移由链接器按 R_AARCH64_CALL26 回填 */
-    bl(symbol: string): void {
+    bl(symbol: string) {
         var at = this.emitter.position()
         this.emitWord(0x94000000)
-        this.relocations.add(new Arm64Reloc(at, symbol, Arm64RelocKind.Rcall26))
+        this.relocations.push(new Arm64Reloc(at, symbol, Arm64RelocKind.Rcall26))
     }
 
     /* adrp Xd, symbol：页基址高 21 位，按 R_AARCH64_ADR_PREL_PG_HI21 回填 */
-    adrp(rd: int, symbol: string): void {
+    adrp(rd: int, symbol: string) {
         var at = this.emitter.position()
         this.emitWord(0x90000000 | (rd & 31))
-        this.relocations.add(new Arm64Reloc(at, symbol, Arm64RelocKind.RpageHi21))
+        this.relocations.push(new Arm64Reloc(at, symbol, Arm64RelocKind.RpageHi21))
     }
 
     /* add Xd, Xn, :lo12:symbol：页内低 12 位，按 R_AARCH64_ADD_ABS_LO12_NC 回填 */
-    addLo12(rd: int, rn: int, symbol: string): void {
+    addLo12(rd: int, rn: int, symbol: string) {
         var at = this.emitter.position()
         this.emitWord(0x91000000 | ((rn & 31) << 5) | (rd & 31))
-        this.relocations.add(new Arm64Reloc(at, symbol, Arm64RelocKind.Rlo12))
+        this.relocations.push(new Arm64Reloc(at, symbol, Arm64RelocKind.Rlo12))
     }
 
     /* ------------------------------------------------------------ 回填 */

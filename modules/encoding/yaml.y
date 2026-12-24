@@ -172,7 +172,7 @@ export function yaml_keys(text: string): Vector<string> {
         if !yaml_is_blank(ln) {
             var k = yaml_line_key(ln)
             if k.length > 0 {
-                out.add(k)
+                out.push(k)
             }
         }
         i += 1
@@ -191,7 +191,7 @@ export function yaml_get_int(text: string, key: string, fallback: int): int {
     return strconv.atoi(v)
 }
 
-export function yaml_get_float(text: string, key: string, fallback: float): float {
+export function yaml_get_float(text: string, key: string, fallback: float64): float64 {
     if !yaml_has(text, key) {
         return fallback
     }
@@ -313,11 +313,11 @@ export function json_from_yaml(yamlText: string): string {
             }
             j += 1
         }
-        pairs.add(k)
+        pairs.push(k)
         if !multi && yaml_is_bare_scalar(v) {
-            pairs.add(v)
+            pairs.push(v)
         } else {
-            pairs.add(json_quote(v))
+            pairs.push(json_quote(v))
         }
         i += 1
     }

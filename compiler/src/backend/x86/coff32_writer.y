@@ -49,7 +49,7 @@ class Coff32Writer {
         /* 全局变量名（.data 节，按名字排序保证输出确定） */
         var data_names: Vector<string> = []
         for global_name in this.code.globalInitials.keys() {
-            data_names.add(global_name)
+            data_names.push(global_name)
         }
         ModuleLoader.sortStrings(data_names)
         /* 1) 本单元定义的函数（.text，节索引 1） */
@@ -89,9 +89,9 @@ class Coff32Writer {
                 add_coff32_symbol(fixup.name, 0, 0, symbol_names, symbol_sections,
                                   symbol_values, symbol_index_of)
             }
-            relocation_positions.add(fixup.position)
-            relocation_symbols.add(symbol_index_of[fixup.name])
-            relocation_types.add(coff32_relocation_type(fixup.kind))
+            relocation_positions.push(fixup.position)
+            relocation_symbols.push(symbol_index_of[fixup.name])
+            relocation_types.push(coff32_relocation_type(fixup.kind))
         }
 
         /* ---------------- 节尺寸与文件布局 ---------------- */
@@ -117,7 +117,7 @@ class Coff32Writer {
         var string_offsets: Vector<int> = []
         var string_cursor = 4
         for name in symbol_names {
-            string_offsets.add(string_cursor)
+            string_offsets.push(string_cursor)
             string_cursor += name.length + 1
         }
         string_table.resize(string_cursor)
@@ -210,20 +210,20 @@ function coff32_relocation_type(kind: int): int {
 function add_coff32_symbol(name: string, section: int, value: int,
                            symbol_names: Vector<string>, symbol_sections: Vector<int>,
                            symbol_values: Vector<int>,
-                           symbol_index_of: Map<string, int>): void {
+                           symbol_index_of: Map<string, int>) {
     if symbol_index_of.has(name) {
         return
     }
     symbol_index_of.set(name, symbol_names.length)
-    symbol_names.add(name)
-    symbol_sections.add(section)
-    symbol_values.add(value)
+    symbol_names.push(name)
+    symbol_sections.push(section)
+    symbol_values.push(value)
 }
 
 /* 节头（40 字节）：名字 8 + 虚拟尺寸/地址 + 原始数据尺寸/偏移 + 重定位 + 特征 */
 function write_coff32_section(out: PeBuffer, name: string, raw_size: int, raw_offset: int,
                               relocation_offset: int, relocation_count: int,
-                              characteristics: int): void {
+                              characteristics: int) {
     var index = 0
     while index < 8 {
         if index < name.length {

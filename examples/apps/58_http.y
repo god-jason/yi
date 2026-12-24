@@ -14,23 +14,23 @@ class Router {
         }
         if req.path == "/echo" {
             var resp = net.http_json(201, req.body)
-            resp.headers.add("X-Method", req.method)
+            resp.headers.push("X-Method", req.method)
             return resp
         }
         return net.http_text(404, "not found")
     }
 }
 
-function serverLoop(): void {
+function serverLoop() {
     g_srv.serve(new Router(), 3)
 }
 
 /* 主线程阻塞发起 HTTP 请求，服务器跑在另一个线程里 */
-function main(): void {
+function main() {
     g_srv = new net.HttpServer(0, 4)
     print("server open " + (string)g_srv.isOpen())
     var base = "http://127.0.0.1:" + (string)g_srv.port()
-    var th = thread.Thread.start(function(): void { serverLoop() })
+    var th = thread.Thread.start(function() { serverLoop() })
 
     var r1 = net.http_get(base + "/hello?name=yi")
     print("GET " + (string)r1.status + " " + r1.reason)

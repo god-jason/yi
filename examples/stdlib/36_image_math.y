@@ -7,7 +7,7 @@ import "bytes"
 import "strconv"
 import "fmt"
 
-function main(): void {
+function main() {
     // ---- image：内存位图 + 三种编码互转
     var img = new Image(4, 3)
     img.fill(image.img_rgb(10, 20, 30))

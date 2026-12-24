@@ -1,5 +1,5 @@
 // 27 优化器语义：常量传播、强度削弱、死代码消除都不改变结果
-function main(): void {
+function main() {
     // 常量传播：n 之后没有被赋值 → 后续读取直接用 7
     var n = 7
     print("n*3 " + (string)(n * 3))

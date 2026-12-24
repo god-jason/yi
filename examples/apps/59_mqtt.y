@@ -6,7 +6,7 @@ import "thread"
 
 var g_broker: net.TcpListener
 
-function brokerLoop(): void {
+function brokerLoop() {
     var st = g_broker.accept()
     if st == nil {
         return
@@ -32,11 +32,11 @@ function brokerLoop(): void {
     st.close()
 }
 
-function main(): void {
+function main() {
     g_broker = new net.TcpListener(0, 4)
     print("broker listen " + (string)g_broker.isOpen())
     var port = g_broker.port()
-    var th = thread.Thread.start(function(): void { brokerLoop() })
+    var th = thread.Thread.start(function() { brokerLoop() })
 
     var c = new MqttClient("yi-demo")
     print("connect " + (string)c.connect("127.0.0.1", port))

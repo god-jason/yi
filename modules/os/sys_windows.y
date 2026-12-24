@@ -17,8 +17,8 @@ extern function GetCurrentProcessId(): int
 extern function time(t: int): int
 extern function _localtime64(t: int): int
 extern function rand(): int
-extern function srand(seed: int): void
-extern function Sleep(ms: int): void
+extern function srand(seed: int)
+extern function Sleep(ms: int)
 
 /* ---------------------------------------------------------------- 进程 */
 
@@ -38,7 +38,7 @@ export function pid(): int {
     return GetCurrentProcessId()
 }
 
-export function sleep(ms: int): void {
+export function sleep(ms: int) {
     Sleep(ms)
 }
 
@@ -59,7 +59,7 @@ export function localtime(t: int): int {
 
 /* ---------------------------------------------------------------- 随机数 */
 
-export function rand_seed(s: int): void {
+export function rand_seed(s: int) {
     srand(s)
 }
 

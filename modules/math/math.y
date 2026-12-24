@@ -32,11 +32,11 @@ export function max(a: int, b: int): int {
 }
 
 /* 四舍五入：+0.5 后向下取整（负数同样成立，等价 C 的 round 远离 0） */
-export function round(v: float): float {
+export function round(v: float64): float64 {
     return floor(v + 0.5)
 }
 
-export function clamp(v: float, lo: float, hi: float): float {
+export function clamp(v: float64, lo: float64, hi: float64): float64 {
     if v < lo {
         return lo
     }
@@ -49,39 +49,39 @@ export function clamp(v: float, lo: float, hi: float): float {
 /* 随机数种子（不调用时首次 random 会按时间自动播种） */
 export var g_seeded: int = 0
 
-export function seed(s: int): void {
+export function seed(s: int) {
     os.rand_seed(s)
     g_seeded = 1
 }
 
 /* [0,1) 的伪随机浮点 */
-export function random(): float {
+export function random(): float64 {
     if g_seeded == 0 {
         g_seeded = 1
         os.rand_seed(os.now())
     }
-    return (float)os.rand_next() / 2147483647.0
+    return (float64)os.rand_next() / 2147483647.0
 }
 
 /* ---------------------------------------------------------------- 超越函数 */
 
-export function floor(v: float): float {
-    var f = (float)((int)v)
+export function floor(v: float64): float64 {
+    var f = (float64)((int)v)
     if f > v {
         return f - 1.0
     }
     return f
 }
 
-export function ceil(v: float): float {
-    var f = (float)((int)v)
+export function ceil(v: float64): float64 {
+    var f = (float64)((int)v)
     if f < v {
         return f + 1.0
     }
     return f
 }
 
-export function fabs(v: float): float {
+export function fabs(v: float64): float64 {
     if v < 0.0 {
         return 0.0 - v
     }
@@ -89,7 +89,7 @@ export function fabs(v: float): float {
 }
 
 /* 牛顿迭代开方 */
-export function sqrt(v: float): float {
+export function sqrt(v: float64): float64 {
     if v <= 0.0 {
         return 0.0
     }
@@ -106,7 +106,7 @@ export function sqrt(v: float): float {
 }
 
 /* e^x：范围归约到 [-ln2/2, ln2/2] 后泰勒展开 */
-export function exp(v: float): float {
+export function exp(v: float64): float64 {
     if v > 700.0 {
         return 1.0e308
     }
@@ -127,7 +127,7 @@ export function exp(v: float): float {
     var sum = 1.0
     var n = 1
     while n <= 20 {
-        term = term * x / (float)n
+        term = term * x / (float64)n
         sum = sum + term
         n += 1
     }
@@ -143,7 +143,7 @@ export function exp(v: float): float {
 }
 
 /* ln(x)：把 x 归约到 [1,2)，用 atanh 级数 */
-export function log(v: float): float {
+export function log(v: float64): float64 {
     if v <= 0.0 {
         return 0.0
     }
@@ -164,17 +164,17 @@ export function log(v: float): float {
     var n = 3
     while n < 40 {
         term = term * y2
-        sum = sum + term / (float)n
+        sum = sum + term / (float64)n
         n += 2
     }
-    return 2.0 * sum + (float)k * 0.6931471805599453
+    return 2.0 * sum + (float64)k * 0.6931471805599453
 }
 
-export function log10(v: float): float {
+export function log10(v: float64): float64 {
     return log(v) * 0.4342944819032518
 }
 
-export function pow(a: float, b: float): float {
+export function pow(a: float64, b: float64): float64 {
     if b == 0.0 {
         return 1.0
     }
@@ -202,37 +202,37 @@ export function pow(a: float, b: float): float {
     return r
 }
 
-export function sin(v: float): float {
+export function sin(v: float64): float64 {
     var x = v
     var k = (int)(x / 6.283185307179586)
-    x = x - (float)k * 6.283185307179586
+    x = x - (float64)k * 6.283185307179586
     var t = x
     var s = x
     var n = 1
     while n <= 12 {
-        t = 0.0 - t * x * x / (float)((2 * n) * (2 * n + 1))
+        t = 0.0 - t * x * x / (float64)((2 * n) * (2 * n + 1))
         s = s + t
         n += 1
     }
     return s
 }
 
-export function cos(v: float): float {
+export function cos(v: float64): float64 {
     var x = v
     var k = (int)(x / 6.283185307179586)
-    x = x - (float)k * 6.283185307179586
+    x = x - (float64)k * 6.283185307179586
     var t = 1.0
     var s = 1.0
     var n = 1
     while n <= 12 {
-        t = 0.0 - t * x * x / (float)((2 * n - 1) * (2 * n))
+        t = 0.0 - t * x * x / (float64)((2 * n - 1) * (2 * n))
         s = s + t
         n += 1
     }
     return s
 }
 
-export function tan(v: float): float {
+export function tan(v: float64): float64 {
     var c = cos(v)
     if c == 0.0 {
         return 0.0

@@ -26,13 +26,13 @@ export function rt_mem_as_string(v: int): string {
 }
 
 /* 浮点值的 64 位位模式（普通函数，用指针语法按存储重新解释）。
- * 只剩这一个名字：编译器源码 asm_*.y 写 .double 时要取位模式，而它们同时
+ * 只剩这一个名字：编译器源码 asm_*.y 写 .float64 时要取位模式，而它们同时
  * 还要被 stage-0（bootstrap/by.exe，C 实现）编译，stage-0 把 rt_mem_f64_bits
  * 登记成内建直接内联（见 bootstrap/src/sema.c），名字不能变。
  * 新编译器不再把它当原语：这里是普通函数调用。
  * 反向转换（位模式 → 浮点）用 strconv.bits_f64。 */
-export function rt_mem_f64_bits(f: float): int {
-    var v: float = f
+export function rt_mem_f64_bits(f: float64): int {
+    var v: float64 = f
     var p: Ptr<int> = (Ptr<int>)&v
     return *p
 }
@@ -40,7 +40,7 @@ export function rt_mem_f64_bits(f: float): int {
 /* 32 位单精度位模式 → 双精度值（按位重排，纯整数运算）。
  * float32 字段/数组元素在内存里只占 4 字节，读入 64 位槽后用它展开：
  * 编译器对 float32 的读写会调用本函数（写回时用下面的 f64_to_f32）。 */
-export function f32_to_f64(b: int): float {
+export function f32_to_f64(b: int): float64 {
     var sign = (b >> 31) & 1
     var exp = (b >> 23) & 255
     var man = b & 8388607
@@ -65,12 +65,12 @@ export function f32_to_f64(b: int): float {
         bits = (sign << 63) | ((exp - 127 + 1023) << 52) | (man << 29)
     }
     var v = bits
-    var p: Ptr<float> = (Ptr<float>)&v
+    var p: Ptr<float64> = (Ptr<float64>)&v
     return *p
 }
 
 /* 双精度值 → 32 位单精度位模式（尾数直接截断，不做舍入） */
-export function f64_to_f32(v: float): int {
+export function f64_to_f32(v: float64): int {
     var t = v
     var p: Ptr<int> = (Ptr<int>)&t
     var b = *p
@@ -233,7 +233,7 @@ function rt_class_size(cls: int): int {
     return sz
 }
 
-function rt_free_tab_init(): void {
+function rt_free_tab_init() {
     if g_free_tab != 0 {
         return
     }
@@ -279,7 +279,7 @@ function rt_new_chunk(sz: int): int {
  * [0..13) 是存活块数，[16..29) 是对应字节数。 */
 var g_hist: int = 0
 
-function rt_hist_add(cls: int, sz: int): void {
+function rt_hist_add(cls: int, sz: int) {
     if g_hist == 0 {
         g_hist = os.alloc(48 * 8)
         if g_hist == 0 {
@@ -303,7 +303,7 @@ function rt_hist_add(cls: int, sz: int): void {
         *((Ptr<int>)((int)g_hist + ((16 + slot) * 8))) + sz
 }
 
-function rt_hist_del(cls: int, sz: int): void {
+function rt_hist_del(cls: int, sz: int) {
     if g_hist == 0 {
         return
     }
@@ -323,7 +323,7 @@ function rt_hist_del(cls: int, sz: int): void {
     }
 }
 
-export function rt_mem_hist(): void {
+export function rt_mem_hist() {
     if g_hist == 0 {
         os.write_stdout("[hist] 无记录\n")
         return
@@ -430,7 +430,7 @@ export function rt_mem_calls(): int {
 export var g_big_live_bytes: int = 0
 export var g_big_live_num: int = 0
 
-export function rt_mem_diag(): void {
+export function rt_mem_diag() {
     os.write_stdout("[diag] 存活 " + (string)(g_live_bytes / 1024) + " KB / 平台块 " +
                     (string)g_mem_chunks + " 个 " + (string)(g_mem_chunk_bytes / 1048576) +
                     " MB / 超大块存活 " + (string)g_big_live_num + " 个 " +
@@ -450,7 +450,7 @@ export function rt_heap_check(): int {
 }
 
 /* 内存使用报告：累计分配 + 当前存活 + 平台块占用 */
-export function rt_mem_report(): void {
+export function rt_mem_report() {
     /* 泄漏报告先做：它要扫的是"程序自己的"存活块，
      * 后面这些统计输出本身会产生临时字符串，不应混进去。 */
     rt_leak_report()
@@ -474,7 +474,7 @@ export function rt_mem_report(): void {
 }
 
 /* 释放：size class 块挂回空闲链表复用；超大块按旁表记录的长度归还平台层 */
-export function rt_free(p: int): void {
+export function rt_free(p: int) {
     if p == 0 || g_free_tab == 0 {
         return
     }
@@ -535,7 +535,7 @@ var g_big_cap: int = 0
 var g_big_num: int = 0
 var g_big_tomb: int = 0
 
-function rt_big_rehash(oldTab: int, oldCap: int): void {
+function rt_big_rehash(oldTab: int, oldCap: int) {
     var ncap = 64
     if oldCap > 0 {
         ncap = oldCap * 2
@@ -560,7 +560,7 @@ function rt_big_rehash(oldTab: int, oldCap: int): void {
     }
 }
 
-function rt_big_put(base: int, sz: int): void {
+function rt_big_put(base: int, sz: int) {
     if g_big_cap == 0 || (g_big_num + g_big_tomb + 1) * 2 > g_big_cap {
         rt_big_rehash(g_big_tab, g_big_cap)
     }

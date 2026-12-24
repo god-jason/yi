@@ -66,14 +66,14 @@ class SourceFile {
     }
 
     /* 扫描换行符，建立行起始表。只在构造时调用。 */
-    rebuildLineIndex(): void {
+    rebuildLineIndex() {
         this.lineStarts.clear()
-        this.lineStarts.add(0)
+        this.lineStarts.push(0)
         var index = 0
         var length = this.content.length
         while index < length {
             if this.content.charCodeAt(index) == '\n' {
-                this.lineStarts.add(index + 1)
+                this.lineStarts.push(index + 1)
             }
             index += 1
         }
@@ -161,7 +161,7 @@ class SourceFile {
     }
 
     /* 词法完成后可主动释放文本，降低峰值内存（需要行文本时另有缓存策略）。 */
-    releaseContent(): void {
+    releaseContent() {
         this.content = ""
         this.lineStarts.clear()
     }

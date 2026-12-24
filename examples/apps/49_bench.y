@@ -10,7 +10,7 @@ function fib(n: int): int {
     return fib(n - 1) + fib(n - 2)
 }
 
-function main(): void {
+function main() {
     var t0 = time.now_ms()
 
     var total = 0
@@ -25,7 +25,7 @@ function main(): void {
     var xs: Vector<int> = []
     i = 0
     while i < 20000 {
-        xs.add(i)
+        xs.push(i)
         i += 1
     }
     var sum2 = 0

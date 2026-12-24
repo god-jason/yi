@@ -13,7 +13,7 @@ var g_ready: sync.SyncEvent
 var g_port: int = 8903
 var g_srvErr: string = ""
 
-function serverThread(): void {
+function serverThread() {
     var l = net.Net.listen(g_port, 4)
     if l < 0 {
         g_srvErr = "listen failed"
@@ -42,10 +42,10 @@ function serverThread(): void {
     net.Net.close(l)
 }
 
-function main(): void {
+function main() {
     net.Net.startup()
     g_ready = new sync.SyncEvent(false, false)
-    var sh = thread.Thread.start(function(): void { serverThread() })
+    var sh = thread.Thread.start(function() { serverThread() })
     if sh == 0 {
         print("server thread failed")
         return
@@ -84,7 +84,7 @@ function main(): void {
     /* --- 便捷接口（内部同样是流）：net.Net.send / net.Net.recv + 读流 */
     g_ready = new sync.SyncEvent(false, false)
     g_srvErr = ""
-    var sh2 = thread.Thread.start(function(): void { serverThread() })
+    var sh2 = thread.Thread.start(function() { serverThread() })
     if sh2 == 0 {
         print("server thread2 failed")
         return

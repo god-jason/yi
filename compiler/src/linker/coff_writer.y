@@ -66,14 +66,20 @@ class CoffWriter {
             if fixup.kind == FixupKind.FkLabel {
                 continue
             }
+            /* 导入槽按 "间接操作数" 语义编码：DLL 导入用 __imp_<名字>，
+             * 链接器看到 __imp_ 前缀会把重定位指向 IAT 槽本身（而不是跳转桩）。 */
             var target_name = fixup.name
-            if !symbol_index_of.has(target_name) {
-                this.code.context.bag.error(this.code.context.currentSource, 0, 0,
-                                            "L0010", "目标文件缺少符号 '" + target_name + "'")
-                return false
+            if fixup.kind == FixupKind.FkImport {
+                target_name = "__imp_" + fixup.name
             }
-            relocation_vas.add(fixup.position)
-            relocation_symbols.add(symbol_index_of[target_name])
+            /* 未定义的名字（extern C 函数、静态库符号、导入槽）登记成未定义符号，
+             * 由链接器解析；这与常规目标文件语义一致。 */
+            if !symbol_index_of.has(target_name) {
+                this.addSymbol(target_name, 0, 0, symbol_names, symbol_sections,
+                               symbol_values, symbol_index_of)
+            }
+            relocation_vas.push(fixup.position)
+            relocation_symbols.push(symbol_index_of[target_name])
         }
 
         /* ---------------- 节尺寸与偏移 ---------------- */
@@ -101,7 +107,7 @@ class CoffWriter {
         var string_offsets: Vector<int> = []
         var string_cursor = 4
         for name in symbol_names {
-            string_offsets.add(string_cursor)
+            string_offsets.push(string_cursor)
             string_cursor += name.length + 1
         }
         string_table.resize(string_cursor)
@@ -187,7 +193,7 @@ class CoffWriter {
     sortedGlobalNames(): Vector<string> {
         var names: Vector<string> = []
         for global_name in this.code.globalInitials.keys() {
-            names.add(global_name)
+            names.push(global_name)
         }
         var index = 1
         while index < names.length {
@@ -206,11 +212,15 @@ class CoffWriter {
     collectImportNames(): Vector<string> {
         var names: Vector<string> = []
         for fixup in this.code.emitter.fixups {
-            /* FkImport（运行时导入）与 FkExternal（手写汇编里的外部符号）
-             * 在目标文件里都是"未定义符号"，交给链接器解析。 */
+            /* 运行时导入在目标文件里是 __imp_<名字>（IAT 槽）；
+             * 手写汇编里的外部符号保持原名，交给链接器解析。 */
+            var name = fixup.name
+            if fixup.kind == FixupKind.FkImport {
+                name = "__imp_" + fixup.name
+            }
             if (fixup.kind == FixupKind.FkImport || fixup.kind == FixupKind.FkExternal) &&
-               !names.contains(fixup.name) {
-                names.add(fixup.name)
+               !names.contains(name) {
+                names.push(name)
             }
         }
         return names
@@ -218,20 +228,20 @@ class CoffWriter {
 
     addSymbol(name: string, section: int, value: int, symbol_names: Vector<string>,
               symbol_sections: Vector<int>, symbol_values: Vector<int>,
-              symbol_index_of: Map<string, int>): void {
+              symbol_index_of: Map<string, int>) {
         if symbol_index_of.has(name) {
             return
         }
         symbol_index_of.set(name, symbol_names.length)
-        symbol_names.add(name)
-        symbol_sections.add(section)
-        symbol_values.add(value)
+        symbol_names.push(name)
+        symbol_sections.push(section)
+        symbol_values.push(value)
     }
 }
 
 function write_coff_section(out: PeBuffer, name: string, raw_size: int, raw_offset: int,
                             relocation_offset: int, relocation_count: int,
-                            characteristics: int): void {
+                            characteristics: int) {
     var index = 0
     while index < 8 {
         if index < name.length {

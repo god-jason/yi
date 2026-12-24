@@ -35,7 +35,7 @@ class Token {
     /* 整数字面量 / 字符字面量的值 */
     var intValue: int = 0
     /* 浮点字面量的值 */
-    var floatValue: float = 0.0
+    var floatValue: float64 = 0.0
 
     init(tag: int, text: string, line: int, column: int, offset: int) {
         this.tag = tag
@@ -199,12 +199,6 @@ class KeywordTable {
         if word == "throw" {
             return true
         }
-        if word == "defer" {
-            return true
-        }
-        if word == "using" {
-            return true
-        }
         if word == "import" {
             return true
         }
@@ -217,12 +211,6 @@ class KeywordTable {
         if word == "as" {
             return true
         }
-        if word == "unsafe" {
-            return true
-        }
-        if word == "where" {
-            return true
-        }
         if word == "test" {
             return true
         }
@@ -233,9 +221,6 @@ class KeywordTable {
             return true
         }
         if word == "nil" {
-            return true
-        }
-        if word == "void" {
             return true
         }
         return false

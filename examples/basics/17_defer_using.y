@@ -1,4 +1,8 @@
-// 17 defer 与 using：确定性清理（后进先出）
+// 17 资源清理：defer/using 已删除，改由 ARC + deinit 自动完成
+//
+// 语言不再提供 defer / using：局部对象离开作用域时由引用计数调用 deinit，
+// 需要"作用域结束即关闭"的资源，把关闭逻辑写进 deinit（或显式调用 close）。
+
 class FileHandle {
     var name: string = ""
     var closed: bool = false
@@ -8,7 +12,7 @@ class FileHandle {
         print("打开 " + this.name)
     }
 
-    write(text: string): void {
+    write(text: string) {
         if this.closed {
             print("写入失败：已关闭")
             return
@@ -16,9 +20,17 @@ class FileHandle {
         print("写入 " + this.name + "：" + text)
     }
 
-    dispose(): void {
+    close() {
+        if this.closed {
+            return
+        }
         this.closed = true
         print("关闭 " + this.name)
+    }
+
+    /* 析构：引用计数归零前自动调用，等价于原来的 using 清理 */
+    deinit() {
+        this.close()
     }
 }
 
@@ -30,20 +42,28 @@ class Mutex {
         print("加锁 " + this.name)
     }
 
-    unlock(): void {
+    unlock() {
         print("解锁 " + this.name)
+    }
+
+    deinit() {
+        this.unlock()
     }
 }
 
-function work(): void {
-    defer print("收尾 A（最后执行）")
-    defer print("收尾 B")
+/* 显式关闭：与 defer 等效，只是把顺序写在代码里 */
+function work() {
     print("工作开始")
+    var tmp = new FileHandle("tmp.log")
+    tmp.write("第一阶段")
+    tmp.close()
     print("工作中")
+    tmp.write("第二阶段")
 }
 
-function guarded(): void {
-    defer print("释放资源（即使提前 return 也执行）")
+/* 提前返回也会触发 deinit（作用域结束即释放） */
+function guarded() {
+    var guard = new Mutex("守卫")
     print("进入 guarded")
     var i = 0
     while i < 3 {
@@ -56,23 +76,26 @@ function guarded(): void {
     print("不会到这里")
 }
 
-function main(): void {
+/* 作用域块结束 → 引用计数归零 → deinit 自动关闭 */
+function scoped() {
+    var f = new FileHandle("config.txt")
+    f.write("端口=8080")
+    f.write("主机=localhost")
+    print("作用域即将结束")
+}
+
+function main() {
     work()
     print("---")
     guarded()
+    print("---")
 
-    print("--- using 自动释放 ---")
-    using f = new FileHandle("config.txt") {
-        f.write("端口=8080")
-        f.write("主机=localhost")
-    }
+    scoped()
+    print("--- ARC 自动释放 ---")
 
-    using m = new Mutex("全局") {
-        print("临界区代码")
-        using inner = new FileHandle("inner.log") {
-            inner.write("嵌套资源")
-        }
-        print("内层已释放")
-    }
+    var outer = new Mutex("全局")
+    print("临界区代码")
+    var inner = new FileHandle("inner.log")
+    inner.write("嵌套资源")
     print("全部结束")
 }

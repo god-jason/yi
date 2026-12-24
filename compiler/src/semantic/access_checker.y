@@ -21,7 +21,7 @@ class AccessChecker {
         this.typeResolver = nil
     }
 
-    errorAt(node: AstNode, code: string, message: string): void {
+    errorAt(node: AstNode, code: string, message: string) {
         var line = 1
         var column = 1
         if node != nil && node.location != nil {
@@ -33,6 +33,27 @@ class AccessChecker {
 
     intType(): TypeInfo {
         return this.context.types.primitive("int")
+    }
+
+    /* 访问控制（规范 7.2）：默认 public；protected 限包内；private 限当前文件。
+     * 越界访问报 S0080。 */
+    checkAccess(symbol: Symbol, node: AstNode) {
+        if symbol == nil {
+            return
+        }
+        if symbol.visibility == Visibility.VtPrivate || symbol.isPrivate {
+            if symbol.sourcePath.length > 0 && symbol.sourcePath != this.context.currentSource {
+                this.errorAt(node, "S0080", "成员 '" + symbol.name +
+                             "' 是 private，只在声明它的文件内可见")
+            }
+            return
+        }
+        if symbol.visibility == Visibility.VtProtected {
+            if symbol.packageName.length > 0 && symbol.packageName != this.context.currentPackage {
+                this.errorAt(node, "S0080", "成员 '" + symbol.name + "' 是 protected，只在包 '" +
+                             symbol.packageName + "' 内可见")
+            }
+        }
     }
 
     stringType(): TypeInfo {
@@ -109,6 +130,7 @@ class AccessChecker {
         if this.context.globalFunctions.has(qualified) {
             var function_symbol = this.context.globalFunctions[qualified]
             this.context.setNodeSymbol(member.nodeId, function_symbol)
+            this.checkAccess(function_symbol, member)
             if function_symbol.type == nil {
                 return this.anyType()
             }
@@ -117,6 +139,7 @@ class AccessChecker {
         if this.context.globalVariables.has(qualified) {
             var global_symbol = this.context.globalVariables[qualified]
             this.context.setNodeSymbol(member.nodeId, global_symbol)
+            this.checkAccess(global_symbol, member)
             if global_symbol.type == nil {
                 return this.anyType()
             }
@@ -150,6 +173,7 @@ class AccessChecker {
         if field != nil && field.isStatic {
             if field.symbol != nil {
                 this.context.setNodeSymbol(member.nodeId, field.symbol)
+                this.checkAccess(field.symbol, member)
                 if field.symbol.type != nil {
                     return field.symbol.type
                 }
@@ -165,6 +189,7 @@ class AccessChecker {
         while index < methods.length {
             if methods[index].isStatic {
                 this.context.setNodeSymbol(member.nodeId, methods[index].symbol)
+                this.checkAccess(methods[index].symbol, member)
                 if methods[index].symbol.type != nil {
                     return methods[index].symbol.type
                 }
@@ -225,6 +250,7 @@ class AccessChecker {
         var getter = this.findGetter(class_info, member.memberName)
         if getter != nil {
             this.context.setNodeSymbol(member.nodeId, getter.symbol)
+            this.checkAccess(getter.symbol, member)
             if getter.symbol.type != nil {
                 return getter.symbol.type.returnType
             }
@@ -234,6 +260,7 @@ class AccessChecker {
         if field != nil && !field.isStatic {
             if field.symbol != nil {
                 this.context.setNodeSymbol(member.nodeId, field.symbol)
+                this.checkAccess(field.symbol, member)
                 if field.symbol.type != nil {
                     return field.symbol.type
                 }
@@ -246,6 +273,7 @@ class AccessChecker {
         var methods = class_info.findMethods(member.memberName)
         if methods.length > 0 {
             this.context.setNodeSymbol(member.nodeId, methods[0].symbol)
+            this.checkAccess(methods[0].symbol, member)
             if methods[0].symbol.type != nil {
                 return methods[0].symbol.type
             }
@@ -439,7 +467,16 @@ class AccessChecker {
         var argument_types: Vector<TypeInfo> = []
         for argument in arguments {
             /* 命名实参：当前按位置匹配（名字仅保留在语法树里） */
-            argument_types.add(this.expressions.checkExpression(argument.value, nil))
+            argument_types.push(this.expressions.checkExpression(argument.value, nil))
+            /* 多返回值不是一等值：不能直接当实参 */
+            if argument.value is CallExpr {
+                var argument_call = argument.value as CallExpr
+                var argument_symbol = this.context.nodeSymbol(argument_call.callee.nodeId)
+                if argument_symbol != nil && argument_symbol.type != nil &&
+                   argument_symbol.type.isMultiReturn() {
+                    this.errorAt(argument.value, "S0090", "多返回值不能作为实参传递")
+                }
+            }
         }
         return argument_types
     }
@@ -483,6 +520,7 @@ class AccessChecker {
             var chosen = this.resolveOverload(function_symbol, function_arguments, call)
             if chosen != nil {
                 this.context.setNodeSymbol(callee.nodeId, chosen)
+                this.checkAccess(chosen, callee)
                 var inferred_type = this.inferGenericReturnType(chosen, function_arguments)
                 if inferred_type != nil {
                     return inferred_type
@@ -523,6 +561,7 @@ class AccessChecker {
                     var module_chosen = this.resolveOverload(module_function, module_arguments, call)
                     if module_chosen != nil {
                         this.context.setNodeSymbol(callee.nodeId, module_chosen)
+                        this.checkAccess(module_chosen, callee)
                         var module_inferred = this.inferGenericReturnType(module_chosen,
                                                                          module_arguments)
                         if module_inferred != nil {
@@ -607,6 +646,7 @@ class AccessChecker {
             return this.anyType()
         }
         this.context.setNodeSymbol(callee.nodeId, best.symbol)
+        this.checkAccess(best.symbol, callee)
         if best.symbol.type != nil && best.symbol.type.returnType != nil {
             return this.bindReceiverTypeArguments(receiver_type, best.symbol.type.returnType)
         }
@@ -675,7 +715,7 @@ class AccessChecker {
 
     /* 形参类型 × 实参类型 → 类型参数绑定（递归进类实参 / 指针 / 数组 / 函数签名） */
     unifyTypeParameters(parameter: TypeInfo, argument: TypeInfo,
-                        mapping: Map<string, TypeInfo>): void {
+                        mapping: Map<string, TypeInfo>) {
         if parameter == nil || argument == nil {
             return
         }
@@ -732,7 +772,7 @@ class AccessChecker {
         if type_info.isClassType() && type_info.typeArguments.length > 0 {
             var replaced: Vector<TypeInfo> = []
             for argument in type_info.typeArguments {
-                replaced.add(this.substituteTypeParameters(argument, mapping))
+                replaced.push(this.substituteTypeParameters(argument, mapping))
             }
             return this.context.types.classType(type_info.classInfo, replaced)
         }
@@ -790,6 +830,7 @@ class AccessChecker {
             return this.context.types.voidType()
         }
         this.context.setNodeSymbol(callee.nodeId, best.symbol)
+        this.checkAccess(best.symbol, callee)
         if best.symbol.type != nil && best.symbol.type.returnType != nil {
             return best.symbol.type.returnType
         }
@@ -800,6 +841,12 @@ class AccessChecker {
         var qualified = qualify_name(this.context.currentPackage, name)
         if this.context.globalFunctions.has(qualified) {
             return this.context.globalFunctions[qualified]
+        }
+        /* 分组导入的函数别名（import "pkg" { open as openFile }）：
+         * 别名符号已经按文件登记在作用域里，直接命中即可。 */
+        var scoped = this.context.lookupSymbol(name)
+        if scoped != nil && scoped.isFunction() {
+            return scoped
         }
         var runtime_qualified = qualify_name("runtime", name)
         if this.context.globalFunctions.has(runtime_qualified) {
@@ -825,14 +872,14 @@ class AccessChecker {
         if has_named {
             candidates = []
             for overload in function_symbol.overloads {
-                candidates.add(overload)
+                candidates.push(overload)
             }
             if candidates.length == 0 {
-                candidates.add(function_symbol)
+                candidates.push(function_symbol)
             }
         }
         if candidates.length == 0 && function_symbol.overloads.length == 0 {
-            candidates.add(function_symbol)
+            candidates.push(function_symbol)
         }
         var best: Symbol = nil
         var best_score = -100000
@@ -1009,13 +1056,13 @@ class AccessChecker {
         return false
     }
 
-    checkArgumentsAgainst(candidate: Symbol, argument_types: Vector<TypeInfo>, node: AstNode): void {
+    checkArgumentsAgainst(candidate: Symbol, argument_types: Vector<TypeInfo>, node: AstNode) {
         if this.scoreCandidate(candidate, argument_types) < 0 {
             this.errorAt(node, "S0071", "实参与 '" + candidate.name + "' 的形参不匹配")
         }
     }
 
-    checkArgumentTypes(function_type: TypeInfo, argument_types: Vector<TypeInfo>, node: AstNode): void {
+    checkArgumentTypes(function_type: TypeInfo, argument_types: Vector<TypeInfo>, node: AstNode) {
         var parameter_types = function_type.parameterTypes
         if argument_types.length != parameter_types.length {
             this.errorAt(node, "S0072", "调用需要 " + (string)parameter_types.length +

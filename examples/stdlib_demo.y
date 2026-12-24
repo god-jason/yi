@@ -13,7 +13,7 @@ import "log"
 import "time"
 import "testing"
 
-function main(): void {
+function main() {
     var lg = new log.DefaultLogger("demo", log.LogLevel.DEBUG)
     lg.info("标准库演示开始")
 

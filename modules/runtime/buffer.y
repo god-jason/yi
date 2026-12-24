@@ -29,7 +29,7 @@ export class Buffer {
         return this.len == 0
     }
 
-    reserve(need: int): void {
+    reserve(need: int) {
         if need <= this.cap {
             return
         }
@@ -53,26 +53,26 @@ export class Buffer {
 
     /* ------------------------------------------------------------ 写入 */
 
-    writeUint8(v: int): void {
+    writeUint8(v: int) {
         this.reserve(this.len + 1)
         *((Ptr<byte>)((int)this.data + this.len)) = v & 255
         this.len += 1
     }
 
     /* 16 位（大端：高字节在前） */
-    writeUint16(v: int): void {
+    writeUint16(v: int) {
         this.writeUint8((v >> 8) & 255)
         this.writeUint8(v & 255)
     }
 
     /* 16 位小端 */
-    writeUint16LE(v: int): void {
+    writeUint16LE(v: int) {
         this.writeUint8(v & 255)
         this.writeUint8((v >> 8) & 255)
     }
 
     /* 32 位（大端） */
-    writeUint32(v: int): void {
+    writeUint32(v: int) {
         this.writeUint8((v >> 24) & 255)
         this.writeUint8((v >> 16) & 255)
         this.writeUint8((v >> 8) & 255)
@@ -80,7 +80,7 @@ export class Buffer {
     }
 
     /* 32 位小端 */
-    writeUint32LE(v: int): void {
+    writeUint32LE(v: int) {
         this.writeUint8(v & 255)
         this.writeUint8((v >> 8) & 255)
         this.writeUint8((v >> 16) & 255)
@@ -88,19 +88,19 @@ export class Buffer {
     }
 
     /* 64 位（大端） */
-    writeUint64(v: int): void {
+    writeUint64(v: int) {
         this.writeUint32((v >> 32) & 4294967295)
         this.writeUint32(v & 4294967295)
     }
 
     /* 64 位小端 */
-    writeUint64LE(v: int): void {
+    writeUint64LE(v: int) {
         this.writeUint32LE(v & 4294967295)
         this.writeUint32LE((v >> 32) & 4294967295)
     }
 
     /* 追加一个字节数组 */
-    writeBytes(b: byte[]): void {
+    writeBytes(b: byte[]) {
         if b == nil || b.length <= 0 {
             return
         }
@@ -108,7 +108,7 @@ export class Buffer {
     }
 
     /* 追加裸内存（内部用，不对外暴露） */
-    private function write_bytes(p: int, cnt: int): void {
+    private function write_bytes(p: int, cnt: int) {
         if p == 0 || cnt <= 0 {
             return
         }
@@ -118,7 +118,7 @@ export class Buffer {
     }
 
     /* 追加一个 YI 字符串（字符串拼接工具的核心） */
-    writeString(s: string): void {
+    writeString(s: string) {
         if s == nil {
             return
         }
@@ -126,7 +126,7 @@ export class Buffer {
     }
 
     /* 追加另一个 Buffer 的一段（偏移 + 长度） */
-    appendBytes(src: Buffer, off: int, cnt: int): void {
+    appendBytes(src: Buffer, off: int, cnt: int) {
         if src == nil || cnt <= 0 {
             return
         }
@@ -167,37 +167,37 @@ export class Buffer {
         return lo + hi * 4294967296
     }
 
-    setUint8(off: int, v: int): void {
+    setUint8(off: int, v: int) {
         if off < 0 || off >= this.len {
             return
         }
         *((Ptr<byte>)((int)this.data + off)) = v & 255
     }
 
-    setUint16(off: int, v: int): void {
+    setUint16(off: int, v: int) {
         this.setUint8(off, v & 255)
         this.setUint8(off + 1, (v >> 8) & 255)
     }
 
-    setUint32(off: int, v: int): void {
+    setUint32(off: int, v: int) {
         this.setUint8(off, v & 255)
         this.setUint8(off + 1, (v >> 8) & 255)
         this.setUint8(off + 2, (v >> 16) & 255)
         this.setUint8(off + 3, (v >> 24) & 255)
     }
 
-    setUint64(off: int, v: int): void {
+    setUint64(off: int, v: int) {
         this.setUint32(off, v & 4294967295)
         this.setUint32(off + 4, (v >> 32) & 4294967295)
     }
 
     /* ------------------------------------------------------------ 管理 */
 
-    clear(): void {
+    clear() {
         this.len = 0
     }
 
-    resize(n: int): void {
+    resize(n: int) {
         var cnt = n
         if cnt < 0 {
             cnt = 0

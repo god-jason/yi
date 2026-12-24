@@ -17,9 +17,9 @@ enum TKind: int {
 class Tk {
     var kind: TKind = TKind.END
     var text: string = ""
-    var value: float = 0.0
+    var value: float64 = 0.0
 
-    init(kind: TKind, text: string, value: float) {
+    init(kind: TKind, text: string, value: float64) {
         this.kind = kind
         this.text = text
         this.value = value
@@ -52,15 +52,15 @@ class Scanner {
             } else if this.isDigit(c) || c == '.' {
                 this.scanNumber()
             } else {
-                this.toks.add(new Tk(TKind.OP, this.src.substring(this.pos, 1), 0.0))
+                this.toks.push(new Tk(TKind.OP, this.src.substring(this.pos, 1), 0.0))
                 this.pos += 1
             }
         }
-        this.toks.add(new Tk(TKind.END, "", 0.0))
+        this.toks.push(new Tk(TKind.END, "", 0.0))
         return this.toks
     }
 
-    scanNumber(): void {
+    scanNumber() {
         var start = this.pos
         var dot = false
         while this.pos < this.src.length {
@@ -75,7 +75,7 @@ class Scanner {
             }
         }
         var text = this.src.substring(start, this.pos - start)
-        this.toks.add(new Tk(TKind.NUM, text, strconv.parse_float(text)))
+        this.toks.push(new Tk(TKind.NUM, text, strconv.parse_float(text)))
     }
 }
 
@@ -99,7 +99,7 @@ class Parser {
         return t
     }
 
-    expr(): float {
+    expr(): float64 {
         var left = this.term()
         while this.error.length == 0 && this.cur().kind == TKind.OP {
             var op = this.cur().text
@@ -117,7 +117,7 @@ class Parser {
         return left
     }
 
-    term(): float {
+    term(): float64 {
         var left = this.unary()
         while this.error.length == 0 && this.cur().kind == TKind.OP {
             var op = this.cur().text
@@ -141,7 +141,7 @@ class Parser {
         return left
     }
 
-    unary(): float {
+    unary(): float64 {
         if this.cur().kind == TKind.OP && this.cur().text == "-" {
             this.take()
             return -this.unary()
@@ -149,7 +149,7 @@ class Parser {
         return this.primary()
     }
 
-    primary(): float {
+    primary(): float64 {
         var t = this.take()
         if t.kind == TKind.NUM {
             return t.value
@@ -166,7 +166,7 @@ class Parser {
         return 0.0
     }
 
-    evaluateAll(): float {
+    evaluateAll(): float64 {
         var v = this.expr()
         if this.error.length == 0 {
             var t = this.cur()
@@ -178,7 +178,7 @@ class Parser {
     }
 }
 
-function evaluate(text: string): float {
+function evaluate(text: string): float64 {
     var sc = new Scanner(text)
     var ps = new Parser(sc.scanAll())
     var v = ps.evaluateAll()
@@ -189,7 +189,7 @@ function evaluate(text: string): float {
     return v
 }
 
-function main(): void {
+function main() {
     var args = os.argc()
     if args > 1 {
         var text = os.argv(1)

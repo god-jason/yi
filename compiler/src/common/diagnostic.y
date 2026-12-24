@@ -58,10 +58,10 @@ class Diagnostic {
 
 /* 所有阶段共用的诊断入口。实现方可以是收集器、过滤打印器或测试替身。 */
 interface DiagnosticSink {
-    report(file_path: string, line: int, column: int, severity: int, code: string, message: string): void
-    error(file_path: string, line: int, column: int, code: string, message: string): void
-    warning(file_path: string, line: int, column: int, code: string, message: string): void
-    note(file_path: string, line: int, column: int, code: string, message: string): void
+    report(file_path: string, line: int, column: int, severity: int, code: string, message: string)
+    error(file_path: string, line: int, column: int, code: string, message: string)
+    warning(file_path: string, line: int, column: int, code: string, message: string)
+    note(file_path: string, line: int, column: int, code: string, message: string)
     errorCount(): int
     warningCount(): int
     hasErrors(): bool
@@ -82,8 +82,8 @@ class DiagnosticBag implements DiagnosticSink {
         this.silent = false
     }
 
-    report(file_path: string, line: int, column: int, severity: int, code: string, message: string): void {
-        this.items.add(new Diagnostic(file_path, line, column, severity, code, message))
+    report(file_path: string, line: int, column: int, severity: int, code: string, message: string) {
+        this.items.push(new Diagnostic(file_path, line, column, severity, code, message))
         if severity == DiagnosticSeverity.DsError {
             this.errors += 1
         } else if severity == DiagnosticSeverity.DsWarning {
@@ -91,15 +91,15 @@ class DiagnosticBag implements DiagnosticSink {
         }
     }
 
-    error(file_path: string, line: int, column: int, code: string, message: string): void {
+    error(file_path: string, line: int, column: int, code: string, message: string) {
         this.report(file_path, line, column, DiagnosticSeverity.DsError, code, message)
     }
 
-    warning(file_path: string, line: int, column: int, code: string, message: string): void {
+    warning(file_path: string, line: int, column: int, code: string, message: string) {
         this.report(file_path, line, column, DiagnosticSeverity.DsWarning, code, message)
     }
 
-    note(file_path: string, line: int, column: int, code: string, message: string): void {
+    note(file_path: string, line: int, column: int, code: string, message: string) {
         this.report(file_path, line, column, DiagnosticSeverity.DsNote, code, message)
     }
 
@@ -134,7 +134,7 @@ class DiagnosticBag implements DiagnosticSink {
     }
 
     /* 编译结束时主动断开引用，配合 ARC 及时归还内存。 */
-    clear(): void {
+    clear() {
         /* releaseAll：诊断项持有文件路径/消息字符串，收尾时要真正减引用 */
         this.items.releaseAll()
         this.errors = 0
@@ -147,7 +147,7 @@ class CountingDiagnosticSink implements DiagnosticSink {
     var errors: int = 0
     var warnings: int = 0
 
-    report(file_path: string, line: int, column: int, severity: int, code: string, message: string): void {
+    report(file_path: string, line: int, column: int, severity: int, code: string, message: string) {
         if severity == DiagnosticSeverity.DsError {
             this.errors += 1
         } else if severity == DiagnosticSeverity.DsWarning {
@@ -155,15 +155,15 @@ class CountingDiagnosticSink implements DiagnosticSink {
         }
     }
 
-    error(file_path: string, line: int, column: int, code: string, message: string): void {
+    error(file_path: string, line: int, column: int, code: string, message: string) {
         this.errors += 1
     }
 
-    warning(file_path: string, line: int, column: int, code: string, message: string): void {
+    warning(file_path: string, line: int, column: int, code: string, message: string) {
         this.warnings += 1
     }
 
-    note(file_path: string, line: int, column: int, code: string, message: string): void {
+    note(file_path: string, line: int, column: int, code: string, message: string) {
     }
 
     errorCount(): int {

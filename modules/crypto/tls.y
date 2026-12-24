@@ -75,13 +75,13 @@ export function tls_parse(b: byte[]): Vector<TlsRecord> {
         var rec = new TlsRecord(kind, payload)
         rec.major = major
         rec.minor = minor
-        out.add(rec)
+        out.push(rec)
         i += 5 + n
     }
     return out
 }
 
-function tls_put24(buf: Buffer, v: int): void {
+function tls_put24(buf: Buffer, v: int) {
     buf.writeUint8((v >> 16) & 255)
     buf.writeUint8((v >> 8) & 255)
     buf.writeUint8(v & 255)

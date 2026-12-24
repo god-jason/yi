@@ -12,8 +12,8 @@ extern function CreateThread(attr: int, stackSize: int, start: int, param: int,
 extern function WaitForSingleObject(h: int, ms: int): int
 extern function CloseHandle(h: int): int
 extern function GetCurrentThreadId(): int
-extern function Sleep(ms: int): void
-extern function ExitThread(code: int): void
+extern function Sleep(ms: int)
+extern function ExitThread(code: int)
 /* 线程入口：闭包 env → 线程 */
 export function task_entry(env: int): int {
     rt_invoke0(env)
@@ -28,7 +28,7 @@ export function task_start(env: int): int {
     return CreateThread(0, 0, rt_mem_fnaddr(task_entry), env, 0, 0)
 }
 
-export function task_join(h: int): void {
+export function task_join(h: int) {
     if h == 0 {
         return
     }
@@ -37,15 +37,15 @@ export function task_join(h: int): void {
     CloseHandle(h)
 }
 
-export function thread_start(body: function(): void): int {
+export function thread_start(body: function()): int {
     return task_start(((int)body))
 }
 
-export function thread_join(h: int): void {
+export function thread_join(h: int) {
     task_join(h)
 }
 
-export function thread_sleep(ms: int): void {
+export function thread_sleep(ms: int) {
     if ms < 0 {
         return
     }
@@ -56,6 +56,6 @@ export function thread_current_id(): int {
     return GetCurrentThreadId()
 }
 
-export function thread_exit(code: int): void {
+export function thread_exit(code: int) {
     ExitThread(code)
 }

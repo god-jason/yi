@@ -19,22 +19,22 @@ class Stats {
         return core.arr_sum(this.xs)
     }
 
-    mean(): float {
+    mean(): float64 {
         if this.xs.length == 0 {
             return 0.0
         }
-        return (float)core.arr_sum(this.xs) / (float)this.xs.length
+        return (float64)core.arr_sum(this.xs) / (float64)this.xs.length
     }
 
-    median(): float {
+    median(): float64 {
         var n = this.xs.length
         if n == 0 {
             return 0.0
         }
         if n % 2 == 1 {
-            return (float)this.xs[n / 2]
+            return (float64)this.xs[n / 2]
         }
-        return ((float)this.xs[n / 2 - 1] + (float)this.xs[n / 2]) / 2.0
+        return ((float64)this.xs[n / 2 - 1] + (float64)this.xs[n / 2]) / 2.0
     }
 
     mode(): int {
@@ -57,29 +57,29 @@ class Stats {
         return best
     }
 
-    variance(): float {
+    variance(): float64 {
         var m = this.mean()
         var total = 0.0
         for v in this.xs {
-            var d = (float)v - m
+            var d = (float64)v - m
             total += d * d
         }
         if this.xs.length == 0 {
             return 0.0
         }
-        return total / (float)this.xs.length
+        return total / (float64)this.xs.length
     }
 
-    stddev(): float {
+    stddev(): float64 {
         return math.sqrt(this.variance())
     }
 
-    percentile(p: int): float {
+    percentile(p: int): float64 {
         if this.xs.length == 0 {
             return 0.0
         }
         var idx = p * (this.xs.length - 1) / 100
-        return (float)this.xs[idx]
+        return (float64)this.xs[idx]
     }
 
     range(): int {
@@ -90,7 +90,7 @@ class Stats {
     }
 }
 
-function main(): void {
+function main() {
     var s = new Stats([7, 3, 9, 3, 12, 5, 8, 3, 15, 6])
     print("样本 " + core.arr_join_ints(s.xs, ","))
     print("个数 " + (string)s.count())

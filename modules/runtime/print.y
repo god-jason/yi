@@ -26,17 +26,17 @@ var g_nl_buf: int = 0
 var g_tbox: int = 0
 
 /* 打印字符串（不加换行） */
-export function prints(s: string): void {
+export function prints(s: string) {
     os.write_stdout(s)
 }
 
 /* 打印 C 字符串（运行时内部用） */
-export function print_cstr(p: int): void {
+export function print_cstr(p: int) {
     os.write(-11, p, strlen(p))
 }
 
 /* 输出一个换行 */
-function print_newline(): void {
+function print_newline() {
     if g_nl_buf == 0 {
         g_nl_buf = os.alloc(1)
         *((Ptr<byte>)((int)g_nl_buf + 0)) = '\n'
@@ -45,7 +45,7 @@ function print_newline(): void {
 }
 
 /* 打印一组字符串（空格分隔，不加换行） */
-export function print(...v: string): void {
+export function print(...v: string) {
     var i = 0
     while i < v.length {
         if i > 0 {
@@ -58,7 +58,7 @@ export function print(...v: string): void {
 }
 
 /* 打印一组字符串（空格分隔）+ 换行 */
-export function println(...v: string): void {
+export function println(...v: string) {
     var i = 0
     while i < v.length {
         if i > 0 {
@@ -71,7 +71,7 @@ export function println(...v: string): void {
     print_newline()
 }
 
-/* double 的位模式 → 文本。编译器在 (string)浮点表达式 与 print 的浮点实参上
+/* float64 的位模式 → 文本。编译器在 (string)浮点表达式 与 print 的浮点实参上
  * 调用它：按位传递可以绕开"浮点实参寄存器"的 ABI 细节。 */
 export function rt_float_text(bits: int): string {
     return strconv.format_float_g(strconv.bits_f64(bits))

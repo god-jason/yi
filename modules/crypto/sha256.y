@@ -35,11 +35,11 @@ export function sha256_k(): Vector<int> {
 }
 
 /* 处理一个 64 字节分组，更新状态向量 hv（8 个 32 位字） */
-export function sha256_block(data: byte[], off: int, k: Vector<int>, hv: Vector<int>): void {
+export function sha256_block(data: byte[], off: int, k: Vector<int>, hv: Vector<int>) {
     var w: Vector<int> = []
     var i = 0
     while i < 64 {
-        w.add(0)
+        w.push(0)
         i += 1
     }
     i = 0

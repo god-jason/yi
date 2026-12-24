@@ -270,7 +270,7 @@ export function uni_utf8_decode(b: byte[]): Vector<int> {
     }
     var i = 0
     while i < b.length {
-        out.add(uni_utf8_at(b, i))
+        out.push(uni_utf8_at(b, i))
         i = uni_utf8_next(b, i)
     }
     return out

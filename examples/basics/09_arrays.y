@@ -1,5 +1,5 @@
 // 09 数组：字面量、下标、遍历、增删查、嵌套
-function main(): void {
+function main() {
     var xs: Vector<int> = [3, 1, 4, 1, 5, 9]
     print("长度 " + (string)xs.length)
     print("首尾 " + (string)xs[0] + " " + (string)xs[xs.length - 1])
@@ -10,7 +10,7 @@ function main(): void {
     }
     print("合计 " + (string)total)
 
-    xs.add(2)
+    xs.push(2)
     print("追加后 " + (string)xs.length)
     xs.set(0, 33)
     print("改首项 " + (string)xs[0])
@@ -31,9 +31,9 @@ function main(): void {
     for r in 0..3 {
         var row: Vector<int> = []
         for c in 0..3 {
-            row.add(r * 4 + c)
+            row.push(r * 4 + c)
         }
-        grid.add(row)
+        grid.push(row)
     }
     print("矩阵 " + (string)grid.length + "x" + (string)grid[0].length)
     for row in grid {

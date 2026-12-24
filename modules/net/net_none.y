@@ -3,7 +3,7 @@
 // 需要网络时请自带网卡驱动并在其上实现 net_* 接口。
 // ============================================================================
 
-export function net_startup(): void {
+export function net_startup() {
 }
 
 export function net_connect(host: string, port: int): int {
@@ -26,7 +26,7 @@ export function net_recv(s: int, maxBytes: int): string {
     return ""
 }
 
-export function net_close(s: int): void {
+export function net_close(s: int) {
 }
 
 /* 流式收发原语：裸机没有网络栈 */

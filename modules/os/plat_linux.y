@@ -13,7 +13,7 @@
 export var g_arena_cur: int = 0
 export var g_arena_end: int = 0
 
-export function plat_init(): void {
+export function plat_init() {
     if g_arena_cur < 0 {
         g_arena_cur = 0
     }
@@ -58,7 +58,7 @@ export function alloc(n: int): int {
     return p
 }
 
-export function free(p: int): void {
+export function free(p: int) {
     /* 只增不回收：编译器进程生命周期短，避免引入空闲链表 */
 }
 
@@ -92,7 +92,7 @@ export function read(fd: int, buf: int, n: int): int {
     return rt_sys_call(0, f, buf, n, 0, 0, 0)
 }
 
-export function exit(code: int): void {
+export function exit(code: int) {
     rt_sys_call(231, code, 0, 0, 0, 0, 0)
     /* exit_group 不返回；兜底死循环 */
     while 1 == 1 {
@@ -101,8 +101,8 @@ export function exit(code: int): void {
 }
 
 /* 无线程实现，分配器无需加锁 */
-export function heap_lock(): void {
+export function heap_lock() {
 }
 
-export function heap_unlock(): void {
+export function heap_unlock() {
 }

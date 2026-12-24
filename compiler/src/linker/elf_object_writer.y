@@ -48,7 +48,7 @@ class Elf64ObjectWriter {
         /* ---------------- 1) 全局变量布局（按名字排序，每个 8 字节） ---------------- */
         var global_names: Vector<string> = []
         for global_name in this.code.globalInitials.keys() {
-            global_names.add(global_name)
+            global_names.push(global_name)
         }
         ModuleLoader.sortStrings(global_names)
         var global_offsets: Map<string, int> = new Map<string, int>()
@@ -66,10 +66,10 @@ class Elf64ObjectWriter {
         var symbol_values: Vector<int> = []
         var symbol_index_of: Map<string, int> = new Map<string, int>()
         /* 符号 0 是 ELF 规定的空符号 */
-        symbol_names.add("")
-        symbol_sections.add(0)
-        symbol_types.add(0)
-        symbol_values.add(0)
+        symbol_names.push("")
+        symbol_sections.push(0)
+        symbol_types.push(0)
+        symbol_values.push(0)
         symbol_index_of.set("", 0)
         for function_name in this.code.functionOffsets.keys() {
             this.addSymbol(function_name, ELF_OBJ_TEXT, ELF_TYPE_FUNC,
@@ -114,8 +114,8 @@ class Elf64ObjectWriter {
                                             "L0010", "目标文件缺少符号 '" + target_name + "'")
                 return false
             }
-            relocation_offsets.add(fixup.position)
-            relocation_symbols.add(symbol_index_of[target_name])
+            relocation_offsets.push(fixup.position)
+            relocation_symbols.push(symbol_index_of[target_name])
         }
 
         /* ---------------- 4) 字符串表（.strtab） ---------------- */
@@ -125,7 +125,7 @@ class Elf64ObjectWriter {
         var cursor = 1
         var name_index = 0
         while name_index < symbol_names.length {
-            name_offsets.add(cursor)
+            name_offsets.push(cursor)
             var symbol_name = symbol_names[name_index]
             strtab.writeString(symbol_name)
             strtab.writeUint8(0)
@@ -267,15 +267,15 @@ class Elf64ObjectWriter {
     addSymbol(name: string, section: int, symbol_type: int, value: int,
               symbol_names: Vector<string>, symbol_sections: Vector<int>,
               symbol_types: Vector<int>, symbol_values: Vector<int>,
-              symbol_index_of: Map<string, int>): void {
+              symbol_index_of: Map<string, int>) {
         if symbol_index_of.has(name) {
             return
         }
         symbol_index_of.set(name, symbol_names.length)
-        symbol_names.add(name)
-        symbol_sections.add(section)
-        symbol_types.add(symbol_type)
-        symbol_values.add(value)
+        symbol_names.push(name)
+        symbol_sections.push(section)
+        symbol_types.push(symbol_type)
+        symbol_values.push(value)
     }
 }
 
@@ -283,7 +283,7 @@ class Elf64ObjectWriter {
 function write_elf_object_section(out: PeBuffer, name_offset: int, section_type: int,
                                   flags: int, offset: int, size: int,
                                   link: int, info: int, addralign: int,
-                                  entsize: int): void {
+                                  entsize: int) {
     out.writeU32(name_offset)
     out.writeU32(section_type)
     out.writeU64(flags)

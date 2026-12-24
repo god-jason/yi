@@ -54,31 +54,31 @@ class ByteEmitter {
         return this.buffer.length()
     }
 
-    emitByte(value: int): void {
+    emitByte(value: int) {
         this.buffer.writeUint8(value & 255)
     }
 
     /* 小端 32 位（Buffer 只有大端写接口，这里逐字节写） */
-    emitInt32(value: int): void {
+    emitInt32(value: int) {
         this.buffer.writeUint8(value & 255)
         this.buffer.writeUint8((value >> 8) & 255)
         this.buffer.writeUint8((value >> 16) & 255)
         this.buffer.writeUint8((value >> 24) & 255)
     }
 
-    emitInt64(value: int): void {
+    emitInt64(value: int) {
         this.emitInt32(value & 0xFFFFFFFF)
         this.emitInt32((value >> 32) & 0xFFFFFFFF)
     }
 
-    patchInt32(at: int, value: int): void {
+    patchInt32(at: int, value: int) {
         this.buffer.setUint8(at, value & 255)
         this.buffer.setUint8(at + 1, (value >> 8) & 255)
         this.buffer.setUint8(at + 2, (value >> 16) & 255)
         this.buffer.setUint8(at + 3, (value >> 24) & 255)
     }
 
-    bindLabel(name: string): void {
+    bindLabel(name: string) {
         this.labels.set(name, this.position())
     }
 
@@ -94,13 +94,13 @@ class ByteEmitter {
     }
 
     /* 记录一个待回填的 rel32（当前位置就是字段起点），并先写 0。 */
-    addFixup(kind: int, name: string): void {
-        this.fixups.add(new CodeFixup(this.position(), kind, name))
+    addFixup(kind: int, name: string) {
+        this.fixups.push(new CodeFixup(this.position(), kind, name))
         this.emitInt32(0)
     }
 
     /* 函数内标签回填（相对下一条指令）。 */
-    resolveLocalLabels(): void {
+    resolveLocalLabels() {
         for fixup in this.fixups {
             if fixup.kind != FixupKind.FkLabel {
                 continue

@@ -1,5 +1,5 @@
 // 03 运算符：算术、比较、逻辑、位运算、复合赋值、三元与自增
-function main(): void {
+function main() {
     var a = 17
     var b = 5
     print("加 " + (string)(a + b))

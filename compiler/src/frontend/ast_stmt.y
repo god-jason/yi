@@ -60,20 +60,24 @@ class ExprStmt extends StmtNode {
     }
 }
 
-/* 解构声明：var (a, b, c) = expr。
- * 语义阶段展开为"逐个下标读取 + 各自声明"，语法层只保留名字列表与初始化表达式。 */
+/* 多变量绑定：var a, b = f()（接收多返回值）。
+ * 语义阶段按"隐藏返回缓冲的第 i 个槽"绑定，语法层只保留名字列表、可选类型
+ * 列表与初始化表达式。解构语法（var (a, b) = ...）已删除。 */
 class TupleVarDeclStmt extends StmtNode {
     var names: Vector<string> = []
+    /* 与 names 平行；没有显式类型的位置是 nil */
+    var nameTypes: Vector<TypeRefNode> = []
     var initializer: ExprNode
 
     init(location: SourceLocation, initializer: ExprNode) {
         super(location)
         this.names = []
+        this.nameTypes = []
         this.initializer = initializer
     }
 
     describe(): string {
-        return "tuple_var_decl"
+        return "multi_var_decl"
     }
 }
 
@@ -187,10 +191,13 @@ class SwitchStmt extends StmtNode {
 
 class ReturnStmt extends StmtNode {
     var value: ExprNode
+    /* 多返回值：return a, b ... （value 恒等于 values[0]，单返回值时 values 长度为 1） */
+    var values: Vector<ExprNode> = []
 
     init(location: SourceLocation, value: ExprNode) {
         super(location)
         this.value = value
+        this.values = []
     }
 
     describe(): string {

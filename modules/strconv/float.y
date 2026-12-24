@@ -1,11 +1,11 @@
 // ============================================================================
-// YI 标准库 —— strconv/float
+// YI 标准库 —— strconv/float64
 //
 // 浮点文本互转（纯 YI 实现，不依赖 libc 的 printf/strtod）：
 //   parse_float(s) / atof(s)      解析（符号 + 小数 + 指数）
 //   format_float(v, prec)         定点格式化（四舍五入）
 //   format_float6(v)              默认 6 位小数
-//   format_float_g(v)             %g 风格（6 位有效数字，float → string 的默认格式）
+//   format_float_g(v)             %g 风格（6 位有效数字，float64 → string 的默认格式）
 //   format_sci(v, prec)           科学计数法
 //   is_float(s)                   是否浮点字面量
 // ============================================================================
@@ -14,19 +14,19 @@ import "math"
 
 /* 浮点值与 64 位位模式互转（按存储重新解释，不改变任何位）：
  * 编译器不再提供位模式内建原语，这里用指针语法实现。 */
-export function f64_bits(f: float): int {
-    var v: float = f
+export function f64_bits(f: float64): int {
+    var v: float64 = f
     var p: Ptr<int> = (Ptr<int>)&v
     return *p
 }
 
-export function bits_f64(b: int): float {
+export function bits_f64(b: int): float64 {
     var v: int = b
-    var p: Ptr<float> = (Ptr<float>)&v
+    var p: Ptr<float64> = (Ptr<float64>)&v
     return *p
 }
 
-export function parse_float(s: string): float {
+export function parse_float(s: string): float64 {
     var txt = s.trim()
     var i = 0
     var neg = false
@@ -45,7 +45,7 @@ export function parse_float(s: string): float {
         if c < '0' || c > '9' {
             break
         }
-        intPart = intPart * 10.0 + (float)(c - 48)
+        intPart = intPart * 10.0 + (float64)(c - 48)
         i += 1
     }
     var frac = 0.0
@@ -57,7 +57,7 @@ export function parse_float(s: string): float {
             if c2 < '0' || c2 > '9' {
                 break
             }
-            frac = frac * 10.0 + (float)(c2 - 48)
+            frac = frac * 10.0 + (float64)(c2 - 48)
             scale = scale * 10.0
             i += 1
         }
@@ -100,12 +100,12 @@ export function parse_float(s: string): float {
     return v
 }
 
-export function atof(s: string): float {
+export function atof(s: string): float64 {
     return parse_float(s)
 }
 
 /* 浮点定点格式化：保留 prec 位小数（四舍五入），负数带前导 - */
-export function format_float(v: float, prec: int): string {
+export function format_float(v: float64, prec: int): string {
     var p = prec
     if p < 0 {
         p = 0
@@ -120,7 +120,7 @@ export function format_float(v: float, prec: int): string {
         x = -x
     }
     var scaleInt = pow10_int(p)
-    var scaled = (int)math.round(x * (float)scaleInt)
+    var scaled = (int)math.round(x * (float64)scaleInt)
     var ipart = scaled / scaleInt
     var fpart = scaled % scaleInt
     var out = (string)ipart
@@ -138,7 +138,7 @@ export function format_float(v: float, prec: int): string {
 }
 
 /* 默认 6 位小数 */
-export function format_float6(v: float): string {
+export function format_float6(v: float64): string {
     return format_float(v, 6)
 }
 
@@ -153,8 +153,8 @@ function fmt_finish(buf: int, dig: int, n: int): string {
 }
 
 /* %g 风格：6 位有效数字、去掉尾随 0；数量级过大/过小时用科学计数法。
- * 编译器把 float → string（`(string)1.5`、`"a" + 1.5`）也走这里。 */
-export function format_float_g(v: float): string {
+ * 编译器把 float64 → string（`(string)1.5`、`"a" + 1.5`）也走这里。 */
+export function format_float_g(v: float64): string {
     var buf = rt_alloc(64)
     var o = 0
     var x = v
@@ -304,7 +304,7 @@ export function format_float_g(v: float): string {
 }
 
 /* 科学计数法：mantissa e±NN */
-export function format_sci(v: float, prec: int): string {
+export function format_sci(v: float64, prec: int): string {
     var x = v
     var neg = false
     if x < 0.0 {

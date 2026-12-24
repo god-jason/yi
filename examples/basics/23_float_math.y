@@ -3,7 +3,7 @@
 
 import "math"
 
-function main(): void {
+function main() {
     var a = 0.1
     var b = 0.2
     var sum = a + b
@@ -37,7 +37,7 @@ function main(): void {
     var term = 1.0
     var n = 1
     while n <= 10 {
-        term = term / (float)n
+        term = term / (float64)n
         e += term
         n += 1
     }
@@ -47,7 +47,7 @@ function main(): void {
     var total = 0.0
     var xs: Vector<int> = [1, 2, 3, 4]
     for v in xs {
-        total += (float)v
+        total += (float64)v
     }
-    print("平均 " + (string)(total / (float)xs.length))
+    print("平均 " + (string)(total / (float64)xs.length))
 }

@@ -33,7 +33,7 @@ function pickSecond<T>(a: T, b: T): T {
     return b
 }
 
-function main(): void {
+function main() {
     var ints: Vector<int> = [3, 1, 4, 1]
     print("首 " + (string)firstOf(ints) + " 尾 " + (string)lastOf(ints))
     print("第二个 " + (string)pickSecond(7, 9))
@@ -43,8 +43,8 @@ function main(): void {
     print("第二个 " + pickSecond("左", "右"))
 
     var pts: Vector<Point> = []
-    pts.add(new Point(1, 2))
-    pts.add(new Point(3, 4))
+    pts.push(new Point(1, 2))
+    pts.push(new Point(3, 4))
     print("首个点 " + firstOf(pts).text())
     print("末个点 " + lastOf(pts).text())
 }

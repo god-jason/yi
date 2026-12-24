@@ -5,7 +5,7 @@ import "fs"
 import "io"
 import "bytes"
 
-function main(): void {
+function main() {
     var dir = "examples/build/tmp"
     fs.ensure_dir(dir)
     var path = fs.path_join(dir, "stream.txt")
@@ -79,13 +79,13 @@ function main(): void {
     cp.close()
     print("lines " + (string)fs.line_count(fs.path_join(dir, "c2.txt")))
 
-    /* --- 8) deinit 自动关闭：作用域结束即落盘；using 也可用于流 */
+    /* --- 8) deinit 自动关闭：作用域结束即落盘；读取方显式 close --- */
     writeAuto(fs.path_join(dir, "auto.txt"))
     print("auto size " + (string)fs.size(fs.path_join(dir, "auto.txt")))
     var firstLine = ""
-    using s = fs.File.open(fs.path_join(dir, "auto.txt")) {
-        firstLine = io.read_line(s)
-    }
+    var s = fs.File.open(fs.path_join(dir, "auto.txt"))
+    firstLine = io.read_line(s)
+    s.close()
     print("using line " + firstLine)
 
     fs.remove(path)
@@ -97,7 +97,7 @@ function main(): void {
 }
 
 /* 不显式 close：File 的 deinit 在离开作用域时关闭文件 */
-function writeAuto(path: string): void {
+function writeAuto(path: string) {
     var f = fs.File.create(path)
     io.write_text(f, "auto-close\n")
 }

@@ -69,7 +69,7 @@ export function rt_coll_hash_box(b: int): int {
  * 容器是元素的所有者：写入时对引用载荷 retain，删除/销毁时 release。
  * 只有 tag = Ref 的载荷才是对象指针，整数/浮点等原始值不需要计数。 */
 
-export function rt_coll_retain_box(b: int): void {
+export function rt_coll_retain_box(b: int) {
     if b == 0 {
         return
     }
@@ -78,7 +78,7 @@ export function rt_coll_retain_box(b: int): void {
     }
 }
 
-export function rt_coll_release_box(b: int): void {
+export function rt_coll_release_box(b: int) {
     if b == 0 {
         return
     }
@@ -88,7 +88,7 @@ export function rt_coll_release_box(b: int): void {
 }
 
 /* 一段连续装箱值（16 字节步长）的批量 release，销毁容器时用 */
-export function rt_coll_release_range(base: int, n: int): void {
+export function rt_coll_release_range(base: int, n: int) {
     var i = 0
     while i < n {
         rt_coll_release_box(base + i * 16)
@@ -98,7 +98,7 @@ export function rt_coll_release_range(base: int, n: int): void {
 
 /* 一段连续元素的批量 release：元素按 esz 宽度紧凑存放（esz == 16 为整箱）。
  * 只有引用元素（tag = Ref）才需要减计数。销毁 Vector 时用。 */
-export function rt_coll_release_range_esz(base: int, n: int, esz: int, tag: int): void {
+export function rt_coll_release_range_esz(base: int, n: int, esz: int, tag: int) {
     if esz == 16 {
         rt_coll_release_range(base, n)
         return
@@ -123,9 +123,9 @@ export function rt_coll_release_range_esz(base: int, n: int, esz: int, tag: int)
  * float32 元素在槽里是双精度位模式，收窄/展开走 f64_to_f32 / f32_to_f64。 */
 
 /* 位模式 → 浮点值（按存储重新解释） */
-function rt_bits_f64(b: int): float {
+function rt_bits_f64(b: int): float64 {
     var v = b
-    var p: Ptr<float> = (Ptr<float>)&v
+    var p: Ptr<float64> = (Ptr<float64>)&v
     return *p
 }
 
@@ -151,7 +151,7 @@ export function rt_coll_elem_load(e: int, esz: int, tag: int): int {
     return *((Ptr<byte>)((int)e + 0))
 }
 
-export function rt_coll_elem_store(e: int, v: int, esz: int, tag: int): void {
+export function rt_coll_elem_store(e: int, v: int, esz: int, tag: int) {
     if esz == 8 {
         *((Ptr<int>)((int)e + 0)) = v
         return
@@ -171,24 +171,24 @@ export function rt_coll_elem_store(e: int, v: int, esz: int, tag: int): void {
     *((Ptr<byte>)((int)e + 0)) = v & 255
 }
 
-export function rt_coll_elem_box(box: int, e: int, esz: int, tag: int): void {
+export function rt_coll_elem_box(box: int, e: int, esz: int, tag: int) {
     *((Ptr<int>)((int)box + 0)) = tag
     *((Ptr<int>)((int)box + 8)) = rt_coll_elem_load(e, esz, tag)
 }
 
-export function rt_coll_box_elem(box: int, e: int, esz: int, tag: int): void {
+export function rt_coll_box_elem(box: int, e: int, esz: int, tag: int) {
     rt_coll_elem_store(e, *((Ptr<int>)((int)box + 8)), esz, tag)
 }
 
 /* ---------------------------------------------------- 裸装箱复制（16 字节）
  * 容器内部的元素槽是裸指针，直接按两字复制，不经过 Any 方法调用。 */
-export function coll_box_copy(dst: int, src: int): void {
+export function coll_box_copy(dst: int, src: int) {
     *((Ptr<int>)((int)dst + 0)) = *((Ptr<int>)((int)src + 0))
     *((Ptr<int>)((int)dst + 8)) = *((Ptr<int>)((int)src + 8))
 }
 
 /* ==================================================== 容器操作（编译器入口）
- * 编译器把 v[i] / v[i]=x / v.add(x) / m[k] / m[k]=x / m.has(k) 降级成下面这些
+ * 编译器把 v[i] / v[i]=x / v.push(x) / m[k] / m[k]=x / m.has(k) 降级成下面这些
  * 普通函数调用，不再内联机器码。布局规则因此只有运行时这一份：
  *
  *   Vector：flags@16=Kind.Vector  kind@24=2  len@32  cap@40  data@48
@@ -236,7 +236,7 @@ export function rt_vec_get(v: int, index: int): int {
 }
 
 /* v[i] = x：按 esz 写入；引用载荷由容器 retain 一次（与 Vector.set 一致） */
-export function rt_vec_set(v: int, index: int, value: int, tag: int): void {
+export function rt_vec_set(v: int, index: int, value: int, tag: int) {
     if v == 0 {
         return
     }
@@ -259,9 +259,9 @@ export function rt_vec_set(v: int, index: int, value: int, tag: int): void {
     }
 }
 
-/* v.add(x)：扩容与 Vector.reserve 完全一致（rt_alloc + memcpy）。
+/* v.push(x)：扩容与 Vector.reserve 完全一致（rt_alloc + memcpy）。
  * 注意不能用 realloc：运行时的分配器不是 malloc，realloc 会破坏堆。 */
-export function rt_vec_add(v: int, value: int, tag: int): void {
+export function rt_vec_add(v: int, value: int, tag: int) {
     if v == 0 {
         return
     }
@@ -303,9 +303,9 @@ export function rt_vec_add(v: int, value: int, tag: int): void {
  * 泛型类方法里的 T 形参在运行时是"16 字节箱的地址"，而调用点手上是原始值。
  * 这些助手统一按"原始值 + 标签"工作，避免调用点为了传一个整数还得先装箱。 */
 
-/* 泛型体里 v.add(x)（x 的静态类型是类型参数 T，标签编译期不可知）：
+/* 泛型体里 v.push(x)（x 的静态类型是类型参数 T，标签编译期不可知）：
  * 按运行时值判定标签 —— 堆里的对齐指针按引用，其余按整数（与 setAuto 一致）。 */
-export function rt_vec_add_value(v: int, value: int): void {
+export function rt_vec_add_value(v: int, value: int) {
     var tag = Tag.Nil
     if value != 0 {
         if rt_kind_of_value(value) > 0 {
@@ -320,14 +320,14 @@ export function rt_vec_add_value(v: int, value: int): void {
 /* 容器方法的"整箱"入口：参数是 16 字节箱的地址（[0]=标签 [8]=载荷）。
  * 运行时自己的 keys()/values()/桥接函数按这个约定传箱子，编译器生成的
  * 调用点则传原始值 + 标签；两个入口最终落到同一份插入逻辑。 */
-export function rt_vec_add_box(v: int, box: int): void {
+export function rt_vec_add_box(v: int, box: int) {
     if v == 0 || box == 0 {
         return
     }
     rt_vec_add(v, *((Ptr<int>)((int)box + 8)), *((Ptr<int>)((int)box + 0)))
 }
 
-export function rt_map_set_box(m: int, kbox: int, vbox: int): void {
+export function rt_map_set_box(m: int, kbox: int, vbox: int) {
     if m == 0 || kbox == 0 || vbox == 0 {
         return
     }
@@ -335,7 +335,7 @@ export function rt_map_set_box(m: int, kbox: int, vbox: int): void {
                *((Ptr<int>)((int)kbox + 0)), *((Ptr<int>)((int)vbox + 0)))
 }
 
-export function rt_set_add_box(s: int, box: int): void {
+export function rt_set_add_box(s: int, box: int) {
     if s == 0 || box == 0 {
         return
     }
@@ -391,7 +391,7 @@ export function rt_vec_contains(v: int, value: int, tag: int): int {
 
 /* v.insert(i, x)：先追加一个位置（可能扩容），再把 [i, n) 整体后移一格，
  * 最后把值写到第 i 个位置。 */
-export function rt_vec_insert(v: int, index: int, value: int, tag: int): void {
+export function rt_vec_insert(v: int, index: int, value: int, tag: int) {
     if v == 0 {
         return
     }
@@ -475,7 +475,7 @@ export function rt_value_text(v: int): string {
  * 值只存在键槽）。但槽位公式必须各自沿用类方法（set.y 求余取绝对值 / map.y 位掩码），
  * 否则集合与映射的迭代顺序都和参考实现不一致。 */
 
-/* s.add(x)：已存在返回 0，插入成功返回 1 */
+/* s.push(x)：已存在返回 0，插入成功返回 1 */
 export function rt_set_add(s: int, key: int, key_tag: int): int {
     if s == 0 {
         return 0
@@ -597,7 +597,7 @@ function rt_map_probe(m: int, key: int, key_tag: int): int {
 }
 
 /* 扩容：容量倍增，旧条目按新容量重新探测插入（与 Map.grow 一致） */
-function rt_map_grow(m: int): void {
+function rt_map_grow(m: int) {
     var cap = *((Ptr<int>)((int)m + Off.Cap))
     var nc = cap * 2
     if nc < 16 {
@@ -669,7 +669,7 @@ function rt_set_probe(s: int, key: int, key_tag: int): int {
 }
 
 /* 集合扩容：重排走集合自己的探测公式（否则顺序会变成 Map 的槽位分布） */
-function rt_set_grow(s: int): void {
+function rt_set_grow(s: int) {
     var cap = *((Ptr<int>)((int)s + Off.Cap))
     var nc = cap * 2
     if nc < 16 {
@@ -761,7 +761,7 @@ export function rt_map_delete(m: int, key: int, key_tag: int): int {
 }
 
 /* m[k] = v / m.set(k, v)：命中就改值，未命中找空槽插入并 len++ */export function rt_map_set(m: int, key: int, value: int, key_tag: int,
-                           value_tag: int): void {
+                           value_tag: int) {
     if m == 0 {
         return
     }

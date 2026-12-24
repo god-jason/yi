@@ -35,7 +35,7 @@ class AstPrinter {
         return type_ref.text()
     }
 
-    printProgram(program: ProgramDeclNode): void {
+    printProgram(program: ProgramDeclNode) {
         this.sink.writeLine("program " + program.sourcePath + " (" +
                             (string)program.declarations.length + " declarations)")
         for declaration in program.declarations {
@@ -43,7 +43,7 @@ class AstPrinter {
         }
     }
 
-    printDeclaration(declaration: DeclNode, level: int): void {
+    printDeclaration(declaration: DeclNode, level: int) {
         if declaration is FunctionDeclNode {
             var function_decl = declaration as FunctionDeclNode
             var suffix = ""
@@ -126,7 +126,7 @@ class AstPrinter {
         this.sink.writeLine(this.indent(level) + declaration.describe() + " " + declaration.name)
     }
 
-    printClassBody(class_decl: ClassDeclNode, level: int): void {
+    printClassBody(class_decl: ClassDeclNode, level: int) {
         for field in class_decl.fields {
             var static_text = ""
             if field.isStatic {
@@ -162,7 +162,7 @@ class AstPrinter {
     }
 
     /* 块：{ 语句* }；只有结构信息与行号。 */
-    printBlock(block: BlockStmt, level: int): void {
+    printBlock(block: BlockStmt, level: int) {
         if block == nil {
             return
         }
@@ -176,7 +176,7 @@ class AstPrinter {
         this.sink.writeLine(this.indent(level) + "}")
     }
 
-    printStatement(statement: StmtNode, level: int): void {
+    printStatement(statement: StmtNode, level: int) {
         if statement == nil {
             return
         }

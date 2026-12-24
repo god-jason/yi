@@ -5,12 +5,71 @@
 // 这类纯字符串规则，避免在收集器、检查器、后端各写一份。
 // ============================================================================
 
+import "fs"
+
+/* 工程子目录隔离（y.mod 的 `isolate: subdirs`）：
+ *   * 关闭时（默认）工程内所有文件同属一个包，包名为空串；
+ *   * 打开时 `<工程根>/a/b/x.y` 的包名是 "a/b"，工程根目录下的文件包名仍是空串；
+ *   * 子模块之间必须 `import "<子模块目录>"` 才能互相访问。
+ * 由驱动在编译前设置。 */
+var g_isolate_on: bool = false
+var g_isolate_root: string = ""
+/* 基础库目录前缀（rootPrefix + "modules/"），用于区分基础库与工程子模块 */
+var g_modules_prefix: string = "modules/"
+
+function set_package_isolation(root: string, enabled: bool) {
+    g_isolate_root = root
+    g_isolate_on = enabled
+}
+
+function set_modules_prefix(prefix: string) {
+    g_modules_prefix = prefix
+}
+
+/* 隔离模式下路径所在的子模块目录；顶层文件返回空串。
+ * 不在工程根内的文件（例如展开出来的 ylib 源码）按顶层处理。 */
+function isolated_package_of(path: string): string {
+    var relative = path
+    if g_isolate_root.length > 0 {
+        if !path.startsWith(g_isolate_root) {
+            return ""
+        }
+        relative = path.substring(g_isolate_root.length, path.length - g_isolate_root.length)
+    }
+    var cut = -1
+    var index = 0
+    while index < relative.length {
+        var code = relative.charCodeAt(index)
+        if code == '/' || code == '\\' {
+            cut = index
+        }
+        index += 1
+    }
+    if cut <= 0 {
+        return ""
+    }
+    return relative.substring(0, cut)
+}
+
 /* 包名 = 路径中 modules 段之后的第一段目录。
  *   modules/runtime/core.y      → runtime
  *   modules/fs/fs_windows.y     → fs
  *   modules/net/http/client.y   → net
- * 非 modules 下的文件（工程代码、compiler 自身）包名为空串。 */
+ * 基础库（modules/ 下）永远按首段取包名，不受子目录隔离影响；
+ * 非 modules 下的文件：隔离关闭时包名为空串，打开后按所在子目录取名。 */
 function package_of_path(path: string): string {
+    var base_package = modules_package_of_path(path)
+    if base_package.length > 0 {
+        return base_package
+    }
+    if g_isolate_on {
+        return isolated_package_of(path)
+    }
+    return ""
+}
+
+/* 路径里 "modules" 段之后的第一段目录；不在 modules 下时返回空串。 */
+function modules_package_of_path(path: string): string {
     var index = 0
     var segment_start = 0
     while index <= path.length {
@@ -40,6 +99,11 @@ function package_of_path(path: string): string {
     return ""
 }
 
+/* 目录是否存在（fs.exists 只保证文件；目录用一次列举判断）。 */
+function directory_exists(path: string): bool {
+    return fs.list(path).length > 0
+}
+
 /* import "net/http" 的模块前缀是末段 "http"；import "fs" 是 "fs"。 */
 function module_alias_of(import_path: string): string {
     var last = import_path.length - 1
@@ -53,13 +117,19 @@ function module_alias_of(import_path: string): string {
     return import_path.substring(last + 1, import_path.length - last - 1)
 }
 
-/* import "net/http" 的包名是首段 "net"（与 modules 目录规则一致）。 */
+/* import "net/http" 的包名是首段 "net"（与 modules 目录规则一致）。
+ * 打开子目录隔离后：首段不是基础库（modules/<首段> 不存在）时，
+ * 整条 import 路径就是工程子模块的包名（import "src/util" → "src/util"）。 */
 function package_of_import(import_path: string): string {
     var index = 0
     while index < import_path.length {
         var code = import_path.charCodeAt(index)
         if code == '/' || code == '\\' {
-            return import_path.substring(0, index)
+            var first = import_path.substring(0, index)
+            if g_isolate_on && !directory_exists(g_modules_prefix + first) {
+                return import_path
+            }
+            return first
         }
         index += 1
     }
@@ -100,8 +170,8 @@ function sanitize_path_for_symbol(path: string): string {
     var index = 0
     while index < path.length {
         var code = path.charCodeAt(index)
-        if (code >= 48 && code <= 57) || (code >= 65 && code <= 90) ||
-           (code >= 97 && code <= 122) {
+        if (code >= '0' && code <= '9') || (code >= 'A' && code <= 'Z') ||
+           (code >= 'a' && code <= 'z') {
             out = out + path.substring(index, 1)
         } else {
             out = out + "_"

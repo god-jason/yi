@@ -170,7 +170,7 @@ export class YamlScalarCodec {
             needQuote = true
         }
         var c0 = text.charCodeAt(0)
-        if c0 == ' ' || c0 == '\t' || c0 == '#' || c0 == ':' || c0 == '"' || c0 == ''' ||
+        if c0 == ' ' || c0 == '\t' || c0 == '#' || c0 == ':' || c0 == '"' || c0 == '\'' ||
            c0 == '|' || c0 == '>' || c0 == '-' || c0 == '[' || c0 == '{' {
             needQuote = true
         }
@@ -244,7 +244,7 @@ export class YamlScalarCodec {
             }
             return buf.text()
         }
-        if t.length >= 2 && t.charCodeAt(0) == ''' && t.charCodeAt(t.length - 1) == ''' {
+        if t.length >= 2 && t.charCodeAt(0) == '\'' && t.charCodeAt(t.length - 1) == '\'' {
             return t.substring(1, t.length - 2)
         }
         return t
@@ -255,10 +255,10 @@ export class YamlScalarCodec {
 
 export function formats(): Vector<string> {
     var out: Vector<string> = []
-    out.add("raw")
-    out.add("base64")
-    out.add("json")
-    out.add("yaml")
+    out.push("raw")
+    out.push("base64")
+    out.push("json")
+    out.push("yaml")
     return out
 }
 

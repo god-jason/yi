@@ -4,20 +4,20 @@
 // ============================================================================
 
 interface Shape {
-    area(): float
+    area(): float64
     name(): string
 }
 
 class Rect {
-    var w: float = 0.0
-    var h: float = 0.0
+    var w: float64 = 0.0
+    var h: float64 = 0.0
 
-    init(w: float, h: float) {
+    init(w: float64, h: float64) {
         this.w = w
         this.h = h
     }
 
-    area(): float {
+    area(): float64 {
         return this.w * this.h
     }
 
@@ -27,7 +27,7 @@ class Rect {
 }
 
 class Square extends Rect {
-    init(side: float) {
+    init(side: float64) {
         super.init(side, side)
     }
 
@@ -45,10 +45,10 @@ class Inventory {
         this.order = []
     }
 
-    add(name: string, qty: int): void {
+    push(name: string, qty: int) {
         if !this.items.has(name) {
             this.items[name] = 0
-            this.order.add(name)
+            this.order.push(name)
         }
         this.items[name] = this.items[name] + qty
     }
@@ -61,7 +61,7 @@ class Inventory {
         return sum
     }
 
-    report(): void {
+    report() {
         print("库存明细：")
         for k, v in this.items {
             print("  " + k + " x " + (string)v)
@@ -70,10 +70,10 @@ class Inventory {
     }
 }
 
-function main(): void {
+function main() {
     var shapes: Vector<Shape> = []
-    shapes.add(new Rect(3.0, 4.0))
-    shapes.add(new Square(5.0))
+    shapes.push(new Rect(3.0, 4.0))
+    shapes.push(new Square(5.0))
 
     var i = 0
     while i < shapes.length {
@@ -93,9 +93,9 @@ function main(): void {
     print("集合元素", tags.size, tags.has("a"))
 
     var inv = new Inventory()
-    inv.add("螺丝", 120)
-    inv.add("垫片", 300)
-    inv.add("螺丝", 30)
+    inv.push("螺丝", 120)
+    inv.push("垫片", 300)
+    inv.push("螺丝", 30)
     inv.report()
 }
 

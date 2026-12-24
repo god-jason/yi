@@ -3,7 +3,7 @@
 
 import "core"
 
-function main(): void {
+function main() {
     print("repeat: " + core.str_repeat("ab", 3))
     print("padLeft: " + core.str_pad_left("7", 4, "0"))
     print("padRight: " + core.str_pad_right("7", 4, "-"))

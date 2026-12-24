@@ -17,19 +17,19 @@ class AppConfig {
 
     toJson(): string {
         var pairs: Vector<string> = []
-        pairs.add("name")
-        pairs.add(encoding.json_quote(this.name))
-        pairs.add("port")
-        pairs.add(encoding.json_number(this.port))
-        pairs.add("workers")
-        pairs.add(encoding.json_number(this.workers))
-        pairs.add("verbose")
-        pairs.add(encoding.json_bool(this.verbose))
+        pairs.push("name")
+        pairs.push(encoding.json_quote(this.name))
+        pairs.push("port")
+        pairs.push(encoding.json_number(this.port))
+        pairs.push("workers")
+        pairs.push(encoding.json_number(this.workers))
+        pairs.push("verbose")
+        pairs.push(encoding.json_bool(this.verbose))
         return encoding.json_object(pairs)
     }
 
     /* 从 JSON 合并到当前配置（缺字段保留默认值） */
-    merge(text: string): void {
+    merge(text: string) {
         if encoding.json_has(text, "name") {
             this.name = encoding.json_get(text, "name")
         }
@@ -48,7 +48,7 @@ class AppConfig {
     }
 }
 
-function main(): void {
+function main() {
     var cfg = new AppConfig("默认")
     print("默认 " + cfg.show())
 

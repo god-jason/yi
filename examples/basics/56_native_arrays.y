@@ -16,7 +16,7 @@ function sumOf(xs: byte[]): int {
     return total
 }
 
-function main(): void {
+function main() {
     // 定长分配的字节缓冲：逐元素写入
     var buf: byte[] = new uint8[8]
     print("len " + (string)buf.length + " cap " + (string)buf.cap)
@@ -44,7 +44,7 @@ function main(): void {
     print("map " + a.map(function(v: int): int { return v * v }).join(","))
     print("filter " + c.filter(function(v: int): bool { return v > 2 }).join(","))
     print("reduce " + (string)c.reduce(0, function(x: int, y: int): int { return x + y }))
-    c.foreach(function(v: int): void { print("  each " + (string)v) })
+    c.foreach(function(v: int) { print("  each " + (string)v) })
     print("slice " + c.slice(1, 3).join(",") + " has4 " + (string)c.contains(4))
 
     // 字符串元素（8 字节引用）

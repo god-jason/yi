@@ -92,7 +92,7 @@ export class Set<T> {
         return -1
     }
 
-    grow(): void {
+    grow() {
         var nc = this.cap * 2
         if nc < 16 {
             nc = 16
@@ -123,7 +123,7 @@ export class Set<T> {
         }
     }
 
-    add(v: T): void {
+    push(v: T) {
         if this.cap == 0 || this.len * 2 >= this.cap {
             this.grow()
         }
@@ -139,7 +139,7 @@ export class Set<T> {
         this.len += 1
     }
 
-    remove(v: T): void {
+    remove(v: T) {
         var slot = this.findSlot(v)
         if slot < 0 {
             return
@@ -152,7 +152,7 @@ export class Set<T> {
         return this.findSlot(v) >= 0
     }
 
-    clear(): void {
+    clear() {
         /* 只清空槽位，不释放元素：借出去的元素可能仍被调用方持有 */
         var i = 0
         while i < this.cap {
@@ -179,7 +179,7 @@ export class Set<T> {
         var n = src.length
         var i = 0
         while i < n {
-            out.add(src[i])
+            out.push(src[i])
             i += 1
         }
         return out
@@ -188,6 +188,6 @@ export class Set<T> {
 
 /* ---------------------------------------------------------------- 装箱桥接
  * 参数是 16 字节装箱值的地址（见 map.y 的说明：int → 泛型形参位直通）。 */
-export function coll_set_put(sp: int, vb: int): void {
+export function coll_set_put(sp: int, vb: int) {
     rt_set_add_box(sp, vb)
 }

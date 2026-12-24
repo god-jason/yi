@@ -3,7 +3,7 @@
 //
 // ZIP 归档读写（纯 YI 实现，method=0 存储）：
 //   var zw = new ZipWriter()
-//   zw.add("a.txt", from_string("hello"))
+//   zw.push("a.txt", from_string("hello"))
 //   var bytes = zw.bytes()
 //
 //   zip_entries(bytes)          条目名列表
@@ -26,7 +26,7 @@ export class ZipWriter {
     }
 
     /* 追加一个条目（存储，不压缩） */
-    add(name: string, data: byte[]): void {
+    push(name: string, data: byte[]) {
         var n = 0
         if data != nil {
             n = data.length
@@ -139,7 +139,7 @@ export function zip_entries(b: byte[]): Vector<string> {
             var nameLen = zip_u16(b, i + 28)
             var extra = zip_u16(b, i + 30)
             var comment = zip_u16(b, i + 32)
-            out.add(zip_name(b, i + 46, nameLen))
+            out.push(zip_name(b, i + 46, nameLen))
             i += 46 + nameLen + extra + comment
         } else {
             i += 1

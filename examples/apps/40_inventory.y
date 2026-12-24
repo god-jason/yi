@@ -33,7 +33,7 @@ class Inventory {
         this.items = new Map<string, Item>()
     }
 
-    add(it: Item): void {
+    push(it: Item) {
         this.items.set(it.sku, it)
     }
 
@@ -57,7 +57,7 @@ class Inventory {
         return true
     }
 
-    restock(sku: string, n: int): void {
+    restock(sku: string, n: int) {
         if this.items.has(sku) {
             var it = this.items[sku]
             it.qty += n
@@ -76,25 +76,25 @@ class Inventory {
         var out: Vector<string> = []
         for k in this.items.keys() {
             if this.items[k].qty < threshold {
-                out.add(k)
+                out.push(k)
             }
         }
         return out
     }
 
-    dump(): void {
+    dump() {
         for k in this.items.keys() {
             print("  " + this.items[k].text())
         }
     }
 }
 
-function main(): void {
+function main() {
     var inv = new Inventory()
-    inv.add(new Item("SKU-001", "螺丝", 300, 2))
-    inv.add(new Item("SKU-002", "垫片", 40, 1))
-    inv.add(new Item("SKU-003", "轴承", 12, 35))
-    inv.add(new Item("SKU-004", "电机", 3, 480))
+    inv.push(new Item("SKU-001", "螺丝", 300, 2))
+    inv.push(new Item("SKU-002", "垫片", 40, 1))
+    inv.push(new Item("SKU-003", "轴承", 12, 35))
+    inv.push(new Item("SKU-004", "电机", 3, 480))
 
     print("库存明细")
     inv.dump()

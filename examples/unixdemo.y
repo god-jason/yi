@@ -6,7 +6,7 @@
 //     build/yi.exe --target=x64-windows-gnu --emit=check -v examples/unixdemo.y
 // ============================================================================
 
-function main(): void {
+function main() {
     print("unix 家族：" + unix_family())
     print("换行风格：" + unix_newline())
 }

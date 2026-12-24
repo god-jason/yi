@@ -22,7 +22,7 @@ extern function recvfrom(s: int, buf: int, n: int, flags: int, addr: int, lenPtr
 
 export var g_net_started: int = 0
 
-export function net_startup(): void {
+export function net_startup() {
     if g_net_started != 0 {
         return
     }
@@ -146,7 +146,7 @@ export function net_recv(s: int, maxBytes: int): string {
     return String.fromCStringN(buf, n)
 }
 
-export function net_close(s: int): void {
+export function net_close(s: int) {
     if s < 0 {
         return
     }

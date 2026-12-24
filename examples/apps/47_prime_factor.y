@@ -35,9 +35,9 @@ function factorText(n: int): string {
     for k in keys {
         var e = f[k]
         if e == 1 {
-            parts.add((string)k)
+            parts.push((string)k)
         } else {
-            parts.add((string)k + "^" + (string)e)
+            parts.push((string)k + "^" + (string)e)
         }
     }
     return core.str_join(parts, " * ")
@@ -79,7 +79,7 @@ function eulerPhi(n: int): int {
     return r
 }
 
-function main(): void {
+function main() {
     var nums: int[] = [12, 97, 100, 360, 1024, 999, 2310]
     for n in nums {
         print(core.str_pad_left((string)n, 5, " ") + " = " + factorText(n))

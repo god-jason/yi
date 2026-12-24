@@ -10,7 +10,7 @@ class Box<T> {
         return this.value
     }
 
-    set(v: T): void {
+    set(v: T) {
         this.value = v
     }
 }
@@ -32,8 +32,8 @@ class Pair<A, B> {
 class Stack<T> {
     var items: Vector<T> = []
 
-    push(v: T): void {
-        this.items.add(v)
+    push(v: T) {
+        this.items.push(v)
     }
 
     pop(): T {
@@ -61,7 +61,7 @@ class Stack<T> {
     }
 }
 
-function main(): void {
+function main() {
     var bi = new Box<int>(42)
     print("box int " + (string)bi.get())
     bi.set(7)

@@ -8,7 +8,7 @@ function pad(s: string, width: int): string {
     return core.str_pad_right(s, width, " ")
 }
 
-function main(): void {
+function main() {
     // 用 Buffer 反复追加（避免字符串拷贝膨胀）
     var b = new Buffer()
     var i = 0

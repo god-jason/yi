@@ -11,11 +11,11 @@ export class Event {
     var data: int = 0
     var aux: int = 0
 
-    set(): void {
+    set() {
         this.aux = 1
     }
 
-    reset(): void {
+    reset() {
         this.aux = 0
     }
 
@@ -23,7 +23,7 @@ export class Event {
         return this.aux != 0
     }
 
-    wait(): void {
+    wait() {
         while this.aux == 0 {
             os.sleep(1)
         }

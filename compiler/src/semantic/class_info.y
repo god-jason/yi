@@ -26,6 +26,8 @@ class FieldInfo {
     var isWeak: bool = false
     var isStatic: bool = false
     var isPrivate: bool = false
+    /* 访问控制级别：public / protected（包内）/ private（当前文件） */
+    var visibility: int = Visibility.VtPublic
     var declaredIn: ClassInfo
     var declaration: AstNode
     /* 字段对应的符号（供成员访问解析使用）；单向引用，Symbol 不反向持有 FieldInfo */
@@ -38,6 +40,7 @@ class FieldInfo {
         this.isWeak = false
         this.isStatic = false
         this.isPrivate = false
+        this.visibility = Visibility.VtPublic
         this.declaredIn = declared_in
         this.declaration = nil
         this.symbol = nil
@@ -60,6 +63,8 @@ class MethodInfo {
     var isOverride: bool = false
     var isConstructor: bool = false
     var isDestructor: bool = false
+    /* 访问控制级别：public / protected（包内）/ private（当前文件） */
+    var visibility: int = Visibility.VtPublic
     var accessorKind: int = AccessorKind.AkNone
     /* 方法声明：类方法是 MethodDeclNode，接口方法是 InterfaceMethodNode */
     var declaration: AstNode
@@ -74,6 +79,7 @@ class MethodInfo {
         this.isOverride = false
         this.isConstructor = false
         this.isDestructor = false
+        this.visibility = Visibility.VtPublic
         this.accessorKind = AccessorKind.AkNone
         this.declaration = nil
     }
@@ -196,20 +202,20 @@ class ClassInfo {
         }
         field.declaredIn = this
         this.fieldMap.set(field.name, field)
-        this.fields.add(field)
+        this.fields.push(field)
         return true
     }
 
-    addMethod(method: MethodInfo): void {
+    addMethod(method: MethodInfo) {
         if this.methodMap.has(method.name) {
             var existing = this.methodMap[method.name]
-            existing.add(method)
+            existing.push(method)
         } else {
             var list: Vector<MethodInfo> = []
-            list.add(method)
+            list.push(method)
             this.methodMap.set(method.name, list)
         }
-        this.methods.add(method)
+        this.methods.push(method)
     }
 
     findField(name: string): FieldInfo {
@@ -326,12 +332,12 @@ class ClassInfo {
         if this.baseClass != nil {
             var inherited = this.baseClass.collectInstanceFields()
             for field in inherited {
-                out.add(field)
+                out.push(field)
             }
         }
         for field in this.fields {
             if !field.isStatic {
-                out.add(field)
+                out.push(field)
             }
         }
         return out
@@ -343,12 +349,12 @@ class ClassInfo {
         if this.baseClass != nil {
             var inherited = this.baseClass.collectVirtualMethods()
             for method in inherited {
-                out.add(method)
+                out.push(method)
             }
         }
         for method in this.methods {
             if method.isVirtual() {
-                out.add(method)
+                out.push(method)
             }
         }
         return out

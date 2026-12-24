@@ -12,7 +12,7 @@ var g_unix: net.UnixListener
 var g_udp_seen: string = ""
 var g_unix_path: string = ""
 
-function tcpServer(): void {
+function tcpServer() {
     var st = g_tcp.accept()
     if st == nil {
         return
@@ -22,7 +22,7 @@ function tcpServer(): void {
     st.close()
 }
 
-function udpServer(): void {
+function udpServer() {
     var p = g_udp.recv(1024)
     if p == nil {
         return
@@ -31,7 +31,7 @@ function udpServer(): void {
     g_udp.sendTo(p.host, p.port, "udp:" + p.text())
 }
 
-function clientServer(l: net.TcpListener): void {
+function clientServer(l: net.TcpListener) {
     var st = l.accept()
     if st == nil {
         return
@@ -41,7 +41,7 @@ function clientServer(l: net.TcpListener): void {
     st.close()
 }
 
-function unixServer(): void {
+function unixServer() {
     var st = g_unix.accept()
     if st == nil {
         return
@@ -51,13 +51,13 @@ function unixServer(): void {
     st.close()
 }
 
-function main(): void {
+function main() {
     /* --- 1) TCP：监听 0 端口（系统分配），线程里 accept，主线程连接收发 */
     g_tcp = new net.TcpListener(0, 4)
     print("tcp listen " + (string)g_tcp.isOpen())
     var tcpPort = g_tcp.port()
     print("tcp port allocated " + (string)(tcpPort > 0))
-    var th = thread.Thread.start(function(): void { tcpServer() })
+    var th = thread.Thread.start(function() { tcpServer() })
     var cli = net.tcp_connect("127.0.0.1", tcpPort)
     print("tcp connected " + (string)(cli != nil))
     if cli != nil {
@@ -71,7 +71,7 @@ function main(): void {
 
     /* --- 1b) TCPClient：面向对象客户端 */
     var l2 = new net.TcpListener(0, 4)
-    var th2 = thread.Thread.start(function(): void { clientServer(l2) })
+    var th2 = thread.Thread.start(function() { clientServer(l2) })
     var cst = new TCPClient("127.0.0.1", l2.port())
     print("client connected " + (string)cst.isOpen())
     cst.writeText("hello\n")
@@ -86,7 +86,7 @@ function main(): void {
     print("udp open " + (string)g_udp.isOpen())
     var udpPort = g_udp.localPort()
     print("udp port allocated " + (string)(udpPort > 0))
-    var uh = thread.Thread.start(function(): void { udpServer() })
+    var uh = thread.Thread.start(function() { udpServer() })
     var peer = new net.UdpSocket("0.0.0.0", 0)
     peer.sendTo("127.0.0.1", udpPort, "hello")
     var reply = peer.recv(1024)
@@ -103,7 +103,7 @@ function main(): void {
     g_unix_path = "examples/build/57_unix.sock"
     g_unix = new net.UnixListener(g_unix_path, 4)
     print("unix listen " + (string)g_unix.isOpen())
-    var xh = thread.Thread.start(function(): void { unixServer() })
+    var xh = thread.Thread.start(function() { unixServer() })
     var us = net.unix_connect(g_unix_path)
     print("unix connected " + (string)(us != nil))
     if us != nil {

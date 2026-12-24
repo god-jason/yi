@@ -15,7 +15,7 @@ class Matrix {
         var n = rows * cols
         var i = 0
         while i < n {
-            this.data.add(0)
+            this.data.push(0)
             i += 1
         }
     }
@@ -24,7 +24,7 @@ class Matrix {
         return this.data[r * this.cols + c]
     }
 
-    set(r: int, c: int, v: int): void {
+    set(r: int, c: int, v: int) {
         this.data[r * this.cols + c] = v
     }
 
@@ -86,7 +86,7 @@ class Matrix {
         return s
     }
 
-    printGrid(label: string): void {
+    printGrid(label: string) {
         print(label + " " + (string)this.rows + "x" + (string)this.cols)
         var r = 0
         while r < this.rows {
@@ -102,7 +102,7 @@ class Matrix {
     }
 }
 
-function main(): void {
+function main() {
     var a = new Matrix(2, 3)
     var v = 1
     for r in 0..2 {

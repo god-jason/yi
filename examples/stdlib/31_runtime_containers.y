@@ -2,7 +2,7 @@
 
 import "bytes"
 
-function main(): void {
+function main() {
     // byte[]：原生字节数组（1 字节元素，长度不可变）
     var b: byte[] = new byte[](6)
     b[0] = 65
@@ -48,7 +48,7 @@ function main(): void {
     var bags = new Map<string, Vector<byte[]>>()
     var list: Vector<byte[]> = []
     var buf2: byte[] = bytes.from("abc")
-    list.add(buf2)
+    list.push(buf2)
     bags.set("组", list)
     print("nested buffers " + (string)bags["组"].length)
     print("nested text " + bags["组"][0].text())

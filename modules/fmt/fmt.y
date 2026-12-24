@@ -77,12 +77,12 @@ export function num_hex(v: int, width: int): string {
 }
 
 /* 浮点定点 */
-export function num_float(v: float, prec: int): string {
+export function num_float(v: float64, prec: int): string {
     return strconv.format_float(v, prec)
 }
 
 /* 科学计数法 */
-export function num_sci(v: float, prec: int): string {
+export function num_sci(v: float64, prec: int): string {
     return strconv.format_sci(v, prec)
 }
 
@@ -112,14 +112,14 @@ export function num_thousands(v: int): string {
 }
 
 /* 千分位浮点 */
-export function num_float_thousands(v: float, prec: int): string {
+export function num_float_thousands(v: float64, prec: int): string {
     var neg = v < 0.0
     var x = v
     if neg {
         x = -x
     }
     var scaleInt = strconv.pow10_int(prec)
-    var scaled = (int)math.round(x * (float)scaleInt)
+    var scaled = (int)math.round(x * (float64)scaleInt)
     var ipart = scaled / scaleInt
     var fpart = scaled % scaleInt
     var out = num_thousands(ipart)
@@ -145,7 +145,7 @@ export function num_bytes(n: int): string {
         return (string)n + " B"
     }
     var units: Vector<string> = ["KB", "MB", "GB", "TB"]
-    var v = (float)n
+    var v = (float64)n
     var u = 0
     while v >= 1024.0 && u < 3 {
         v = v / 1024.0
@@ -155,7 +155,7 @@ export function num_bytes(n: int): string {
 }
 
 /* 比例（0..1）-> 百分号文本 */
-export function num_percent(ratio: float, prec: int): string {
+export function num_percent(ratio: float64, prec: int): string {
     return strconv.format_float(ratio * 100.0, prec) + "%"
 }
 
@@ -415,6 +415,6 @@ export function sprintf(format: string, ...args: string): string {
 }
 
 /* 格式化并输出到标准输出（不带换行，与 C 的 printf 一致） */
-export function printf(format: string, ...args: string): void {
+export function printf(format: string, ...args: string) {
     os.write_stdout(sprintf_va(format, args))
 }

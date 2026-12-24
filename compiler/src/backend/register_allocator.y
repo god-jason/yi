@@ -25,13 +25,13 @@ class RegisterAllocator {
 
     init() {
         this.pool = []
-        this.pool.add(REG_RBX)
-        this.pool.add(REG_RSI)
-        this.pool.add(REG_RDI)
-        this.pool.add(REG_R12)
-        this.pool.add(REG_R13)
-        this.pool.add(REG_R14)
-        this.pool.add(REG_R15)
+        this.pool.push(REG_RBX)
+        this.pool.push(REG_RSI)
+        this.pool.push(REG_RDI)
+        this.pool.push(REG_R12)
+        this.pool.push(REG_R13)
+        this.pool.push(REG_R14)
+        this.pool.push(REG_R15)
     }
 
     poolSize(): int {
@@ -54,8 +54,8 @@ class RegisterAllocator {
         for parameter in function_node.parameters {
             if !slot_of_vreg.has(parameter) {
                 var parameter_slot = interval_vregs.length
-                interval_vregs.add(parameter)
-                interval_starts.add(0)
+                interval_vregs.push(parameter)
+                interval_starts.push(0)
                 interval_ends.set(parameter_slot, 0)
                 slot_of_vreg.set(parameter, parameter_slot)
             }
@@ -67,8 +67,8 @@ class RegisterAllocator {
                     interval_ends.set(slot_of_vreg[vreg], position)
                 } else {
                     var slot = interval_vregs.length
-                    interval_vregs.add(vreg)
-                    interval_starts.add(position)
+                    interval_vregs.push(vreg)
+                    interval_starts.push(position)
                     interval_ends.set(slot, position)
                     slot_of_vreg.set(vreg, slot)
                 }
@@ -110,7 +110,7 @@ class RegisterAllocator {
                 break
             }
             done.set(best_slot, true)
-            ordered.add(best_slot)
+            ordered.push(best_slot)
         }
         /* 3) 线性扫描 */
         var active_slots: Vector<int> = []
@@ -146,9 +146,9 @@ class RegisterAllocator {
             }
             if assigned >= 0 {
                 allocation.set(interval_vregs[slot], assigned)
-                active_slots.add(slot)
-                active_ends.add(end)
-                active_registers.add(assigned)
+                active_slots.push(slot)
+                active_ends.push(end)
+                active_registers.push(assigned)
             }
             /* assigned == -1：溢出到栈槽，由 codegen 按 vreg 下标寻址 */
         }
@@ -160,16 +160,16 @@ class RegisterAllocator {
 function mir_touched_registers(instr: MirInstr): Vector<int> {
     var out: Vector<int> = []
     if mir_writes_dest(instr) {
-        out.add(instr.dest)
+        out.push(instr.dest)
     }
     if instr.src1 >= 0 {
-        out.add(instr.src1)
+        out.push(instr.src1)
     }
     if instr.src2 >= 0 {
-        out.add(instr.src2)
+        out.push(instr.src2)
     }
     for argument in instr.arguments {
-        out.add(argument)
+        out.push(argument)
     }
     return out
 }

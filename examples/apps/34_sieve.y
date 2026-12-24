@@ -7,7 +7,7 @@ function sieve(limit: int): Vector<int> {
     var marks: Vector<bool> = []
     var i = 0
     while i <= limit {
-        marks.add(true)
+        marks.push(true)
         i += 1
     }
     marks[0] = false
@@ -29,14 +29,14 @@ function sieve(limit: int): Vector<int> {
     i = 0
     while i <= limit {
         if marks[i] {
-            out.add(i)
+            out.push(i)
         }
         i += 1
     }
     return out
 }
 
-function main(): void {
+function main() {
     var limit = 100
     var primes = sieve(limit)
     print("不超过 " + (string)limit + " 的素数个数 " + (string)primes.length)

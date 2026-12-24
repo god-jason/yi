@@ -61,7 +61,7 @@ class Puppy extends Dog {
     }
 }
 
-function main(): void {
+function main() {
     var a = new Animal("未知")
     var d = new Dog("旺财")
     var c = new Cat("咪咪")

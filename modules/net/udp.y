@@ -115,7 +115,7 @@ export class UdpSocket {
         return pkt
     }
 
-    close(): void {
+    close() {
         if this.closed {
             return
         }

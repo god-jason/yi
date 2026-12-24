@@ -61,7 +61,7 @@ class ModuleLoader {
     }
 
     /* runtime 基础库总是并入（容器、String、Object 等都在这里）。 */
-    loadRuntime(): void {
+    loadRuntime() {
         this.loadPackage("runtime")
     }
 
@@ -73,22 +73,33 @@ class ModuleLoader {
         return out
     }
 
-    addFile(path: string): void {
+    addFile(path: string) {
         var normalized = this.normalize(path)
         if this.added.has(normalized) {
             return
         }
         this.added.set(normalized, true)
-        this.sourceFiles.add(normalized)
-        this.pendingFiles.add(normalized)
+        this.sourceFiles.push(normalized)
+        this.pendingFiles.push(normalized)
     }
 
     /* 包路径 → 目录：runtime → modules/runtime；net/http → modules/net/http */
+    /* 包路径 → 目录：
+     *   * modules/<路径> 存在 → 基础库（modules/runtime、modules/net/http）；
+     *   * 打开子目录隔离时，"工程根/<包名>" 是工程子模块目录；
+     *   * 其余情况沿用基础库路径（找不到时由后续阶段报缺文件）。 */
     packageDirectory(package_path: string): string {
-        return this.rootPrefix + "modules/" + package_path
+        var base = this.rootPrefix + "modules/" + package_path
+        if directory_exists(base) {
+            return base
+        }
+        if g_isolate_on {
+            return g_isolate_root + package_path
+        }
+        return base
     }
 
-    loadPackage(package_path: string): void {
+    loadPackage(package_path: string) {
         var directory = this.packageDirectory(package_path)
         var listing = fs.list(directory)
         if listing.length == 0 {
@@ -104,7 +115,7 @@ class ModuleLoader {
             if !ModuleLoader.platformSuffixMatches(file_name, this.target.platform, this.testMode) {
                 continue
             }
-            candidates.add(file_name)
+            candidates.push(file_name)
         }
         ModuleLoader.sortStrings(candidates)
         for file_name in candidates {
@@ -113,7 +124,7 @@ class ModuleLoader {
     }
 
     /* 扫描一个文件的 import：包导入进 pendingPackages，相对文件导入进 pendingFiles。 */
-    scanFileImports(file_path: string): void {
+    scanFileImports(file_path: string) {
         var source = SourceFile.load(file_path)
         if source == nil {
             this.bag.error(file_path, 0, 0, "F0001", "无法读取源文件")
@@ -141,7 +152,7 @@ class ModuleLoader {
         source.releaseContent()
     }
 
-    resolveImport(imported: string, from_file: string): void {
+    resolveImport(imported: string, from_file: string) {
         if ModuleLoader.isRelativeFilePath(imported) {
             var directory = ModuleLoader.directoryOf(from_file)
             var joined = directory + "/" + imported
@@ -149,7 +160,7 @@ class ModuleLoader {
             return
         }
         if !this.pendingPackages.contains(imported) {
-            this.pendingPackages.add(imported)
+            this.pendingPackages.push(imported)
         }
     }
 
@@ -185,7 +196,7 @@ class ModuleLoader {
                 }
                 continue
             }
-            out.add(part)
+            out.push(part)
         }
         var result = ""
         for part_out in out {
@@ -221,7 +232,7 @@ class ModuleLoader {
     }
 
     /* 插入排序：文件数不大，稳定且确定。 */
-    static sortStrings(items: Vector<string>): void {
+    static sortStrings(items: Vector<string>) {
         var index = 1
         while index < items.length {
             var current = items[index]
@@ -235,11 +246,11 @@ class ModuleLoader {
         }
     }
 
-    sortPaths(): void {
+    sortPaths() {
         ModuleLoader.sortStrings(this.sourceFiles)
     }
 
-    release(): void {
+    release() {
         this.sourceFiles.releaseAll()
         this.added.releaseAll()
         this.pendingPackages.releaseAll()

@@ -86,11 +86,11 @@ class Triangle implements Shape {
     }
 }
 
-function main(): void {
+function main() {
     var shapes: Vector<Shape> = []
-    shapes.add(new Rect(3, 4))
-    shapes.add(new Square(5))
-    shapes.add(new Triangle(3, 4, 5))
+    shapes.push(new Rect(3, 4))
+    shapes.push(new Square(5))
+    shapes.push(new Triangle(3, 4, 5))
 
     var totalArea = 0
     var totalPeri = 0

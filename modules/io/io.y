@@ -46,11 +46,11 @@ export interface Seeker {
 }
 
 export interface Flusher {
-    flush(): void
+    flush()
 }
 
 export interface Closer {
-    close(): void
+    close()
 }
 
 /* 完整流：五个接口的聚合（interface Stream extends Reader, Writer, ...） */
@@ -218,7 +218,7 @@ export function lines(s: Stream, chunk: int): Vector<string> {
                 if line.endsWith("\r") {
                     line = line.substring(0, line.length - 1)
                 }
-                out.add(line)
+                out.push(line)
                 cur.clear()
             } else {
                 cur.writeUint8(c)
@@ -232,7 +232,7 @@ export function lines(s: Stream, chunk: int): Vector<string> {
         if tail.endsWith("\r") {
             tail = tail.substring(0, tail.length - 1)
         }
-        out.add(tail)
+        out.push(tail)
     }
     return out
 }

@@ -20,7 +20,7 @@ import "fs"
 
 const Y2_VERSION: string = "0.1.0"
 
-function print_usage(): void {
+function print_usage() {
     print("YI 第二代编译器 y2 " + Y2_VERSION + "（YI 实现，分层 MIR + 多目标后端）")
     print("用法: y2 [选项] <入口.y> [更多.y ...]")
     print("      y2 build [选项]     按当前目录的 y.mod 编译工程")
@@ -30,7 +30,7 @@ function print_usage(): void {
     print("")
     print("选项:")
     print("  -o <文件>          指定输出文件")
-    print("  --arch <架构>      目标架构：x64 / x86 / arm64 / arm / riscv（默认 x64）")
+    print("  --arch <架构>      目标架构：x64 / x86 / arm64 / arm / arm7 / arm9 / m3 / m4 / m0 / mips / mips64 / loongarch / riscv（默认 x64）")
     print("  --platform <平台>  目标平台：windows / linux（默认 windows）")
     print("  --target <目标>    目标三元组或 arch-os 简写（等价于 --arch + --platform）")
     print("  --list-targets     打印目标矩阵")
@@ -47,7 +47,8 @@ function print_usage(): void {
     print("  --parallel         打开函数级并行代码生成")
     print("  --leak-check       结束前打印内存分配统计")
     print("  --memleak          跟踪存活块，退出时打印泄漏报告（慢）")
-    print("  --noabi / --lib / --test / --keep / --no-cache / --cache-dir")
+    print("  --lib              build 模式下产出 YI 静态库（.yar 编译单元包）")
+    print("  --noabi / --test / --keep / --no-cache / --cache-dir")
     print("                     兼容 v1 命令行：y2 无对应实现，接受但忽略")
     print("  -v, --verbose      显示过程")
     print("  --version          显示版本")
@@ -76,14 +77,20 @@ class Options {
     var projectDir: string = ""
     /* 显式指定的工程文件（--mod）：空表示按默认查找规则找 y.mod */
     var modPath: string = ""
+    /* 工程登记的 C 静态库/目标文件（y.mod 的 clibs） */
+    var clibs: Vector<string> = []
+    /* --lib：产出 YI 静态库（.yar）而不是可执行文件 */
+    var buildLib: bool = false
 
     init() {
         this.inputs = []
         this.progArgs = []
+        this.clibs = []
+        this.buildLib = false
     }
 }
 
-function arg_error(message: string): void {
+function arg_error(message: string) {
     os.write_stderr("y2: " + message + "\n")
     print_usage()
     os.exit(1)
@@ -91,7 +98,7 @@ function arg_error(message: string): void {
 
 /* 目标三元组 / arch-os 简写 → arch + platform。
  * 支持 "x86_64-windows-gnu"、"x64-windows"、"aarch64-linux" 这类写法。 */
-function apply_target(o: Options, target: string): void {
+function apply_target(o: Options, target: string) {
     var text = target
     /* 三元组第一段是架构 */
     var dash = text.indexOf("-")
@@ -109,6 +116,24 @@ function apply_target(o: Options, target: string): void {
         o.archName = "arm64"
     } else if arch_part == "arm" || arch_part == "armv7" {
         o.archName = "arm"
+    } else if arch_part == "arm7" || arch_part == "armv4" || arch_part == "armv4t" {
+        o.archName = "arm7"
+    } else if arch_part == "arm9" || arch_part == "armv5" || arch_part == "armv5te" {
+        o.archName = "arm9"
+    } else if arch_part == "m4" || arch_part == "thumbv7em" || arch_part == "cortex-m4" {
+        o.archName = "m4"
+    } else if arch_part == "m3" || arch_part == "thumbv7m" || arch_part == "cortex-m3" {
+        o.archName = "m3"
+    } else if arch_part == "m0" || arch_part == "thumbv6m" || arch_part == "cortex-m0" {
+        o.archName = "m0"
+    } else if arch_part == "mips" || arch_part == "mipsel" || arch_part == "mips32" ||
+              arch_part == "mips32el" {
+        o.archName = "mips"
+    } else if arch_part == "mips64" || arch_part == "mips64el" || arch_part == "mips64r2" {
+        o.archName = "mips64"
+    } else if arch_part == "loongarch" || arch_part == "loongarch64" ||
+              arch_part == "la64" {
+        o.archName = "loongarch"
     } else if arch_part == "riscv64" || arch_part == "riscv" {
         o.archName = "riscv"
     } else if arch_part.length > 0 {
@@ -125,7 +150,7 @@ function apply_target(o: Options, target: string): void {
     }
 }
 
-function parse_args(o: Options): void {
+function parse_args(o: Options) {
     var arguments = os.args()
     var index = 0
     /* 子命令：与 v1 一致，第一个非选项参数是 build / clean / run 时按子命令处理 */
@@ -150,9 +175,8 @@ function parse_args(o: Options): void {
         } else if argument == "--info" {
             print_project_info(o)
             os.exit(0)
-        } else if argument == "--lib" || argument == "--test" ||
-                  argument == "--keep" || argument == "--noabi" ||
-                  argument == "--no-cache" {
+        } else if argument == "--test" || argument == "--keep" ||
+                  argument == "--noabi" || argument == "--no-cache" {
             /* v1 命令行兼容：y2 没有库缓存 / 测试块 / 裸机目标，接受但忽略 */
             if o.verbose {
                 os.write_stderr("y2: 提示：" + argument + " 在 y2 中无对应实现，已忽略\n")
@@ -167,6 +191,9 @@ function parse_args(o: Options): void {
             o.optLevel = 0
         } else if argument == "-v" || argument == "--verbose" {
             o.verbose = true
+        } else if argument == "--lib" {
+            /* --lib：把工程的 sources 打成 YI 静态库（.yar 编译单元包） */
+            o.buildLib = true
         } else if argument == "--parallel" {
             o.parallel = true
         } else if argument == "--no-regalloc" {
@@ -236,14 +263,14 @@ function parse_args(o: Options): void {
             /* 之后的参数交给被编译出来的程序（run） */
             index += 1
             while index < arguments.length {
-                o.progArgs.add(arguments[index])
+                o.progArgs.push(arguments[index])
                 index += 1
             }
             break
         } else if argument.startsWith("-") {
             arg_error("未知选项 '" + argument + "'")
         } else {
-            o.inputs.add(argument)
+            o.inputs.push(argument)
         }
         index += 1
     }
@@ -261,10 +288,19 @@ class ProjectSpec {
     var output: string = ""
     var sources: Vector<string> = []
     var modules: Vector<string> = []
+    /* 子目录隔离：subdirs（默认，每个子目录是子模块）/ none（工程内同一命名空间） */
+    var isolate: string = "subdirs"
+    /* C 静态库 / 导入库 / 目标文件（.a / .lib / .o） */
+    var clibs: Vector<string> = []
+    /* YI 静态库（.yar 编译单元包） */
+    var ylibs: Vector<string> = []
 
     init() {
         this.sources = []
         this.modules = []
+        this.clibs = []
+        this.ylibs = []
+        this.isolate = "subdirs"
     }
 }
 
@@ -321,9 +357,13 @@ function load_project(dir: string, mod_path: string): ProjectSpec {
                 continue
             }
             if section == "sources" {
-                spec.sources.add(join_dir(dir, item))
+                spec.sources.push(join_dir(dir, item))
             } else if section == "modules" {
-                spec.modules.add(item)
+                spec.modules.push(item)
+            } else if section == "clibs" {
+                spec.clibs.push(join_dir(dir, item))
+            } else if section == "ylibs" {
+                spec.ylibs.push(join_dir(dir, item))
             }
             continue
         }
@@ -333,7 +373,7 @@ function load_project(dir: string, mod_path: string): ProjectSpec {
         }
         var key = line.substring(0, colon).trim()
         var value = line.substring(colon + 1, line.length - colon - 1).trim()
-        if key == "sources" || key == "modules" {
+        if key == "sources" || key == "modules" || key == "clibs" || key == "ylibs" {
             section = key
             continue
         }
@@ -350,12 +390,14 @@ function load_project(dir: string, mod_path: string): ProjectSpec {
             spec.entry = join_dir(dir, value)
         } else if key == "output" {
             spec.output = join_dir(dir, value)
+        } else if key == "isolate" {
+            spec.isolate = value
         }
     }
     return spec
 }
 
-function print_project_info(o: Options): void {
+function print_project_info(o: Options) {
     var spec = load_project(project_dir(o), o.modPath)
     if spec.name.length == 0 && spec.sources.length == 0 {
         os.write_stderr("y2: 当前目录没有 y.mod\n")
@@ -366,27 +408,62 @@ function print_project_info(o: Options): void {
     print("入口: " + spec.entry)
     print("产物: " + spec.output)
     print("架构: " + spec.archName + "  平台: " + spec.platformName)
+    print("隔离: " + spec.isolate)
     print("源文件: " + (string)spec.sources.length + " 个，模块: " +
           (string)spec.modules.length + " 个")
+    print("C 库: " + (string)spec.clibs.length + " 个，YI 库: " +
+          (string)spec.ylibs.length + " 个")
+    for lib in spec.clibs {
+        print("  clib " + lib)
+    }
+    for lib in spec.ylibs {
+        print("  ylib " + lib)
+    }
+}
+
+/* clibs / ylibs 的登记检查：库文件必须存在。
+ * clibs 由 CoffLinker 真实链接；ylibs 目前尚未实现读取（报 C0009）。 */
+function check_project_libs(spec: ProjectSpec): bool {
+    for lib in spec.clibs {
+        if !fs.exists(lib) {
+            os.write_stderr("y2: error[C0009]: 找不到 C 静态库 " + lib + "\n")
+            return false
+        }
+    }
+    for lib in spec.ylibs {
+        if !fs.exists(lib) {
+            os.write_stderr("y2: error[C0009]: 找不到 YI 静态库 " + lib + "\n")
+            return false
+        }
+    }
+    return true
 }
 
 /* ------------------------------------------------------------ 目标矩阵 */
 
-function print_targets(): void {
+function print_targets() {
     print("架构        平台        产物")
     print("x64         windows     PE32+ 可执行（默认）")
     print("x64         linux       ELF64 可执行")
     print("x64         其它        目标文件 / 可执行（--emit=obj 出 ELF）")
     print("x86         windows     目标文件（COFF）")
-    print("arm64       任意        目标文件（--emit=obj）")
-    print("arm         任意        目标文件（--emit=obj）")
-    print("riscv       任意        目标文件（--emit=obj）")
+    print("arm         armv7       ELF32 目标文件 / 可执行（A32）")
+    print("arm7        armv4t      ELF32 目标文件 / 可执行（A32，无 movw/movt、无硬件除法）")
+    print("arm9        armv5te     ELF32 目标文件 / 可执行（A32，无 movw/movt、无硬件除法）")
+    print("m3          thumbv7m    ELF32 目标文件 / 可执行（Thumb-2）")
+    print("m4          thumbv7em   ELF32 目标文件 / 可执行（Thumb-2）")
+    print("m0          thumbv6m    ELF32 目标文件 / 可执行（Thumb-1，仅 16 位指令）")
+    print("mips        mipsel      ELF32 目标文件 / 可执行（mips32 r2，o32）")
+    print("mips64      mips64el    ELF64 目标文件 / 可执行（mips64 r2，n64）")
+    print("loongarch   loongarch64 ELF64 目标文件 / 可执行（LoongArch64）")
+    print("arm64       aarch64     ELF64 目标文件 / 可执行")
+    print("riscv       riscv64     ELF64 目标文件 / 可执行")
 }
 
 /* ------------------------------------------------------------ 子命令 */
 
 /* clean：删掉 y.mod 登记的产物（y2 不产生中间文件与库缓存） */
-function run_clean(o: Options): void {
+function run_clean(o: Options) {
     var spec = load_project(project_dir(o), o.modPath)
     if spec.output.length == 0 {
         os.write_stderr("y2: 没有可清理的产物（y.mod 未登记 output）\n")
@@ -418,7 +495,75 @@ function build_project(o: Options): int {
     if o.output.length == 0 {
         o.output = spec.output
     }
-    return compile_inputs(o, spec.sources)
+    if !check_project_libs(spec) {
+        return 1
+    }
+    /* 子目录隔离（规范 11.1）：工程内每个子目录是独立子模块；
+     * y.mod 写 `isolate: none` 可以退回单一命名空间（compiler 自身暂时如此）。 */
+    var isolate_root = spec.dir
+    if isolate_root.length > 0 && !isolate_root.endsWith("/") {
+        isolate_root = isolate_root + "/"
+    }
+    set_modules_prefix(find_root_prefix() + "modules/")
+    set_package_isolation(isolate_root, spec.isolate != "none")
+    /* --lib：只产出 YI 静态库（.yar 编译单元包） */
+    if o.buildLib {
+        return build_library_project(o, spec)
+    }
+    /* 工程登记的 C 静态库随本次构建参与链接 */
+    o.clibs = spec.clibs
+    /* ylibs：把包内源码展开到 compiler/build/ylib/<库名>/ 后并入 sources */
+    var sources: Vector<string> = []
+    for source in spec.sources {
+        sources.push(source)
+    }
+    for library in spec.ylibs {
+        var base_dir = "compiler/build/ylib/" + library_stem(library)
+        var expanded = ylib_extract(library, base_dir)
+        if expanded.length == 0 {
+            os.write_stderr("y2: error[C0009]: 无法读取 YI 静态库 " + library + "\n")
+            return 1
+        }
+        for expanded_file in expanded {
+            sources.push(expanded_file)
+        }
+    }
+    return compile_inputs(o, sources)
+}
+
+/* 库文件名 → 展开目录名（去掉目录与扩展名） */
+function library_stem(path: string): string {
+    var name = path
+    var slash = last_path_sep(name)
+    if slash >= 0 {
+        name = name.substring(slash + 1, name.length - slash - 1)
+    }
+    var dot = last_char_index(name, 46)
+    if dot > 0 {
+        name = name.substring(0, dot)
+    }
+    return name
+}
+
+/* --lib：把工程 sources 打成 .yar；产物路径取 output（缺省 <name>.yar） */
+function build_library_project(o: Options, spec: ProjectSpec): int {
+    var out_path = o.output
+    if out_path.length == 0 {
+        out_path = spec.output
+    }
+    if out_path.length == 0 {
+        out_path = join_dir(spec.dir, spec.name + ".yar")
+    } else if !out_path.endsWith(".yar") {
+        out_path = replace_extension(out_path, ".yar")
+    }
+    var target = o.archName + "-" + o.platformName
+    if !ylib_write(out_path, target, spec.dir, spec.sources) {
+        os.write_stderr("y2: error[C0009]: 无法写出 YI 静态库 " + out_path + "\n")
+        return 1
+    }
+    print("lib: " + out_path + " sources=" + (string)spec.sources.length +
+          " target=" + target)
+    return 0
 }
 
 function compile_inputs(o: Options, paths: Vector<string>): int {
@@ -431,6 +576,7 @@ function compile_inputs(o: Options, paths: Vector<string>): int {
     driver.enableParallel = o.parallel
     driver.archName = o.archName
     driver.platformName = o.platformName
+    driver.clibs = o.clibs
     var errors = driver.compileFiles(paths)
     driver.report()
     driver.dispose()
@@ -459,7 +605,7 @@ function run_built(o: Options): int {
 
 /* ------------------------------------------------------------ 入口 */
 
-function main(): void {
+function main() {
     /* 本二进制由 YI 自己的编译器生成，类描述符带 +72 字段回收表：
      * 打开开关，对象归零时才能连带释放字段（否则字段引用的子对象全泄漏）。 */
     rt_enable_field_release()

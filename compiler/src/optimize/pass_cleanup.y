@@ -105,7 +105,7 @@ class DeadCodePass extends MirPassBase {
                 removed += 1
                 continue
             }
-            kept.add(instr)
+            kept.push(instr)
         }
         if removed > 0 {
             function_node.instructions = kept
@@ -135,7 +135,7 @@ class BranchSimplifyPass extends MirPassBase {
                     continue
                 }
             }
-            kept.add(instr)
+            kept.push(instr)
             index += 1
         }
         if removed > 0 {

@@ -68,7 +68,7 @@ class DeclParser {
             var before = this.cursor.save()
             var declaration = this.parseTopDeclaration()
             if declaration != nil {
-                program.declarations.add(declaration)
+                program.declarations.push(declaration)
                 continue
             }
             /* 恢复：至少前进一个 token，避免死循环 */
@@ -88,7 +88,7 @@ class DeclParser {
             changed = false
             if this.cursor.checkOperator("@") {
                 this.cursor.advance()
-                modifiers.annotations.add(this.cursor.expectIdentifier("注解名"))
+                modifiers.annotations.push(this.cursor.expectIdentifier("注解名"))
                 changed = true
                 continue
             }
@@ -151,7 +151,7 @@ class DeclParser {
         return modifiers
     }
 
-    applyModifiers(declaration: DeclNode, modifiers: DeclarationModifiers): void {
+    applyModifiers(declaration: DeclNode, modifiers: DeclarationModifiers) {
         declaration.visibility = modifiers.visibility
         declaration.isPrivate = modifiers.is_private
         declaration.annotations = modifiers.annotations
@@ -230,7 +230,7 @@ class DeclParser {
             }
             var parameter = new ParameterNode(this.locationOf(token), name, declared_type, default_value)
             parameter.isVariadic = variadic
-            parameters.add(parameter)
+            parameters.push(parameter)
             if !this.cursor.matchOperator(",") {
                 break
             }
@@ -249,7 +249,7 @@ class DeclParser {
         while !this.cursor.atEnd() && !this.cursor.checkOperator(">") {
             var token = this.cursor.current()
             var name = this.cursor.expectIdentifier("类型参数名")
-            parameters.add(new TypeParameterNode(this.locationOf(token), name, ""))
+            parameters.push(new TypeParameterNode(this.locationOf(token), name, ""))
             if !this.cursor.matchOperator(",") {
                 break
             }
@@ -258,31 +258,48 @@ class DeclParser {
         return parameters
     }
 
-    /* where T: I, U: J —— 把约束写回对应的类型参数节点。 */
-    parseWhereConstraints(parameters: Vector<TypeParameterNode>): void {
-        if !this.cursor.matchKeyword("where") {
+    /* where 约束语法已从语言删除（`where` 也不是关键字了）。 */
+    parseWhereConstraints(parameters: Vector<TypeParameterNode>) {
+    }
+
+    /* 成员名：标识符或关键字（关键字可以作字段/方法/属性名）。 */
+    acceptMemberName(what: string): string {
+        var token = this.cursor.current()
+        if token != nil && (token.tag == TokenTag.TtIdentifier || token.tag == TokenTag.TtKeyword) {
+            this.cursor.advance()
+            return token.text
+        }
+        var actual = "<文件结尾>"
+        if token != nil {
+            actual = token.describe()
+        }
+        this.cursor.error("P0002", "期望" + what + "，实际是 " + actual)
+        return ""
+    }
+
+    /* 返回类型：`: T` 或 `: (T1, T2, ...)`。多返回值时第 1 个存 returnType，
+     * 其余存 extraReturnTypes。 */
+    parseReturnType(declaration: FunctionDeclNode) {
+        if !this.cursor.matchOperator(":") {
             return
         }
-        while this.cursor.isIdentifier() {
-            var constraint_token = this.cursor.current()
-            var name = this.cursor.advance().text
-            this.cursor.expectOperator(":", "泛型约束")
-            var constraint_name = this.typeParser.parseTypeName()
-            var found = false
-            for parameter in parameters {
-                if parameter.name == name {
-                    parameter.constraintName = constraint_name
-                    found = true
-                }
-            }
-            if !found {
-                this.cursor.errorAt(constraint_token, "P0022",
-                                    "where 约束引用了未声明的类型参数 '" + name + "'")
+        if !this.cursor.checkOperator("(") {
+            declaration.returnType = this.typeParser.parseType()
+            return
+        }
+        this.cursor.advance()
+        while !this.cursor.atEnd() && !this.cursor.checkOperator(")") {
+            var one = this.typeParser.parseType()
+            if declaration.returnType == nil {
+                declaration.returnType = one
+            } else {
+                declaration.extraReturnTypes.push(one)
             }
             if !this.cursor.matchOperator(",") {
                 break
             }
         }
+        this.cursor.expectOperator(")", "返回类型列表结束")
     }
 
     parseFunctionDeclaration(is_extern: bool, extern_abi: string): FunctionDeclNode {
@@ -290,15 +307,10 @@ class DeclParser {
         var name = this.cursor.expectIdentifier("函数名")
         var type_parameters = this.parseTypeParameters()
         var parameters = this.parseParameters()
-        var return_type: TypeRefNode = nil
-        if this.cursor.matchOperator(":") {
-            return_type = this.typeParser.parseType()
-        }
-        this.parseWhereConstraints(type_parameters)
         var declaration = new FunctionDeclNode(this.locationOf(keyword), name)
         declaration.typeParameters = type_parameters
         declaration.parameters = parameters
-        declaration.returnType = return_type
+        this.parseReturnType(declaration)
         declaration.isExtern = is_extern
         declaration.externAbi = extern_abi
         if is_extern {
@@ -335,14 +347,14 @@ class DeclParser {
             base_type_name = this.typeParser.parseTypeName()
             /* interface A extends B, C：逗号后的都是额外父接口 */
             while this.cursor.matchOperator(",") {
-                interface_names.add(this.typeParser.parseTypeName())
+                interface_names.push(this.typeParser.parseTypeName())
             }
         }
         if this.cursor.checkContextWord("implements") {
             this.cursor.advance()
-            interface_names.add(this.typeParser.parseTypeName())
+            interface_names.push(this.typeParser.parseTypeName())
             while this.cursor.matchOperator(",") {
-                interface_names.add(this.typeParser.parseTypeName())
+                interface_names.push(this.typeParser.parseTypeName())
             }
         }
         this.parseWhereConstraints(type_parameters)
@@ -371,7 +383,7 @@ class DeclParser {
         /* interface A extends B, C：父接口名列表，语义阶段合并其方法集 */
         if this.cursor.matchKeyword("extends") {
             while this.cursor.isIdentifier() {
-                declaration.baseInterfaceNames.add(this.cursor.advance().text)
+                declaration.baseInterfaceNames.push(this.cursor.advance().text)
                 if !this.cursor.matchOperator(",") {
                     break
                 }
@@ -386,14 +398,14 @@ class DeclParser {
              * 把该接口的方法集并入本接口（与 `interface Rect extends Shape, Angle` 等价）。 */
             if this.cursor.isIdentifier() && (this.cursor.peek(1) == nil ||
                !this.cursor.peek(1).isOperator("(")) {
-                declaration.baseInterfaceNames.add(this.cursor.advance().text)
+                declaration.baseInterfaceNames.push(this.cursor.advance().text)
                 continue
             }
             if this.cursor.checkKeyword("function") {
                 this.cursor.advance()
             }
             var member_token = this.cursor.current()
-            var member_name = this.cursor.expectIdentifier("接口方法名")
+            var member_name = this.acceptMemberName("接口方法名")
             var parameters = this.parseParameters()
             var return_type: TypeRefNode = nil
             if this.cursor.matchOperator(":") {
@@ -403,7 +415,7 @@ class DeclParser {
             var signature = new InterfaceMethodNode(this.locationOf(member_token), member_name)
             signature.parameters = parameters
             signature.returnType = return_type
-            declaration.methods.add(signature)
+            declaration.methods.push(signature)
         }
         this.cursor.expectOperator("}", "接口体结束")
         return declaration
@@ -411,7 +423,7 @@ class DeclParser {
 
     /* 类成员：字段 / init / deinit / get / set / 方法。
      * 直接写入目标类节点，避免"返回基类再向下转换"带来的类型不安全。 */
-    parseClassMember(target: ClassDeclNode, owner_name: string): void {
+    parseClassMember(target: ClassDeclNode, owner_name: string) {
         var modifiers = this.parseModifiers(false)
         var token = this.cursor.current()
         if token == nil || this.cursor.atEnd() {
@@ -422,7 +434,7 @@ class DeclParser {
         }
         if is_variable_keyword_token(token) {
             var field_keyword = this.cursor.advance()
-            var field_name = this.cursor.expectIdentifier("字段名")
+            var field_name = this.acceptMemberName("字段名")
             var field_type: TypeRefNode = nil
             var field_initializer: ExprNode = nil
             if this.cursor.matchOperator(":") {
@@ -436,13 +448,14 @@ class DeclParser {
             field.isWeak = modifiers.is_weak
             field.isStatic = modifiers.is_static
             this.applyModifiers(field, modifiers)
-            target.fields.add(field)
+            target.fields.push(field)
             return
         }
         /* 字段省略 var：`x: int = 0`（结构体字段按语言规范一律这个写法）。
-         * 方法名后面一定跟 '('，字段名后面一定跟 ':'，用 NEXT 区分即可。 */
-        if token.tag == TokenTag.TtIdentifier && this.cursor.peek(1) != nil &&
-           this.cursor.peek(1).isOperator(":") {
+         * 方法名后面一定跟 '('，字段名后面一定跟 ':'，用 NEXT 区分即可。
+         * 成员名允许关键字（`in: int`、`new: int`）。 */
+        if (token.tag == TokenTag.TtIdentifier || token.tag == TokenTag.TtKeyword) &&
+           this.cursor.peek(1) != nil && this.cursor.peek(1).isOperator(":") {
             var bare_field_token = this.cursor.advance()
             var bare_field_name = bare_field_token.text
             this.cursor.expectOperator(":", "字段类型")
@@ -456,7 +469,7 @@ class DeclParser {
             bare_field.isWeak = modifiers.is_weak
             bare_field.isStatic = modifiers.is_static
             this.applyModifiers(bare_field, modifiers)
-            target.fields.add(bare_field)
+            target.fields.push(bare_field)
             return
         }
         /* init 构造 */
@@ -471,7 +484,7 @@ class DeclParser {
             init_decl.isOverride = modifiers.is_override
             this.applyModifiers(init_decl, modifiers)
             init_decl.body = this.stmtParser.parseBlock()
-            target.methods.add(init_decl)
+            target.methods.push(init_decl)
             return
         }
         /* deinit 析构 */
@@ -485,14 +498,15 @@ class DeclParser {
             deinit_decl.ownerClassName = owner_name
             this.applyModifiers(deinit_decl, modifiers)
             deinit_decl.body = this.stmtParser.parseBlock()
-            target.methods.add(deinit_decl)
+            target.methods.push(deinit_decl)
             return
         }
         /* get 属性 */
         if this.cursor.checkContextWord("get") && this.cursor.peek(1) != nil &&
-           this.cursor.peek(1).tag == TokenTag.TtIdentifier {
+           (this.cursor.peek(1).tag == TokenTag.TtIdentifier ||
+            this.cursor.peek(1).tag == TokenTag.TtKeyword) {
             var get_token = this.cursor.advance()
-            var property_name = this.cursor.expectIdentifier("属性名")
+            var property_name = this.acceptMemberName("属性名")
             this.cursor.expectOperator("(", "属性")
             this.cursor.expectOperator(")", "属性")
             var getter = new MethodDeclNode(this.locationOf(get_token), property_name)
@@ -504,21 +518,22 @@ class DeclParser {
             }
             this.applyModifiers(getter, modifiers)
             getter.body = this.stmtParser.parseBlock()
-            target.methods.add(getter)
+            target.methods.push(getter)
             return
         }
         /* set 属性 */
         if this.cursor.checkContextWord("set") && this.cursor.peek(1) != nil &&
-           this.cursor.peek(1).tag == TokenTag.TtIdentifier {
+           (this.cursor.peek(1).tag == TokenTag.TtIdentifier ||
+            this.cursor.peek(1).tag == TokenTag.TtKeyword) {
             var set_token = this.cursor.advance()
-            var property_name_set = this.cursor.expectIdentifier("属性名")
+            var property_name_set = this.acceptMemberName("属性名")
             var setter = new MethodDeclNode(this.locationOf(set_token), property_name_set)
             setter.accessorKind = AccessorKind.AkSetter
             setter.ownerClassName = owner_name
             setter.parameters = this.parseParameters()
             this.applyModifiers(setter, modifiers)
             setter.body = this.stmtParser.parseBlock()
-            target.methods.add(setter)
+            target.methods.push(setter)
             return
         }
         /* 可选 function 前缀 */
@@ -526,7 +541,8 @@ class DeclParser {
             this.cursor.advance()
         }
         var method_token = this.cursor.current()
-        if method_token == nil || method_token.tag != TokenTag.TtIdentifier {
+        if method_token == nil ||
+           (method_token.tag != TokenTag.TtIdentifier && method_token.tag != TokenTag.TtKeyword) {
             var actual = "<文件结尾>"
             if method_token != nil {
                 actual = method_token.describe()
@@ -539,10 +555,7 @@ class DeclParser {
         var method = new MethodDeclNode(this.locationOf(method_token), method_name)
         method.typeParameters = this.parseTypeParameters()
         method.parameters = this.parseParameters()
-        if this.cursor.matchOperator(":") {
-            method.returnType = this.typeParser.parseType()
-        }
-        this.parseWhereConstraints(method.typeParameters)
+        this.parseReturnType(method)
         method.ownerClassName = owner_name
         method.isStatic = modifiers.is_static
         method.isOverride = modifiers.is_override
@@ -552,7 +565,7 @@ class DeclParser {
         } else {
             this.cursor.errorAt(method_token, "P0025", "方法 '" + method_name + "' 缺少方法体")
         }
-        target.methods.add(method)
+        target.methods.push(method)
     }
 
     parseEnumDeclaration(): EnumDeclNode {
@@ -584,7 +597,7 @@ class DeclParser {
                 }
             }
             next_value = value + 1
-            declaration.members.add(new EnumMemberNode(this.locationOf(member_token), member_name,
+            declaration.members.push(new EnumMemberNode(this.locationOf(member_token), member_name,
                                                        value, explicit_value))
             this.cursor.matchOperator(",")
             this.cursor.matchOperator(";")
@@ -629,12 +642,31 @@ class DeclParser {
         } else {
             this.cursor.error("P0027", "import 后需要字符串路径（如 import \"fs\" [as 别名]）")
         }
-        var module_alias = ""
+        var declaration = new ImportDeclNode(this.locationOf(keyword), module_path, "")
+        /* 分组导入：import "fs" { exists, read_text as readText } */
+        if this.cursor.checkOperator("{") {
+            this.cursor.advance()
+            while !this.cursor.atEnd() && !this.cursor.checkOperator("}") {
+                var member_name = this.acceptMemberName("导入成员名")
+                var local_name = member_name
+                if this.cursor.matchKeyword("as") {
+                    local_name = this.acceptMemberName("导入别名")
+                }
+                declaration.members.push(member_name)
+                declaration.memberAliases.push(local_name)
+                if !this.cursor.matchOperator(",") {
+                    break
+                }
+            }
+            this.cursor.expectOperator("}", "分组导入列表结束")
+            this.cursor.matchOperator(";")
+            return declaration
+        }
         if this.cursor.matchKeyword("as") {
-            module_alias = this.cursor.expectIdentifier("模块别名")
+            declaration.moduleAlias = this.cursor.expectIdentifier("模块别名")
         }
         this.cursor.matchOperator(";")
-        return new ImportDeclNode(this.locationOf(keyword), module_path, module_alias)
+        return declaration
     }
 
     parseTestDeclaration(): TestDeclNode {

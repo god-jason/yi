@@ -6,8 +6,13 @@
 //   * x64    → X64CodeGenerator（已有，PE/COFF 输出）
 //   * x86    → X86CodeGenerator（COFF 输出）
 //   * arm64  → Arm64CodeGenerator（ELF 输出）
-//   * arm    → ArmCodeGenerator（ELF 输出）
+//   * arm    → ArmCodeGenerator（A32 / Thumb-2 / Thumb-1，ELF 输出）
 //   * riscv  → RiscvCodeGenerator（ELF 输出）
+//   * mips   → MipsCodeGenerator（mips32 o32 / mips64 n64，ELF 输出）
+//   * loongarch → La64CodeGenerator（LA64，ELF 输出）
+//
+// 后端文件按架构分目录：src/backend/{x86,arm,riscv,mips,loongarch}/，
+// 公共设施（字节发射、MIR 接口、寄存器分配）留在 src/backend/ 根下。
 //
 // 接口故意保持很小：
 //   - generateFunction / emitEntryStub / resolveLocalLabels 是"发码"阶段；
@@ -20,9 +25,9 @@
 
 interface MirCodeGenerator {
     errorCount(): int
-    generateFunction(function_node: MirFunction): void
+    generateFunction(function_node: MirFunction)
     emitEntryStub(main_symbol: string, args_symbol: string, init_names: Vector<string>): int
-    resolveLocalLabels(): void
+    resolveLocalLabels()
     writeObject(path: string): bool
     writeExecutable(path: string): bool
 }
@@ -40,7 +45,37 @@ function create_mir_code_generator(arch: string, context: SemanticContext,
         return new Arm64CodeGenerator(context, enable_registers)
     }
     if arch == "arm" {
-        return new ArmCodeGenerator(context, enable_registers)
+        return new ArmCodeGenerator(context, enable_registers, "arm")
+    }
+    /* ARMv4T / ARMv5TE：同一套 A32 生成器，靠 cpu 变体关掉 movw/movt 与硬件除法 */
+    if arch == "arm7" {
+        return new ArmCodeGenerator(context, enable_registers, "arm7")
+    }
+    if arch == "arm9" {
+        return new ArmCodeGenerator(context, enable_registers, "arm9")
+    }
+    /* Cortex-M3：ARMv7-M，Thumb-2 编码（有 movw/movt 与 sdiv） */
+    if arch == "m3" {
+        return new ArmCodeGenerator(context, enable_registers, "m3")
+    }
+    /* Cortex-M4：Thumb-2 编码（同一套指令选择，换编码器） */
+    if arch == "m4" {
+        return new ArmCodeGenerator(context, enable_registers, "m4")
+    }
+    /* Cortex-M0：ARMv6-M，只有 16 位 Thumb 指令（无 IT / movw / sdiv） */
+    if arch == "m0" {
+        return new ArmCodeGenerator(context, enable_registers, "m0")
+    }
+    /* mips32 r2（o32）与 mips64 r2（n64）：同一套后端，靠 cpu 变体切换字长 */
+    if arch == "mips" {
+        return new MipsCodeGenerator(context, "mips")
+    }
+    if arch == "mips64" {
+        return new MipsCodeGenerator(context, "mips64")
+    }
+    /* LoongArch64 */
+    if arch == "loongarch" {
+        return new La64CodeGenerator(context)
     }
     if arch == "riscv" {
         return new RiscvCodeGenerator(context, enable_registers)

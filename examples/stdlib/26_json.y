@@ -17,12 +17,12 @@ class Config {
 
     toText(): string {
         var pairs: Vector<string> = []
-        pairs.add("host")
-        pairs.add(encoding.json_quote(this.host))
-        pairs.add("port")
-        pairs.add(encoding.json_number(this.port))
-        pairs.add("debug")
-        pairs.add(encoding.json_bool(this.debug))
+        pairs.push("host")
+        pairs.push(encoding.json_quote(this.host))
+        pairs.push("port")
+        pairs.push(encoding.json_number(this.port))
+        pairs.push("debug")
+        pairs.push(encoding.json_bool(this.debug))
         return encoding.json_object(pairs)
     }
 
@@ -43,7 +43,7 @@ class Config {
     }
 }
 
-function main(): void {
+function main() {
     var c = new Config("api.example.com", 8080, true)
     var text = c.toText()
     print("json " + text)

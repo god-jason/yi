@@ -89,7 +89,7 @@ export function time_format(ms: int, fmt: string): string {
     return fmt_time(ms, fmt)
 }
 
-export function sleep_ms(ms: int): void {
+export function sleep_ms(ms: int) {
     os.sleep(ms)
 }
 

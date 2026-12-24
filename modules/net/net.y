@@ -23,7 +23,7 @@
  * 以及子包里的同名封装（udp_bind / unix_listen …）区分。 */
 
 export class Net {
-    static startup(): void {
+    static startup() {
         net_startup()
     }
 
@@ -65,7 +65,7 @@ export class Net {
         return b.textAt(0, n)
     }
 
-    static close(s: int): void {
+    static close(s: int) {
         net_close(s)
     }
 

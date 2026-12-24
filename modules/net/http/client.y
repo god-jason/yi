@@ -173,6 +173,6 @@ export function http_get_with(url: string, headers: HttpHeaders): HttpResponse {
 
 export function http_post(url: string, contentType: string, body: string): HttpResponse {
     var h = new HttpHeaders()
-    h.add("Content-Type", contentType)
+    h.push("Content-Type", contentType)
     return http_request("POST", url, h, body)
 }

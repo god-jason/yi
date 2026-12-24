@@ -25,7 +25,7 @@ class ExpressionChecker {
         this.statementChecker = nil
     }
 
-    errorAt(node: AstNode, code: string, message: string): void {
+    errorAt(node: AstNode, code: string, message: string) {
         var line = 1
         var column = 1
         if node != nil && node.location != nil {
@@ -44,7 +44,7 @@ class ExpressionChecker {
     }
 
     floatType(): TypeInfo {
-        return this.context.types.primitive("float")
+        return this.context.types.primitive("float64")
     }
 
     stringType(): TypeInfo {
@@ -304,7 +304,7 @@ class ExpressionChecker {
         return this.intType()
     }
 
-    requireBool(node: ExprNode, type: TypeInfo): void {
+    requireBool(node: ExprNode, type: TypeInfo) {
         if type == nil {
             return
         }
@@ -662,7 +662,7 @@ class ExpressionChecker {
                 var empty: Map<string, TypeInfo> = this.context.typeParameters
                 parameter_type = this.statementChecker.typeResolver.resolveTypeRef(parameter.declaredType, empty)
             }
-            parameter_types.add(parameter_type)
+            parameter_types.push(parameter_type)
             var symbol = new Symbol(parameter.name, SymbolKind.SkParameter)
             symbol.type = parameter_type
             symbol.isMutable = true
@@ -717,7 +717,7 @@ class ExpressionChecker {
         var vector_class = this.context.findClass("Vector")
         if vector_class != nil {
             var type_arguments: Vector<TypeInfo> = []
-            type_arguments.add(element_type)
+            type_arguments.push(element_type)
             return this.context.types.classType(vector_class, type_arguments)
         }
         return expected
@@ -740,8 +740,8 @@ class ExpressionChecker {
         var map_class = this.context.findClass("Map")
         if map_class != nil {
             var type_arguments: Vector<TypeInfo> = []
-            type_arguments.add(key_type)
-            type_arguments.add(value_type)
+            type_arguments.push(key_type)
+            type_arguments.push(value_type)
             return this.context.types.classType(map_class, type_arguments)
         }
         return this.anyType()
@@ -760,8 +760,8 @@ class ExpressionChecker {
 /* 整型常量折叠结果：[值, 是否布尔]。 */
 function self_int_pair(value: int, is_bool: int): Vector<int> {
     var out: Vector<int> = []
-    out.add(value)
-    out.add(is_bool)
+    out.push(value)
+    out.push(is_bool)
     return out
 }
 

@@ -164,7 +164,7 @@ class MirInstr {
     var target: string = ""
     /* 立即数（常量值 / 字段偏移 / 比较码 / 转换种类） */
     var intValue: int = 0
-    var floatValue: float = 0.0
+    var floatValue: float64 = 0.0
     /* 字符串常量内容与标签 */
     var textValue: string = ""
     var dataLabel: string = ""
@@ -263,8 +263,8 @@ class MirFunction {
         this.wideSizes = []
     }
 
-    add(instr: MirInstr): void {
-        this.instructions.add(instr)
+    push(instr: MirInstr) {
+        this.instructions.push(instr)
     }
 
     instructionCount(): int {
@@ -272,7 +272,7 @@ class MirFunction {
     }
 
     /* 序列化为 .mir 文本（阶段之间落盘、并发编译、问题复现都用它） */
-    writeText(sink: TextSink): void {
+    writeText(sink: TextSink) {
         var header = "func " + this.symbolName
         if this.isExtern {
             header = header + " extern \"" + this.externalName + "\""

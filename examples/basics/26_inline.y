@@ -20,7 +20,7 @@ inline function clampPositive(x: int): int {
     return t
 }
 
-function main(): void {
+function main() {
     // 展开后与常量折叠叠加：square(7) 直接变成 49
     print("add1 " + (string)add1(41))
     print("square " + (string)square(7))

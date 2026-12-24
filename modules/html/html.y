@@ -29,7 +29,7 @@ export function escape(s: string): string {
             out = out + "&gt;"
         } else if c == '"' {
             out = out + "&quot;"
-        } else if c == ''' {
+        } else if c == '\'' {
             out = out + "&#39;"
         } else {
             out = out + s.substring(i, 1)

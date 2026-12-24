@@ -20,7 +20,7 @@ function show(o: Object): string {
     return o.typeName() + ":" + o.toString()
 }
 
-function main(): void {
+function main() {
     var d = new Dog()
     d.name = "wang"
     print("is Object " + (string)(d is Object) + " is Animal " + (string)(d is Animal))

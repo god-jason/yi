@@ -57,7 +57,7 @@ class X86CodeGenerator implements MirCodeGenerator {
     }
 
     /* 登记全局变量（初值只支持整数字面量，其余按 0） */
-    declareGlobal(symbol_name: string, initial: int): void {
+    declareGlobal(symbol_name: string, initial: int) {
         if !this.globalInitials.has(symbol_name) {
             this.globalInitials.set(symbol_name, initial)
         }
@@ -68,7 +68,7 @@ class X86CodeGenerator implements MirCodeGenerator {
     }
 
     /* 后端错误：记一条诊断，继续处理后续指令（不让单个未实现指令中断整份编译） */
-    backendError(message: string): void {
+    backendError(message: string) {
         this.errors += 1
         this.context.bag.error(this.context.currentSource, 0, 0, "B0032", message)
     }
@@ -91,18 +91,18 @@ class X86CodeGenerator implements MirCodeGenerator {
     }
 
     /* 把 vreg 读到物理寄存器 */
-    loadTo(register: int, target_register: int): void {
+    loadTo(register: int, target_register: int) {
         this.encoder.loadRegFromStack(target_register, this.slotFor(register))
     }
 
     /* 把物理寄存器写回 vreg */
-    storeFrom(register: int, source_register: int): void {
+    storeFrom(register: int, source_register: int) {
         this.encoder.storeRegToStack(this.slotFor(register), source_register)
     }
 
     /* ---------------------------------------------------------------- 函数 */
 
-    generateFunction(mir: MirFunction): void {
+    generateFunction(mir: MirFunction) {
         if mir.isExtern {
             return
         }
@@ -135,7 +135,7 @@ class X86CodeGenerator implements MirCodeGenerator {
 
     /* ---------------------------------------------------------------- 指令 */
 
-    emitInstruction(mir: MirFunction, instr: MirInstr): void {
+    emitInstruction(mir: MirFunction, instr: MirInstr) {
         var opcode = instr.opcode
         if opcode == MirOpcode.MoNop {
             return
@@ -433,7 +433,7 @@ class X86CodeGenerator implements MirCodeGenerator {
     }
 
     /* 移位计数必须在 cl；src2 为 -1 表示强度削弱后折成了立即数 */
-    loadShiftCount(instr: MirInstr): void {
+    loadShiftCount(instr: MirInstr) {
         if instr.src2 >= 0 {
             this.loadTo(instr.src2, REG_ECX)
         } else {
@@ -443,7 +443,7 @@ class X86CodeGenerator implements MirCodeGenerator {
 
     /* ---------------------------------------------------------------- 调用 */
 
-    emitCall(instr: MirInstr): void {
+    emitCall(instr: MirInstr) {
         /* print / println 是编译器内建：翻译成一串 puts / putchar 调用 */
         if instr.symbol == "__builtin_print" || instr.symbol == "__builtin_println" {
             this.emitBuiltinPrint(instr)
@@ -459,7 +459,7 @@ class X86CodeGenerator implements MirCodeGenerator {
         }
     }
 
-    emitCallIndirect(instr: MirInstr): void {
+    emitCallIndirect(instr: MirInstr) {
         var total = this.emitCallArguments(instr.arguments)
         this.loadTo(instr.src1, REG_EAX)
         this.encoder.callReg(REG_EAX)
@@ -494,7 +494,7 @@ class X86CodeGenerator implements MirCodeGenerator {
 
     /* 内建输出：参数逐个 puts（空格分隔），println 末尾补换行。
      * 字符串在 MIR 里就是 C 字符串指针（MoConstString 生成的 .rdata 标签）。 */
-    emitBuiltinPrint(instr: MirInstr): void {
+    emitBuiltinPrint(instr: MirInstr) {
         var index = 0
         while index < instr.arguments.length {
             if index > 0 {
@@ -513,7 +513,7 @@ class X86CodeGenerator implements MirCodeGenerator {
     }
 
     /* 单实参调用：实参是立即数（已经压到栈上） */
-    emitImmediateArgCall(value: int, symbol: string): void {
+    emitImmediateArgCall(value: int, symbol: string) {
         var total = this.callStackAdjust(4)
         this.encoder.pushImm(value)
         this.encoder.callSymbol(symbol)
@@ -521,7 +521,7 @@ class X86CodeGenerator implements MirCodeGenerator {
     }
 
     /* 单实参调用：实参来自 vreg 栈槽 */
-    emitRegisterArgCall(argument_register: int, symbol: string): void {
+    emitRegisterArgCall(argument_register: int, symbol: string) {
         var total = this.callStackAdjust(4)
         this.loadTo(argument_register, REG_EAX)
         this.encoder.pushReg(REG_EAX)
@@ -530,7 +530,7 @@ class X86CodeGenerator implements MirCodeGenerator {
     }
 
     /* new T：calloc(1, size) 分配零初始化对象块（cdecl 逆序压栈：size 在前） */
-    emitNewObject(instr: MirInstr): void {
+    emitNewObject(instr: MirInstr) {
         var total = this.callStackAdjust(8)
         this.encoder.pushImm(instr.intValue)
         this.encoder.pushImm(1)
@@ -541,7 +541,7 @@ class X86CodeGenerator implements MirCodeGenerator {
 
     /* new T[n]：先分配 72 字节数组对象，再 calloc(n, esz) 分配元素缓冲。
      * 字段布局与 x64 一致：kind@24 len@32 cap@40 data@48 esz@56 etag@64。 */
-    emitNewArray(instr: MirInstr): void {
+    emitNewArray(instr: MirInstr) {
         var object_bytes = this.callStackAdjust(8)
         this.encoder.pushImm(72)
         this.encoder.pushImm(1)
@@ -598,7 +598,7 @@ class X86CodeGenerator implements MirCodeGenerator {
         return 0
     }
 
-    resolveLocalLabels(): void {
+    resolveLocalLabels() {
         this.emitter.resolveLocalLabels()
     }
 }

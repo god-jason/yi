@@ -151,7 +151,7 @@ export class Map<K, V> {
         return -1
     }
 
-    grow(): void {
+    grow() {
         var nc = this.cap * 2
         if nc < 16 {
             nc = 16
@@ -183,7 +183,7 @@ export class Map<K, V> {
         }
     }
 
-    set(k: K, v: V): void {
+    set(k: K, v: V) {
         if this.cap == 0 || this.len * 2 >= this.cap {
             this.grow()
         }
@@ -228,7 +228,7 @@ export class Map<K, V> {
         return (pr & 1) == 1
     }
 
-    delete(k: K): void {
+    delete(k: K) {
         var pr = this.probe(k)
         if pr < 0 {
             return
@@ -241,7 +241,7 @@ export class Map<K, V> {
         this.len -= 1
     }
 
-    clear(): void {
+    clear() {
         /* 只清空槽位，不释放元素：借出去的键/值可能仍被调用方持有 */
         var i = 0
         while i < this.cap {
@@ -255,7 +255,7 @@ export class Map<K, V> {
      * 与 clear() 的区别：clear() 只把槽位标记为空，键和值仍各占一个引用计数；
      * releaseAll() 逐个 release 后再标记为空。
      * 调用方必须保证：此后不再使用从本容器借出的键/值引用。 */
-    releaseAll(): void {
+    releaseAll() {
         var i = 0
         while i < this.cap {
             var e = this.data + i * 32
@@ -300,7 +300,7 @@ export class Map<K, V> {
  * 必须留在 runtime 包内。 */
 
 /* 按装箱键值插入（kb / vb 指向 16 字节箱：[0]=标签 [8]=载荷） */
-export function coll_map_put(mp: int, kb: int, vb: int): void {
+export function coll_map_put(mp: int, kb: int, vb: int) {
     rt_map_set_box(mp, kb, vb)
 }
 

@@ -51,7 +51,7 @@ struct Employee {
     }
 }
 
-function main(): void {
+function main() {
     var a = new Point(1, 2)
     var b = new Point(10, 20)
     var c = a.plus(b)
@@ -62,9 +62,9 @@ function main(): void {
     print("含 15 " + (string)r.contains(15) + " 含 25 " + (string)r.contains(25))
 
     var staff: Vector<Employee> = []
-    staff.add(new Employee("张三", 30, 12000))
-    staff.add(new Employee("李四", 25, 9000))
-    staff.add(new Employee("王五", 41, 21000))
+    staff.push(new Employee("张三", 30, 12000))
+    staff.push(new Employee("李四", 25, 9000))
+    staff.push(new Employee("王五", 41, 21000))
     var total = 0
     for e in staff {
         print("  员工 " + e.text())

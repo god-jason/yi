@@ -41,11 +41,11 @@ export function arr_min(xs: Vector<int>): int {
     return best
 }
 
-export function arr_average(xs: Vector<int>): float {
+export function arr_average(xs: Vector<int>): float64 {
     if xs.length == 0 {
         return 0.0
     }
-    return (float)arr_sum(xs) / (float)xs.length
+    return (float64)arr_sum(xs) / (float64)xs.length
 }
 
 export function arr_join_ints(xs: Vector<int>, sep: string): string {
@@ -88,7 +88,7 @@ export function arr_reversed_ints(xs: Vector<int>): Vector<int> {
     var out: Vector<int> = []
     var i = xs.length - 1
     while i >= 0 {
-        out.add(xs[i])
+        out.push(xs[i])
         i -= 1
     }
     return out
@@ -130,7 +130,7 @@ export function arr_count_in_range(xs: Vector<int>, lo: int, hi: int): int {
 export function arr_copy_ints(xs: Vector<int>): Vector<int> {
     var out: Vector<int> = []
     for v in xs {
-        out.add(v)
+        out.push(v)
     }
     return out
 }
@@ -140,7 +140,7 @@ export function arr_fill(n: int, v: int): Vector<int> {
     var out: Vector<int> = []
     var i = 0
     while i < n {
-        out.add(v)
+        out.push(v)
         i += 1
     }
     return out
@@ -162,7 +162,7 @@ export function arr_slice(xs: Vector<int>, start: int, cnt: int): Vector<int> {
     }
     var i = 0
     while i < n {
-        out.add(xs[s + i])
+        out.push(xs[s + i])
         i += 1
     }
     return out
@@ -173,7 +173,7 @@ export function arr_unique_ints(xs: Vector<int>): Vector<int> {
     var out: Vector<int> = []
     for v in xs {
         if out.indexOf(v) < 0 {
-            out.add(v)
+            out.push(v)
         }
     }
     return out
@@ -186,10 +186,10 @@ export function arr_find_int(xs: Vector<int>, v: int): int {
 export function arr_concat_ints(a: Vector<int>, b: Vector<int>): Vector<int> {
     var out: Vector<int> = []
     for v in a {
-        out.add(v)
+        out.push(v)
     }
     for v in b {
-        out.add(v)
+        out.push(v)
     }
     return out
 }
@@ -212,7 +212,7 @@ export function arr_binary_search_int(sorted: Vector<int>, v: int): int {
     return -1
 }
 
-export function arr_sum_float(xs: Vector<float>): float {
+export function arr_sum_float(xs: Vector<float64>): float64 {
     var total = 0.0
     for v in xs {
         total += v
@@ -220,7 +220,7 @@ export function arr_sum_float(xs: Vector<float>): float {
     return total
 }
 
-export function arr_max_float(xs: Vector<float>): float {
+export function arr_max_float(xs: Vector<float64>): float64 {
     if xs.length == 0 {
         return 0.0
     }
@@ -235,7 +235,7 @@ export function arr_max_float(xs: Vector<float>): float {
     return best
 }
 
-export function arr_min_float(xs: Vector<float>): float {
+export function arr_min_float(xs: Vector<float64>): float64 {
     if xs.length == 0 {
         return 0.0
     }
@@ -284,7 +284,7 @@ export function arr_rotate_ints(xs: Vector<int>, k: int): Vector<int> {
     }
     var i = 0
     while i < n {
-        out.add(xs[(step + i) % n])
+        out.push(xs[(step + i) % n])
         i += 1
     }
     return out
@@ -295,7 +295,7 @@ export function arr_map_int(xs: Vector<int>, f: function(int): int): Vector<int>
     var out: Vector<int> = []
     var i = 0
     while i < xs.length {
-        out.add(f(xs[i]))
+        out.push(f(xs[i]))
         i += 1
     }
     return out
@@ -306,7 +306,7 @@ export function arr_filter_int(xs: Vector<int>, f: function(int): bool): Vector<
     var i = 0
     while i < xs.length {
         if f(xs[i]) {
-            out.add(xs[i])
+            out.push(xs[i])
         }
         i += 1
     }
@@ -323,7 +323,7 @@ export function arr_reduce_int(xs: Vector<int>, init: int, f: function(int, int)
     return acc
 }
 
-export function arr_each_int(xs: Vector<int>, f: function(int): void): void {
+export function arr_each_int(xs: Vector<int>, f: function(int)) {
     var i = 0
     while i < xs.length {
         f(xs[i])
@@ -335,7 +335,7 @@ export function arr_map_str(xs: Vector<string>, f: function(string): string): Ve
     var out: Vector<string> = []
     var i = 0
     while i < xs.length {
-        out.add(f(xs[i]))
+        out.push(f(xs[i]))
         i += 1
     }
     return out
@@ -346,7 +346,7 @@ export function arr_filter_str(xs: Vector<string>, f: function(string): bool): V
     var i = 0
     while i < xs.length {
         if f(xs[i]) {
-            out.add(xs[i])
+            out.push(xs[i])
         }
         i += 1
     }
@@ -364,7 +364,7 @@ export function arr_reduce_str(xs: Vector<string>, init: string, f: function(str
 }
 
 /* 原地排序（比较函数返回 true 表示 a 应排在 b 前），插入排序，稳定 */
-export function arr_sort_ints_by(xs: Vector<int>, less: function(int, int): bool): void {
+export function arr_sort_ints_by(xs: Vector<int>, less: function(int, int): bool) {
     var i = 1
     while i < xs.length {
         var v = xs[i]

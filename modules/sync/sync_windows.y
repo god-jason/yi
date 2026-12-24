@@ -5,10 +5,10 @@
 //   Event     → CreateEventA / SetEvent / ResetEvent / WaitForSingleObject
 // ============================================================================
 
-extern function InitializeCriticalSection(p: int): void
-extern function EnterCriticalSection(p: int): void
-extern function LeaveCriticalSection(p: int): void
-extern function DeleteCriticalSection(p: int): void
+extern function InitializeCriticalSection(p: int)
+extern function EnterCriticalSection(p: int)
+extern function LeaveCriticalSection(p: int)
+extern function DeleteCriticalSection(p: int)
 extern function CreateSemaphoreA(attr: int, initial: int, max: int, name: int): int
 extern function ReleaseSemaphore(h: int, n: int, prev: int): int
 extern function CreateEventA(attr: int, manual: int, initial: int, name: int): int
@@ -26,21 +26,21 @@ export function sync_mutex_new(): int {
     return p
 }
 
-export function sync_mutex_lock(h: int): void {
+export function sync_mutex_lock(h: int) {
     if h == 0 {
         return
     }
     EnterCriticalSection(h)
 }
 
-export function sync_mutex_unlock(h: int): void {
+export function sync_mutex_unlock(h: int) {
     if h == 0 {
         return
     }
     LeaveCriticalSection(h)
 }
 
-export function sync_mutex_free(h: int): void {
+export function sync_mutex_free(h: int) {
     if h == 0 {
         return
     }
@@ -64,21 +64,21 @@ export function sync_sem_new(initial: int, max: int): int {
     return CreateSemaphoreA(0, st, hi, 0)
 }
 
-export function sync_sem_wait(h: int): void {
+export function sync_sem_wait(h: int) {
     if h == 0 {
         return
     }
     WaitForSingleObject(h, 4294967295)
 }
 
-export function sync_sem_post(h: int, n: int): void {
+export function sync_sem_post(h: int, n: int) {
     if h == 0 || n <= 0 {
         return
     }
     ReleaseSemaphore(h, n, 0)
 }
 
-export function sync_sem_free(h: int): void {
+export function sync_sem_free(h: int) {
     if h == 0 {
         return
     }
@@ -99,14 +99,14 @@ export function sync_event_new(manual: bool, initial: bool): int {
     return CreateEventA(0, mr, iset, 0)
 }
 
-export function sync_event_set(h: int): void {
+export function sync_event_set(h: int) {
     if h == 0 {
         return
     }
     SetEvent(h)
 }
 
-export function sync_event_reset(h: int): void {
+export function sync_event_reset(h: int) {
     if h == 0 {
         return
     }
@@ -128,7 +128,7 @@ export function sync_event_wait(h: int, ms: int): int {
     return 0
 }
 
-export function sync_event_free(h: int): void {
+export function sync_event_free(h: int) {
     if h == 0 {
         return
     }

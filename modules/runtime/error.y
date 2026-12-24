@@ -33,7 +33,7 @@ export class Error {
     /* 抛出时由 throw 自动调用：采集调用栈（沿 rbp 链读返回地址）。
      * fp 由 codegen 在调用点传入（当前帧指针）；只做有界遍历（最多 32 帧、
      * 单帧跨度不超过 4MiB），避免读到栈顶后越界。 */
-    capture(fp: int): void {
+    capture(fp: int) {
         var out = ""
         var cur = fp
         var p: Ptr<int> = (Ptr<int>)cur

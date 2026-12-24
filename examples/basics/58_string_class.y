@@ -7,7 +7,7 @@ function describe(s: String): string {
     return s + "(" + (string)s.length + ")"
 }
 
-function main(): void {
+function main() {
     var s: String = "hello"
     print("is String " + (string)(s is String) + " is string " + (string)(s is string))
     var t = s as String

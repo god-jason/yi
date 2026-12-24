@@ -2,14 +2,14 @@
 // thread 模块 —— 线程（多线程支持）
 //
 // API：
-//   Thread.start(body: function(): void): int   启动线程执行闭包，返回句柄；失败 0
-//   Thread.join(h: int): void                   等待线程结束（并释放句柄）
-//   Thread.sleep(ms: int): void                 休眠
+//   Thread.start(body: function()): int   启动线程执行闭包，返回句柄；失败 0
+//   Thread.join(h: int)                   等待线程结束（并释放句柄）
+//   Thread.sleep(ms: int)                 休眠
 //   Thread.currentId(): int                     当前线程 id
-//   Thread.exit(code: int): void                结束当前线程
+//   Thread.exit(code: int)                结束当前线程
 //
 // 用法：
-//   var h = Thread.start(function(): void {
+//   var h = Thread.start(function() {
 //       print("在线程里")
 //   })
 //   Thread.join(h)
@@ -24,15 +24,15 @@
 // ============================================================================
 
 export class Thread {
-    static start(body: function(): void): int {
+    static start(body: function()): int {
         return thread_start(body)
     }
 
-    static join(h: int): void {
+    static join(h: int) {
         thread_join(h)
     }
 
-    static sleep(ms: int): void {
+    static sleep(ms: int) {
         thread_sleep(ms)
     }
 
@@ -40,7 +40,7 @@ export class Thread {
         return thread_current_id()
     }
 
-    static exit(code: int): void {
+    static exit(code: int) {
         thread_exit(code)
     }
 }

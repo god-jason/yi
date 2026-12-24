@@ -3,7 +3,7 @@
 
 import "strconv"
 
-function main(): void {
+function main() {
     var s = "  Hello, YI World  "
     print("原始 [" + s + "]")
     print("长度 " + (string)s.length)

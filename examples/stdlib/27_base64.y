@@ -3,7 +3,7 @@
 
 import "crypto"
 
-function main(): void {
+function main() {
     var samples: Vector<string> = ["", "a", "ab", "abc", "Hello, YI!", "你好 YI"]
     for s in samples {
         var enc = crypto.base64_encode(s)

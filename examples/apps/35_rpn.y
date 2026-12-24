@@ -12,13 +12,13 @@ class EvalError {
 }
 
 class Rpn {
-    var stack: Vector<float> = []
+    var stack: Vector<float64> = []
 
-    push(v: float): void {
-        this.stack.add(v)
+    push(v: float64) {
+        this.stack.push(v)
     }
 
-    pop(): float {
+    pop(): float64 {
         if this.stack.length == 0 {
             return 0.0
         }
@@ -68,7 +68,7 @@ class Rpn {
         return 0
     }
 
-    value(): float {
+    value(): float64 {
         return this.pop()
     }
 }
@@ -92,7 +92,7 @@ function describe(code: int): string {
     return text
 }
 
-function evalPrint(calc: Rpn, expr: string): void {
+function evalPrint(calc: Rpn, expr: string) {
     var code = calc.eval(expr)
     if code == 0 {
         print(expr + " = " + (string)calc.value())
@@ -101,7 +101,7 @@ function evalPrint(calc: Rpn, expr: string): void {
     }
 }
 
-function main(): void {
+function main() {
     var calc = new Rpn()
     evalPrint(calc, "3 4 +")
     evalPrint(calc, "5 1 2 + 4 * + 3 -")

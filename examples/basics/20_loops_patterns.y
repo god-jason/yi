@@ -3,7 +3,7 @@
 
 import "core"
 
-function main(): void {
+function main() {
     print("九九乘法表（下三角）")
     for i in 1..=9 {
         var line = ""

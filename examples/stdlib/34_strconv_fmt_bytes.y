@@ -8,7 +8,7 @@ import "unicode"
 import "core"
 import "fmt"
 
-function main(): void {
+function main() {
     // ---- strconv：整数解析与进制转换
     print("parseInt " + (string)strconv.parse_int("  -0x1f ", 0) + " " + (string)strconv.parse_int("1011", 2) +
           " " + (string)strconv.atoi("42abc") + " " + (string)strconv.parse_int("777", 8))

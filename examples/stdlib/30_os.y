@@ -3,7 +3,7 @@
 import "os"
 import "fs"
 
-function main(): void {
+function main() {
     print("pid > 0 " + (string)(os.pid() > 0))
     print("cwd > 0 " + (string)(os.cwd().length > 0))
     print("argc >= 1 " + (string)(os.argc() >= 1))

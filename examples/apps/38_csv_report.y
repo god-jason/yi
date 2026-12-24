@@ -38,12 +38,12 @@ function parseRow(line: string): Row {
     return new Row(name, dept, salary)
 }
 
-function main(): void {
+function main() {
     var csv = "张三,研发,18000\n李四,销售,12000\n王五,研发,22000\n赵六,销售,9000\n孙七,财务,15000"
     var rows: Vector<Row> = []
     for line in csv.split("\n") {
         if line.trim().length > 0 {
-            rows.add(parseRow(line))
+            rows.push(parseRow(line))
         }
     }
     print("行数 " + (string)rows.length)

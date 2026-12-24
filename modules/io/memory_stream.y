@@ -45,12 +45,12 @@ export class MemoryStream {
     }
 
     /* 回到开头（不改变内容） */
-    reset(): void {
+    reset() {
         this.pos = 0
     }
 
     /* 追加内容（不移动读位置） */
-    appendText(text: string): void {
+    appendText(text: string) {
         this.buf.writeString(text)
     }
 
@@ -106,10 +106,10 @@ export class MemoryStream {
         return np
     }
 
-    flush(): void {
+    flush() {
     }
 
-    close(): void {
+    close() {
         this.closed = true
     }
 }

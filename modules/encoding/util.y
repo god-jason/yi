@@ -8,7 +8,7 @@
 // ============================================================================
 
 
-export function write_utf8(buf: Buffer, cp: int): void {
+export function write_utf8(buf: Buffer, cp: int) {
     if cp < 128 {
         buf.writeUint8(cp)
     } else if cp < 2048 {

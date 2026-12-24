@@ -101,7 +101,7 @@ export function md5_raw(data: byte[]): byte[] {
             var p = off + j * 4
             var wv = (m[p] & 255) + (m[p + 1] & 255) * 256 + (m[p + 2] & 255) * 65536 +
                      (m[p + 3] & 255) * 16777216
-            w.add(wv)
+            w.push(wv)
             j += 1
         }
         var a = a0

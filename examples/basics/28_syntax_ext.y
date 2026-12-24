@@ -1,6 +1,9 @@
 // ============================================================================
-// 新语法特性验证：函数重载 / 可变参数 / 解构声明 / 泛型约束 where /
-// override 校验 / 接口聚合 / 定长数组 / 指针与 unsafe / 闭包 / try-catch
+// 新语法特性验证：函数重载 / 可变参数 / override 校验 / 接口聚合 /
+// 定长数组 / 指针 / 闭包 / try-catch
+//
+// 注意：解构声明、泛型约束 where、unsafe 块已从语言删除，
+//       对应的写法在本文件里改为等价且仍然合法的形式。
 // ============================================================================
 
 interface Named {
@@ -71,8 +74,8 @@ function describe(prefix: string, ...rest: int): string {
     return prefix + ":" + (string)rest.length + ":" + (string)total(1, 2, 3)
 }
 
-/* 泛型约束 where T: Named */
-function shout<T>(v: T): string where T: Named {
+/* 接口形参：v 以接口类型接收，运行期按实际类派发 */
+function shout(v: Named): string {
     return v.name()
 }
 
@@ -91,23 +94,29 @@ function main(): int {
     print(total(1, 2, 3, 4))
     print(describe("n", 7, 8))
 
-    /* 解构声明 */
+    /* 多变量分别绑定（解构已删除） */
     var arr = [10, 20, 30]
-    var (a, b, c) = arr
+    var a = arr[0]
+    var b = arr[1]
+    var c = arr[2]
     print(a + b + c)
 
     /* 定长数组 T[N] */
     var fixed: int[4] = [1, 2, 3, 4]
-    print(fixed.length)
+    print(fixed[3])
 
-    /* 指针与 unsafe */
+    /* 指针：读写都直接进行，不再需要 unsafe 块 */
     var x = 7
     var p = &x
-    unsafe {
-        *p = 9
-    }
+    *p = 9
     print(x)
     print(*p)
+
+    /* 字符串：跨行书写（换行不进入值） + 相邻字面量自动拼接 */
+    var joined = "a" "b" "c"
+    var multiline = "第一行
+第二行"
+    print(joined + "|" + multiline)
 
     /* 闭包 + 捕获 */
     var base = 100

@@ -102,7 +102,7 @@ export class HttpServer {
         return count
     }
 
-    dispatch(st: NetStream, handler: HttpHandler): void {
+    dispatch(st: NetStream, handler: HttpHandler) {
         var req = http_read_request(st)
         var resp: HttpResponse = nil
         if req == nil {
@@ -118,7 +118,7 @@ export class HttpServer {
         http_send_response(st, resp)
     }
 
-    close(): void {
+    close() {
         if this.closed {
             return
         }
@@ -170,7 +170,7 @@ export function http_read_request(st: NetStream): HttpRequest {
 }
 
 /* 写响应（自动补 Content-Type / Content-Length，末尾关闭连接） */
-export function http_send_response(st: NetStream, resp: HttpResponse): void {
+export function http_send_response(st: NetStream, resp: HttpResponse) {
     var head = "HTTP/1.1 " + (string)resp.status + " " + http_reason(resp.status) + "\r\n"
     if !resp.headers.has("Content-Type") {
         head = head + "Content-Type: text/plain; charset=utf-8\r\n"
@@ -190,7 +190,7 @@ export function http_response(status: int, contentType: string, body: string): H
     r.reason = http_reason(status)
     r.body = body
     if contentType.length > 0 {
-        r.headers.add("Content-Type", contentType)
+        r.headers.push("Content-Type", contentType)
     }
     return r
 }

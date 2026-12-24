@@ -34,7 +34,7 @@ function decodeWith(dec: encoding.Decoder, text: string): string {
     return dec.name() + ":" + dec.decode(text)
 }
 
-function main(): void {
+function main() {
     /* --- 1) 注册表与内置编码器 */
     print("formats " + core.str_join(encoding.formats(), ","))
     var text = "YI 编码"

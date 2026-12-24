@@ -7,7 +7,7 @@ import "reflect"
 class User {
     var id: int = 0
     var name: string = ""
-    var score: float = 0.0
+    var score: float64 = 0.0
     var active: bool = false
     var tags: Vector<string> = []
 }
@@ -39,8 +39,8 @@ function main(): int {
     u.name = "yi"
     u.score = 9.5
     u.active = true
-    u.tags.add("lang")
-    u.tags.add("compiler")
+    u.tags.push("lang")
+    u.tags.push("compiler")
 
     print("has " + (string)reflect.meta_has(u))
     print("type " + reflect.meta_type_name(u))
@@ -82,8 +82,8 @@ function main(): int {
     /* Map / Set 字段编解码 */
     var env = new Env()
     env.name = "prod"
-    env.tags.add("web")
-    env.tags.add("edge")
+    env.tags.push("web")
+    env.tags.push("edge")
     env.limits["cpu"] = 4
     env.limits["mem"] = 16
     env.flags["debug"] = true

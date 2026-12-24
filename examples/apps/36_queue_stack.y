@@ -2,8 +2,8 @@
 class Stack {
     var items: Vector<int> = []
 
-    push(v: int): void {
-        this.items.add(v)
+    push(v: int) {
+        this.items.push(v)
     }
 
     pop(): int {
@@ -34,8 +34,8 @@ class Stack {
 class Queue {
     var items: Vector<int> = []
 
-    enqueue(v: int): void {
-        this.items.add(v)
+    enqueue(v: int) {
+        this.items.push(v)
     }
 
     dequeue(): int {
@@ -92,7 +92,7 @@ function balanced(text: string): bool {
     return st.isEmpty()
 }
 
-function main(): void {
+function main() {
     var s = new Stack()
     s.push(1)
     s.push(2)

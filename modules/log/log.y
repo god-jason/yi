@@ -42,11 +42,11 @@ export function level_name(lv: LogLevel): string {
 
 /* 日志器接口：实现这些方法即可被 set_default 接受 */
 export interface Logger {
-    debug(msg: string): void
-    info(msg: string): void
-    warn(msg: string): void
-    error(msg: string): void
-    setLevel(level: LogLevel): void
+    debug(msg: string)
+    info(msg: string)
+    warn(msg: string)
+    error(msg: string)
+    setLevel(level: LogLevel)
 }
 
 /* 默认实现：按级别过滤，输出到标准输出并保留最近若干条历史 */
@@ -62,7 +62,7 @@ export class DefaultLogger {
         this.entries = []
     }
 
-    setLevel(level: LogLevel): void {
+    setLevel(level: LogLevel) {
         this.level = level
     }
 
@@ -74,7 +74,7 @@ export class DefaultLogger {
         return (int)level >= (int)this.level
     }
 
-    write(level: LogLevel, msg: string): void {
+    write(level: LogLevel, msg: string) {
         if !this.enabled(level) {
             return
         }
@@ -83,22 +83,22 @@ export class DefaultLogger {
         if this.entries.length >= this.historyLimit {
             this.entries.remove(0)
         }
-        this.entries.add(line)
+        this.entries.push(line)
     }
 
-    debug(msg: string): void {
+    debug(msg: string) {
         this.write(LogLevel.DEBUG, msg)
     }
 
-    info(msg: string): void {
+    info(msg: string) {
         this.write(LogLevel.INFO, msg)
     }
 
-    warn(msg: string): void {
+    warn(msg: string) {
         this.write(LogLevel.WARN, msg)
     }
 
-    error(msg: string): void {
+    error(msg: string) {
         this.write(LogLevel.ERROR, msg)
     }
 
@@ -128,28 +128,28 @@ export function default_logger(): Logger {
 }
 
 /* 替换全局默认日志；传 nil 复位为内置 DefaultLogger */
-export function set_default(l: Logger): void {
+export function set_default(l: Logger) {
     g_default_logger = l
 }
 
-export function set_level(level: LogLevel): void {
+export function set_level(level: LogLevel) {
     default_logger().setLevel(level)
 }
 
 /* ------------------------------------------------------------ 变参入口 */
 
-export function debug(format: string, ...args: string): void {
+export function debug(format: string, ...args: string) {
     default_logger().debug(fmt.sprintf_va(format, args))
 }
 
-export function info(format: string, ...args: string): void {
+export function info(format: string, ...args: string) {
     default_logger().info(fmt.sprintf_va(format, args))
 }
 
-export function warn(format: string, ...args: string): void {
+export function warn(format: string, ...args: string) {
     default_logger().warn(fmt.sprintf_va(format, args))
 }
 
-export function error(format: string, ...args: string): void {
+export function error(format: string, ...args: string) {
     default_logger().error(fmt.sprintf_va(format, args))
 }

@@ -22,17 +22,13 @@ class TypeParser {
         this.cursor = cursor
     }
 
-    /* 类型名：标识符，可带 "包.类" 限定；void 作为关键字也允许。 */
+    /* 类型名：标识符，可带 "包.类" 限定（void 已从语言删除）。 */
     parseTypeName(): string {
         var token = this.cursor.current()
         if token == nil {
             return ""
         }
-        var is_name = token.tag == TokenTag.TtIdentifier
-        if token.isKeyword("void") {
-            is_name = true
-        }
-        if !is_name {
+        if token.tag != TokenTag.TtIdentifier {
             this.cursor.error("P0002", "期望类型名，实际是 " + token.describe())
             return ""
         }
@@ -57,7 +53,7 @@ class TypeParser {
             var function_type = new FunctionTypeRef(location, nil)
             if this.cursor.expectOperator("(", "函数类型参数列表") {
                 while !this.cursor.atEnd() && !this.cursor.checkOperator(")") {
-                    function_type.parameterTypes.add(this.parseType())
+                    function_type.parameterTypes.push(this.parseType())
                     if !this.cursor.matchOperator(",") {
                         break
                     }
@@ -67,7 +63,8 @@ class TypeParser {
             if this.cursor.matchOperator(":") {
                 function_type.returnType = this.parseType()
             } else {
-                function_type.returnType = new NamedTypeRef(location, "void")
+                /* 省略返回类型 = 无返回值 */
+                function_type.returnType = nil
             }
             return function_type
         }
@@ -85,7 +82,7 @@ class TypeParser {
         if this.cursor.checkOperator("<") {
             this.cursor.advance()
             while !this.cursor.atEnd() && !this.cursor.checkOperator(">") {
-                named.typeArguments.add(this.parseType())
+                named.typeArguments.push(this.parseType())
                 if !this.cursor.matchOperator(",") {
                     break
                 }
@@ -139,13 +136,13 @@ class TypeParser {
         if name == "uint" || name == "uint8" || name == "uint16" || name == "uint32" || name == "uint64" {
             return true
         }
-        if name == "isize" || name == "size_t" || name == "byte" {
+        if name == "byte" {
             return true
         }
-        if name == "float" || name == "float32" || name == "float64" || name == "double" {
+        if name == "float32" || name == "float64" {
             return true
         }
-        if name == "bool" || name == "string" || name == "String" || name == "any" || name == "void" {
+        if name == "bool" || name == "string" || name == "String" || name == "any" {
             return true
         }
         if name == "Vector" || name == "Map" || name == "Set" || name == "List" || name == "Buffer" {

@@ -37,10 +37,10 @@ class TodoList {
     var tasks: Vector<Task> = []
     var nextId: int = 1
 
-    add(title: string, priority: int): Task {
+    push(title: string, priority: int): Task {
         var t = new Task(this.nextId, title, priority)
         this.nextId += 1
-        this.tasks.add(t)
+        this.tasks.push(t)
         return t
     }
 
@@ -78,7 +78,7 @@ class TodoList {
         var out: Vector<Task> = []
         for t in this.tasks {
             if !t.done {
-                out.add(t)
+                out.push(t)
             }
         }
         return out
@@ -88,7 +88,7 @@ class TodoList {
     sortedByPriority(): Vector<Task> {
         var out: Vector<Task> = []
         for t in this.tasks {
-            out.add(t)
+            out.push(t)
         }
         var i = 0
         while i < out.length {
@@ -110,22 +110,22 @@ class TodoList {
         return out
     }
 
-    dump(label: string): void {
+    dump(label: string) {
         print(label + "（" + (string)this.tasks.length + " 项）")
         for t in this.sortedByPriority() {
             print("  " + t.text())
         }
     }
 
-    save(path: string): void {
+    save(path: string) {
         var lines: Vector<string> = []
         for t in this.tasks {
-            lines.add(t.serialize())
+            lines.push(t.serialize())
         }
         fs.write_lines(path, lines)
     }
 
-    load(path: string): void {
+    load(path: string) {
         this.tasks = []
         var lines = fs.read_lines(path)
         var maxId = 0
@@ -142,18 +142,18 @@ class TodoList {
             if id > maxId {
                 maxId = id
             }
-            this.tasks.add(t)
+            this.tasks.push(t)
         }
         this.nextId = maxId + 1
     }
 }
 
-function main(): void {
+function main() {
     var list = new TodoList()
-    list.add("写设计文档", 1)
-    list.add("实现解析器", 1)
-    list.add("补充测试", 2)
-    list.add("整理示例", 3)
+    list.push("写设计文档", 1)
+    list.push("实现解析器", 1)
+    list.push("补充测试", 2)
+    list.push("整理示例", 3)
     list.dump("初始")
 
     print("完成 #2 " + (string)list.complete(2))

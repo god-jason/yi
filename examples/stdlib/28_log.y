@@ -11,27 +11,27 @@ class MemoryLogger {
         this.lines = []
     }
 
-    setLevel(level: log.LogLevel): void {
+    setLevel(level: log.LogLevel) {
         this.level = level
     }
 
-    push(kind: string, msg: string): void {
-        this.lines.add(kind + "|" + msg)
+    push(kind: string, msg: string) {
+        this.lines.push(kind + "|" + msg)
     }
 
-    debug(msg: string): void {
+    debug(msg: string) {
         this.push("D", msg)
     }
 
-    info(msg: string): void {
+    info(msg: string) {
         this.push("I", msg)
     }
 
-    warn(msg: string): void {
+    warn(msg: string) {
         this.push("W", msg)
     }
 
-    error(msg: string): void {
+    error(msg: string) {
         this.push("E", msg)
     }
 
@@ -40,7 +40,7 @@ class MemoryLogger {
     }
 }
 
-function main(): void {
+function main() {
     /* --- 1) DefaultLogger：分级过滤 + 历史 */
     var logger = new DefaultLogger("演示", log.LogLevel.DEBUG)
     logger.debug("调试信息")

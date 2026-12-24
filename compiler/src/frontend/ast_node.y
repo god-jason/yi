@@ -41,7 +41,7 @@ function next_ast_node_id(): int {
 }
 
 /* 每个编译单元开始前重置，保证 nodeId 连续、下标表紧凑。 */
-function reset_ast_node_ids(): void {
+function reset_ast_node_ids() {
     g_ast_node_counter = 0
 }
 

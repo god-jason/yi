@@ -18,7 +18,11 @@ class TargetInfo {
     init(arch: string, platform: string) {
         this.arch = arch
         this.platform = platform
-        if arch == "x86" || arch == "arm" {
+        /* 32 位目标：x86 / arm（ARMv7-A32）/ arm7（ARMv4T）/ arm9（ARMv5TE）/
+         * m3（ARMv7-M Thumb-2）/ m4（ARMv7E-M Thumb-2）/ m0（ARMv6-M Thumb）/
+         * mips（mips32 r2，o32） */
+        if arch == "x86" || arch == "arm" || arch == "arm7" || arch == "arm9" ||
+           arch == "m3" || arch == "m4" || arch == "m0" || arch == "mips" {
             this.wordSize = 4
             this.headerSize = 20
         } else {
@@ -44,6 +48,22 @@ class TargetInfo {
             arch_name = "aarch64"
         } else if this.arch == "arm" {
             arch_name = "armv7"
+        } else if this.arch == "arm7" {
+            arch_name = "armv4t"
+        } else if this.arch == "arm9" {
+            arch_name = "armv5te"
+        } else if this.arch == "m4" {
+            arch_name = "thumbv7em"
+        } else if this.arch == "m3" {
+            arch_name = "thumbv7m"
+        } else if this.arch == "m0" {
+            arch_name = "thumbv6m"
+        } else if this.arch == "mips" {
+            arch_name = "mipsel"
+        } else if this.arch == "mips64" {
+            arch_name = "mips64el"
+        } else if this.arch == "loongarch" {
+            arch_name = "loongarch64"
         } else if this.arch == "riscv" {
             arch_name = "riscv64"
         }

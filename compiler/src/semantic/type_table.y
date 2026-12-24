@@ -29,12 +29,14 @@ class TypeTable {
         this.stringTypeValue = TypeInfo.stringType()
         this.voidTypeValue = TypeInfo.voidType()
         this.nilTypeValue = TypeInfo.nilType()
+        /* nil 的宽度是机器字长（指针宽度） */
+        this.nilTypeValue.width = word_size
         this.anyTypeValue = TypeInfo.anyType()
         this.registerPrimitives()
     }
 
-    /* 基本类型宽度表；与语言文档 2.2 一致（不随目标字长变化）。 */
-    registerPrimitives(): void {
+    /* 基本类型宽度表：固定宽度类型不随目标变化；`int`/`uint` 是机器字长。 */
+    registerPrimitives() {
         this.addPrimitive("bool", 1)
         this.addPrimitive("byte", 1)
         this.addPrimitive("int8", 1)
@@ -46,34 +48,18 @@ class TypeTable {
         this.addPrimitive("float32", 4)
         this.addPrimitive("int64", 8)
         this.addPrimitive("uint64", 8)
-        this.addPrimitive("int", 8)
-        this.addPrimitive("uint", 8)
-        this.addPrimitive("isize", 8)
-        this.addPrimitive("size_t", 8)
-        this.addPrimitive("float", 8)
+        this.addPrimitive("int", this.wordSize)
+        this.addPrimitive("uint", this.wordSize)
         this.addPrimitive("float64", 8)
-        this.addPrimitive("double", 8)
     }
 
-    addPrimitive(name: string, width: int): void {
+    addPrimitive(name: string, width: int) {
         this.primitiveTypes.set(name, TypeInfo.primitive(name, width))
     }
 
-    /* 别名归一：int64/uint64/isize/size_t 分别是 int/uint 的同义写法，
-     * 语义层统一成 int/uint，避免同一类型出现多种名字。 */
+    /* 类型名归一：isize/size_t/float/double 已从语言删除；
+     * int64 不再折叠成 int（32 位目标上两者宽度不同）。 */
     normalizePrimitiveName(name: string): string {
-        if name == "int64" || name == "isize" || name == "size_t" {
-            return "int"
-        }
-        if name == "uint64" {
-            return "uint"
-        }
-        if name == "float64" || name == "double" {
-            return "float"
-        }
-        if name == "int8" {
-            return "int8"
-        }
         return name
     }
 
@@ -168,7 +154,7 @@ class TypeTable {
         return this.compositeTypes.size() + this.primitiveTypes.size()
     }
 
-    clear(): void {
+    clear() {
         /* releaseAll：类型对象可能被大量节点结果共享，这里放下本表持有的那份引用 */
         this.primitiveTypes.releaseAll()
         this.compositeTypes.releaseAll()

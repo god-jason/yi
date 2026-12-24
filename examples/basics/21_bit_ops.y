@@ -13,7 +13,7 @@ function bitCount(v: int): int {
     return c
 }
 
-function main(): void {
+function main() {
     var flags = 0
     flags = flags | (1 << 0)
     flags = flags | (1 << 3)

@@ -59,7 +59,7 @@ export class TcpListener {
         return new NetStream(c)
     }
 
-    close(): void {
+    close() {
         if this.closed {
             return
         }
@@ -164,7 +164,7 @@ export class TCPClient {
         return net_stream_read_byte(this.st)
     }
 
-    close(): void {
+    close() {
         if this.st != nil {
             this.st.close()
         }

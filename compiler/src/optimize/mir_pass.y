@@ -36,12 +36,12 @@ class MirPassManager {
         this.lastReport = ""
     }
 
-    add(pass: MirPassBase): void {
-        this.passes.add(pass)
+    push(pass: MirPassBase) {
+        this.passes.push(pass)
     }
 
     /* 对一批函数运行全部 pass；每轮至少两次（第二轮吃第一轮产生的机会）。 */
-    runAll(functions: Vector<MirFunction>): void {
+    runAll(functions: Vector<MirFunction>) {
         if this.optLevel <= 0 {
             return
         }
@@ -123,13 +123,13 @@ function mir_has_side_effect(instr: MirInstr): bool {
 function mir_read_registers(instr: MirInstr): Vector<int> {
     var out: Vector<int> = []
     if instr.src1 >= 0 {
-        out.add(instr.src1)
+        out.push(instr.src1)
     }
     if instr.src2 >= 0 {
-        out.add(instr.src2)
+        out.push(instr.src2)
     }
     for argument in instr.arguments {
-        out.add(argument)
+        out.push(argument)
     }
     return out
 }
@@ -146,11 +146,11 @@ class MirConstantTable {
     var stamps: Map<int, int> = new Map<int, int>()
     var epoch: int = 1
 
-    clear(): void {
+    clear() {
         this.epoch += 1
     }
 
-    set(register: int, value: int): void {
+    set(register: int, value: int) {
         if register >= 0 {
             this.values.set(register, value)
             this.stamps.set(register, this.epoch)
@@ -171,7 +171,7 @@ class MirConstantTable {
         return 0
     }
 
-    forget(register: int): void {
+    forget(register: int) {
         if this.has(register) {
             this.stamps.set(register, 0)
         }

@@ -10,7 +10,7 @@
 //   build/yi.exe --target=x64-linux --emit=check -v examples/platform.y   （查看选中的文件）
 // ============================================================================
 
-function main(): void {
+function main() {
     print("当前平台：" + platform_name())
     print("路径分隔符：'" + platform_sep() + "'")
     print("平台特性：" + platform_feature())

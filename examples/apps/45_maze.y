@@ -24,7 +24,7 @@ class Maze {
         this.cells = core.arr_fill(rows * cols, 0)
     }
 
-    setWall(r: int, c: int): void {
+    setWall(r: int, c: int) {
         this.cells[r * this.cols + c] = 1
     }
 
@@ -39,7 +39,7 @@ class Maze {
     shortest(sr: int, sc: int, tr: int, tc: int): int {
         var dist = core.arr_fill(this.rows * this.cols, -1)
         var queue: Vector<Point> = []
-        queue.add(new Point(sr, sc))
+        queue.push(new Point(sr, sc))
         dist[sr * this.cols + sc] = 0
         var head = 0
         while head < queue.length {
@@ -61,13 +61,13 @@ class Maze {
                     continue
                 }
                 dist[nr * this.cols + nc] = base + 1
-                queue.add(new Point(nr, nc))
+                queue.push(new Point(nr, nc))
             }
         }
         return -1
     }
 
-    draw(start: Point, goal: Point): void {
+    draw(start: Point, goal: Point) {
         var r = 0
         while r < this.rows {
             var line = ""
@@ -90,7 +90,7 @@ class Maze {
     }
 }
 
-function main(): void {
+function main() {
     var m = new Maze(6, 8)
     // 竖墙与横墙，留出通道
     for r in 0..6 {

@@ -70,7 +70,7 @@ var RV_F3_REM: int
 var RV_F3_DOUBLE: int
 var RV_F3_BRANCH_NE: int
 
-function init(): void {
+function init() {
     RV_ZERO = 0
     RV_RA = 1
     RV_SP = 2
@@ -113,7 +113,7 @@ function init(): void {
     RV_F3_DIV = 4
 }
 
-function init(): void {
+function init() {
     RV_F3_REM = 6
     RV_F3_DOUBLE = 3
     RV_F3_BRANCH_NE = 1
@@ -127,7 +127,7 @@ class RiscvEncoder {
     }
 
     /* 发射一个 32 位指令字（小端） */
-    word(value: int): void {
+    word(value: int) {
         this.emitter.emitInt32(value)
     }
 
@@ -187,129 +187,129 @@ class RiscvEncoder {
 
     /* ------------------------------------------------------------ 整数运算 */
 
-    addiImm(rd: int, rs1: int, imm: int): void {
+    addiImm(rd: int, rs1: int, imm: int) {
         this.word(this.encodeI(imm, rs1, RV_F3_ADD_SUB, rd, RV_OP_IMM))
     }
 
-    addiwImm(rd: int, rs1: int, imm: int): void {
+    addiwImm(rd: int, rs1: int, imm: int) {
         this.word(this.encodeI(imm, rs1, RV_F3_ADD_SUB, rd, RV_OP_IMM32))
     }
 
-    addRegs(rd: int, rs1: int, rs2: int): void {
+    addRegs(rd: int, rs1: int, rs2: int) {
         this.word(this.encodeR(0, rs2, rs1, RV_F3_ADD_SUB, rd, RV_OP_REG))
     }
 
-    subRegs(rd: int, rs1: int, rs2: int): void {
+    subRegs(rd: int, rs1: int, rs2: int) {
         this.word(this.encodeR(0x20, rs2, rs1, RV_F3_ADD_SUB, rd, RV_OP_REG))
     }
 
     /* M 扩展：乘除取余 */
-    mulRegs(rd: int, rs1: int, rs2: int): void {
+    mulRegs(rd: int, rs1: int, rs2: int) {
         this.word(this.encodeR(1, rs2, rs1, RV_F3_ADD_SUB, rd, RV_OP_REG))
     }
 
-    divRegs(rd: int, rs1: int, rs2: int): void {
+    divRegs(rd: int, rs1: int, rs2: int) {
         this.word(this.encodeR(1, rs2, rs1, RV_F3_DIV, rd, RV_OP_REG))
     }
 
-    remRegs(rd: int, rs1: int, rs2: int): void {
+    remRegs(rd: int, rs1: int, rs2: int) {
         this.word(this.encodeR(1, rs2, rs1, RV_F3_REM, rd, RV_OP_REG))
     }
 
     /* 逻辑与移位 */
-    andRegs(rd: int, rs1: int, rs2: int): void {
+    andRegs(rd: int, rs1: int, rs2: int) {
         this.word(this.encodeR(0, rs2, rs1, RV_F3_AND, rd, RV_OP_REG))
     }
 
-    orRegs(rd: int, rs1: int, rs2: int): void {
+    orRegs(rd: int, rs1: int, rs2: int) {
         this.word(this.encodeR(0, rs2, rs1, RV_F3_OR, rd, RV_OP_REG))
     }
 
-    xorRegs(rd: int, rs1: int, rs2: int): void {
+    xorRegs(rd: int, rs1: int, rs2: int) {
         this.word(this.encodeR(0, rs2, rs1, RV_F3_XOR, rd, RV_OP_REG))
     }
 
-    sllRegs(rd: int, rs1: int, rs2: int): void {
+    sllRegs(rd: int, rs1: int, rs2: int) {
         this.word(this.encodeR(0, rs2, rs1, RV_F3_SLL, rd, RV_OP_REG))
     }
 
-    sraRegs(rd: int, rs1: int, rs2: int): void {
+    sraRegs(rd: int, rs1: int, rs2: int) {
         this.word(this.encodeR(0x20, rs2, rs1, RV_F3_SRA, rd, RV_OP_REG))
     }
 
-    sllImm(rd: int, rs1: int, shamt: int): void {
+    sllImm(rd: int, rs1: int, shamt: int) {
         this.word(this.encodeI(shamt & 63, rs1, RV_F3_SLL, rd, RV_OP_IMM))
     }
 
     /* 比较：结果为 0/1 */
-    sltRegs(rd: int, rs1: int, rs2: int): void {
+    sltRegs(rd: int, rs1: int, rs2: int) {
         this.word(this.encodeR(0, rs2, rs1, RV_F3_SLT, rd, RV_OP_REG))
     }
 
-    sltuRegs(rd: int, rs1: int, rs2: int): void {
+    sltuRegs(rd: int, rs1: int, rs2: int) {
         this.word(this.encodeR(0, rs2, rs1, RV_F3_SLTU, rd, RV_OP_REG))
     }
 
-    sltiuImm(rd: int, rs1: int, imm: int): void {
+    sltiuImm(rd: int, rs1: int, imm: int) {
         this.word(this.encodeI(imm, rs1, RV_F3_SLTU, rd, RV_OP_IMM))
     }
 
-    xoriImm(rd: int, rs1: int, imm: int): void {
+    xoriImm(rd: int, rs1: int, imm: int) {
         this.word(this.encodeI(imm, rs1, RV_F3_XOR, rd, RV_OP_IMM))
     }
 
-    oriImm(rd: int, rs1: int, imm: int): void {
+    oriImm(rd: int, rs1: int, imm: int) {
         this.word(this.encodeI(imm, rs1, RV_F3_OR, rd, RV_OP_IMM))
     }
 
-    andiImm(rd: int, rs1: int, imm: int): void {
+    andiImm(rd: int, rs1: int, imm: int) {
         this.word(this.encodeI(imm, rs1, RV_F3_AND, rd, RV_OP_IMM))
     }
 
     /* ------------------------------------------------------------ 访存 */
 
     /* ld rd, offset(rs1) */
-    loadDouble(rd: int, rs1: int, offset: int): void {
+    loadDouble(rd: int, rs1: int, offset: int) {
         this.word(this.encodeI(offset, rs1, RV_F3_DOUBLE, rd, RV_OP_LOAD))
     }
 
     /* sd rs2, offset(rs1) */
-    storeDouble(rs2: int, rs1: int, offset: int): void {
+    storeDouble(rs2: int, rs1: int, offset: int) {
         this.word(this.encodeS(offset, rs2, rs1, RV_F3_DOUBLE, RV_OP_STORE))
     }
 
     /* ------------------------------------------------------------ 控制流 */
 
-    luiImm(rd: int, imm20: int): void {
+    luiImm(rd: int, imm20: int) {
         this.word(this.encodeU(imm20, rd, RV_OP_LUI))
     }
 
-    auipcImm(rd: int, imm20: int): void {
+    auipcImm(rd: int, imm20: int) {
         this.word(this.encodeU(imm20, rd, RV_OP_AUIPC))
     }
 
     /* jalr rd, offset(rs1) */
-    jalrReg(rd: int, rs1: int, offset: int): void {
+    jalrReg(rd: int, rs1: int, offset: int) {
         this.word(this.encodeI(offset, rs1, RV_F3_ADD_SUB, rd, RV_OP_JALR))
     }
 
     /* ret = jalr zero, 0(ra) */
-    ret(): void {
+    ret() {
         this.jalrReg(RV_ZERO, RV_RA, 0)
     }
 
     /* ------------------------------------------------------------ 伪指令 */
 
-    moveReg(rd: int, rs: int): void {
+    moveReg(rd: int, rs: int) {
         this.addiImm(rd, rs, 0)
     }
 
-    negReg(rd: int, rs: int): void {
+    negReg(rd: int, rs: int) {
         this.subRegs(rd, RV_ZERO, rs)
     }
 
     /* 按位取反 = 与 -1 异或 */
-    notReg(rd: int, rs: int): void {
+    notReg(rd: int, rs: int) {
         this.xoriImm(rd, rs, -1)
     }
 
@@ -318,7 +318,7 @@ class RiscvEncoder {
      *   * 32 位有符号 → lui + addiw（addiw 会把结果截断并符号扩展到 64 位）；
      *   * 其余 → 从最高有效字节开始，逐字节"左移 8 位 + 或入下一字节"，
      *     位模式与目标常量完全一致（负数高位字节为 0xFF，同样正确）。 */
-    loadConst(rd: int, value: int): void {
+    loadConst(rd: int, value: int) {
         if value >= -2048 && value <= 2047 {
             this.addiImm(rd, RV_ZERO, value)
             return

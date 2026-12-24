@@ -28,6 +28,11 @@ output: ../bin/y2.exe
 modules:
   - runtime
 
+# 子目录隔离：compiler 自身跨层直接引用（前端/语义/MIR 互相裸名调用），
+# 迁移成"每层一个子模块 + 限定名"之前，这里保持单一命名空间。
+# 新工程默认就可以写 isolate: subdirs 获得严格隔离。
+isolate: none
+
 # 源文件按"层"组织；构建顺序不影响语义（YI 的声明收集与实现分离）。
 # 新增文件时在对应层下面追加，保持列表可读。
 sources:
@@ -76,28 +81,49 @@ sources:
   - src/optimize/mir_pass.y
   - src/optimize/pass_fold.y
   - src/optimize/pass_cleanup.y
-  # ---- 后端 ----
+  # ---- 后端：公共设施 ----
   - src/backend/byte_emitter.y
-  - src/backend/x64_encoder.y
-  - src/backend/arm_encoder.y
-  - src/backend/x86_encoder.y
-  - src/backend/import_table.y
   - src/backend/register_allocator.y
-  - src/backend/asm_assembler.y
   - src/backend/mir_codegen.y
-  - src/backend/x64_codegen.y
-  - src/backend/x86_codegen.y
-  - src/backend/coff32_writer.y
-  - src/backend/arm64_encoder.y
-  - src/backend/arm64_codegen.y
-  - src/backend/arm_codegen.y
-  - src/backend/riscv_encoder.y
-  - src/backend/riscv_codegen.y
+  # ---- 后端：x86（x86 / x64，Intel 风格汇编 + SIMD） ----
+  - src/backend/x86/x64_encoder.y
+  - src/backend/x86/x86_encoder.y
+  - src/backend/x86/import_table.y
+  - src/backend/x86/x64_codegen.y
+  - src/backend/x86/x86_codegen.y
+  - src/backend/x86/coff32_writer.y
+  - src/backend/x86/asm_assembler.y
+  - src/backend/x86/asm_x86_simd.y
+  # ---- 后端：arm（A32 / Thumb-2 / Thumb-1 / AArch64） ----
+  - src/backend/arm/arm_encoder.y
+  - src/backend/arm/thumb2_encoder.y
+  - src/backend/arm/thumb1_encoder.y
+  - src/backend/arm/arm64_encoder.y
+  - src/backend/arm/arm_codegen.y
+  - src/backend/arm/arm64_codegen.y
+  - src/backend/arm/asm_arm.y
+  - src/backend/arm/asm_thumb.y
+  - src/backend/arm/asm_thumb1.y
+  - src/backend/arm/asm_arm64.y
+  # ---- 后端：riscv（RV64IM + A） ----
+  - src/backend/riscv/riscv_encoder.y
+  - src/backend/riscv/riscv_codegen.y
+  - src/backend/riscv/asm_riscv.y
+  # ---- 后端：mips（mips32 r2 / mips64 r2，小端） ----
+  - src/backend/mips/mips_encoder.y
+  - src/backend/mips/mips_codegen.y
+  - src/backend/mips/asm_mips.y
+  # ---- 后端：loongarch（LA64） ----
+  - src/backend/loongarch/la64_encoder.y
+  - src/backend/loongarch/la64_codegen.y
+  - src/backend/loongarch/asm_loongarch.y
   # ---- 链接（目标文件写出） ----
   - src/linker/coff_writer.y
+  - src/linker/coff_linker.y
   - src/linker/pe_writer.y
   - src/linker/elf_object_writer.y
   - src/linker/elf_exec_writer.y
   # ---- 驱动 ----
   - src/driver/compiler_driver.y
+  - src/driver/ylib_bundle.y
   - src/driver/main.y

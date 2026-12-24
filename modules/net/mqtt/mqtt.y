@@ -246,7 +246,7 @@ export class MqttClient {
         return p != nil && p.typ == 208
     }
 
-    disconnect(): void {
+    disconnect() {
         if this.st == nil {
             return
         }

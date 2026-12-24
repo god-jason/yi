@@ -116,8 +116,8 @@ export function path_parent(p: string): string {
 /* 拆分：返回 [目录, 文件名] */
 export function path_split(p: string): Vector<string> {
     var out: Vector<string> = []
-    out.add(path_dir(p))
-    out.add(path_base(p))
+    out.push(path_dir(p))
+    out.push(path_base(p))
     return out
 }
 

@@ -79,11 +79,11 @@ export class BufferedReader {
         return this.inner.seek(offset, whence)
     }
 
-    flush(): void {
+    flush() {
         this.inner.flush()
     }
 
-    close(): void {
+    close() {
         if this.closed {
             return
         }
@@ -122,7 +122,7 @@ export class BufferedWriter {
         return n
     }
 
-    flush(): void {
+    flush() {
         if this.buf.length() <= 0 {
             return
         }
@@ -149,7 +149,7 @@ export class BufferedWriter {
         return this.inner.seek(offset, whence)
     }
 
-    close(): void {
+    close() {
         if this.closed {
             return
         }

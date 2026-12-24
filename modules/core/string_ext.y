@@ -122,21 +122,21 @@ export function str_count(s: string, sub: string): int {
 export function str_split_to(s: string, sep: string): Vector<string> {
     var out: Vector<string> = []
     if sep.length == 0 {
-        out.add(s)
+        out.push(s)
         return out
     }
     var start = 0
     var i = 0
     while i + sep.length <= s.length {
         if s.substring(i, sep.length) == sep {
-            out.add(s.substring(start, i - start))
+            out.push(s.substring(start, i - start))
             i += sep.length
             start = i
         } else {
             i += 1
         }
     }
-    out.add(s.substring(start, s.length - start))
+    out.push(s.substring(start, s.length - start))
     return out
 }
 
@@ -264,7 +264,7 @@ export function str_to_int(s: string): int {
     return strconv.atoi(s)
 }
 
-export function str_to_float(s: string): float {
+export function str_to_float(s: string): float64 {
     return strconv.parse_float(s)
 }
 

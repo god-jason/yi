@@ -12,7 +12,7 @@ var g_evt: sync.SyncEvent
 var g_server_ready: sync.SyncEvent
 var g_echo: string = ""
 
-function workerAdd(): void {
+function workerAdd() {
     var i = 0
     while i < 20000 {
         g_mtx.lock()
@@ -23,7 +23,7 @@ function workerAdd(): void {
     g_sem.post(1)
 }
 
-function serverThread(): void {
+function serverThread() {
     var srv = net.Net.listen(8899, 4)
     if srv < 0 {
         print("listen failed")
@@ -40,19 +40,19 @@ function serverThread(): void {
     net.Net.close(srv)
 }
 
-function main(): void {
+function main() {
     // --- 1) 互斥锁 + 4 个线程各加 20000 次
     g_mtx = new sync.Mutex()
     g_sem = new sync.Semaphore(0, 8)
     var hs: Vector<int> = []
     var t = 0
     while t < 4 {
-        var h = thread.Thread.start(function(): void { workerAdd() })
+        var h = thread.Thread.start(function() { workerAdd() })
         if h == 0 {
             print("thread start failed")
             return
         }
-        hs.add(h)
+        hs.push(h)
         t += 1
     }
     // 用信号量等 4 个线程都结束
@@ -81,7 +81,7 @@ function main(): void {
     // --- 3) 线程 + TCP 回环：服务端线程 accept，主线程收发
     net.Net.startup()
     g_server_ready = new sync.SyncEvent(false, false)
-    var sh = thread.Thread.start(function(): void { serverThread() })
+    var sh = thread.Thread.start(function() { serverThread() })
     if sh == 0 {
         print("server thread failed")
         return

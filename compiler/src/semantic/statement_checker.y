@@ -20,7 +20,7 @@ class StatementChecker {
         this.typeResolver = nil
     }
 
-    errorAt(node: AstNode, code: string, message: string): void {
+    errorAt(node: AstNode, code: string, message: string) {
         var line = 1
         var column = 1
         if node != nil && node.location != nil {
@@ -43,7 +43,7 @@ class StatementChecker {
     }
 
     /* 块：create_scope 为 true 时新建作用域（函数体由调用方先建好参数作用域）。 */
-    checkBlock(block: BlockStmt, create_scope: bool): void {
+    checkBlock(block: BlockStmt, create_scope: bool) {
         if block == nil {
             return
         }
@@ -58,7 +58,7 @@ class StatementChecker {
         }
     }
 
-    checkStatement(statement: StmtNode): void {
+    checkStatement(statement: StmtNode) {
         if statement == nil {
             return
         }
@@ -137,7 +137,7 @@ class StatementChecker {
     }
 
     /* 局部变量声明 */
-    checkVarDeclaration(statement: VarDeclStmt): void {
+    checkVarDeclaration(statement: VarDeclStmt) {
         var declared_type: TypeInfo = nil
         if statement.declaredType != nil {
             var empty: Map<string, TypeInfo> = this.context.typeParameters
@@ -146,6 +146,11 @@ class StatementChecker {
         var initializer_type: TypeInfo = nil
         if statement.initializer != nil {
             initializer_type = this.expressions.checkExpression(statement.initializer, declared_type)
+            /* 多返回值不是一等值：单变量接收要写多变量绑定 */
+            if this.isMultiReturnCall(statement.initializer) {
+                this.errorAt(statement.initializer, "S0090",
+                             "多返回值不能赋给单个变量，请写 var a, b = f()")
+            }
         }
         var final_type = declared_type
         if final_type == nil {
@@ -183,16 +188,86 @@ class StatementChecker {
         return symbol
     }
 
-    /* 解构声明：var (a, b) = expr */
-    checkTupleVarDeclaration(statement: TupleVarDeclStmt): void {
-        var tuple_type = this.expressions.checkExpression(statement.initializer, nil)
-        var element_type = this.unwrapElementType(tuple_type)
+    /* 多变量绑定：var a, b = f()（解构语法已删除，右值必须是多返回值调用） */
+    checkTupleVarDeclaration(statement: TupleVarDeclStmt) {
+        var initializer_type = this.anyType()
+        if statement.initializer != nil {
+            initializer_type = this.expressions.checkExpression(statement.initializer, nil)
+        }
+        var return_types = this.multiReturnTypesOf(statement.initializer)
+        var declared_types: Vector<TypeInfo> = []
+        for name_type in statement.nameTypes {
+            /* 没有写类型标注的位置留 nil（与"标注了类型"区分开） */
+            if name_type == nil {
+                declared_types.push(nil)
+                continue
+            }
+            var empty: Map<string, TypeInfo> = this.context.typeParameters
+            declared_types.push(this.typeResolver.resolveTypeRef(name_type, empty))
+        }
+        if return_types == nil || return_types.length != statement.names.length {
+            this.errorAt(statement, "S0086", "多变量绑定需要返回 " + (string)statement.names.length +
+                         " 个值的函数调用（解构语法已删除）")
+            return_types = []
+            var fill = 0
+            while fill < statement.names.length {
+                return_types.push(initializer_type)
+                fill += 1
+            }
+        }
         var symbols: Vector<Symbol> = []
-        for name in statement.names {
-            symbols.add(this.defineLocal(name, element_type, true, false, statement, 0))
+        var index = 0
+        while index < statement.names.length {
+            var variable_type = return_types[index]
+            if index < declared_types.length && declared_types[index] != nil {
+                if !declared_types[index].isAssignableFrom(variable_type) {
+                    this.errorAt(statement, "S0083", "无法把 '" + variable_type.name +
+                                 "' 赋给 '" + declared_types[index].name + "'")
+                }
+                variable_type = declared_types[index]
+            }
+            /* `_` 表示丢弃该返回值：只留一个占位符号，不进入作用域 */
+            if statement.names[index] == "_" {
+                var discarded = new Symbol("_", SymbolKind.SkLocal)
+                discarded.type = variable_type
+                symbols.push(discarded)
+            } else {
+                symbols.push(this.defineLocal(statement.names[index], variable_type, true, false,
+                                              statement, 0))
+            }
+            index += 1
         }
         /* MIR 阶段要按顺序给每个名字分配 vreg：把符号列表挂在语句节点上 */
         this.context.tupleSymbols.set(statement.nodeId, symbols)
+    }
+
+    /* 该表达式是否是多返回值函数调用（多返回值不是一等值）。 */
+    isMultiReturnCall(expression: ExprNode): bool {
+        if expression == nil || !(expression is CallExpr) {
+            return false
+        }
+        var call = expression as CallExpr
+        var callee_symbol = this.context.nodeSymbol(call.callee.nodeId)
+        if callee_symbol == nil || callee_symbol.type == nil {
+            return false
+        }
+        return callee_symbol.type.isMultiReturn()
+    }
+
+    /* 右值调用的全部返回类型；不是多返回值调用时返回 nil。 */
+    multiReturnTypesOf(initializer: ExprNode): Vector<TypeInfo> {
+        if initializer == nil || !(initializer is CallExpr) {
+            return nil
+        }
+        var call = initializer as CallExpr
+        var callee_symbol = this.context.nodeSymbol(call.callee.nodeId)
+        if callee_symbol == nil || callee_symbol.type == nil {
+            return nil
+        }
+        if !callee_symbol.type.isMultiReturn() {
+            return nil
+        }
+        return callee_symbol.type.allReturnTypes()
     }
 
     /* 容器/数组/字符串的元素类型；无法确定时返回 any。 */
@@ -214,7 +289,7 @@ class StatementChecker {
         return this.anyType()
     }
 
-    checkIf(statement: IfStmt): void {
+    checkIf(statement: IfStmt) {
         var condition_type = this.expressions.checkExpression(statement.condition, nil)
         if !condition_type.isBool() && !condition_type.isAny() {
             this.errorAt(statement.condition, "S0085", "if 条件必须是布尔表达式")
@@ -229,7 +304,7 @@ class StatementChecker {
         }
     }
 
-    checkWhile(statement: WhileStmt): void {
+    checkWhile(statement: WhileStmt) {
         var condition_type = this.expressions.checkExpression(statement.condition, nil)
         if !condition_type.isBool() && !condition_type.isAny() {
             this.errorAt(statement.condition, "S0086", "while 条件必须是布尔表达式")
@@ -239,7 +314,7 @@ class StatementChecker {
         this.context.loopDepth -= 1
     }
 
-    checkFor(statement: ForStmt): void {
+    checkFor(statement: ForStmt) {
         this.context.pushScope()
         if statement.initializer != nil {
             this.checkStatement(statement.initializer)
@@ -259,7 +334,7 @@ class StatementChecker {
         this.context.popScope()
     }
 
-    checkForeach(statement: ForeachStmt): void {
+    checkForeach(statement: ForeachStmt) {
         var iterable_type = this.expressions.checkExpression(statement.iterable, nil)
         var key_type = this.anyType()
         var value_type = this.anyType()
@@ -300,7 +375,7 @@ class StatementChecker {
         this.context.popScope()
     }
 
-    checkSwitch(statement: SwitchStmt): void {
+    checkSwitch(statement: SwitchStmt) {
         var subject_type = this.expressions.checkExpression(statement.subject, nil)
         if !subject_type.isInteger() && !subject_type.isStringType() && !subject_type.isAny() {
             this.errorAt(statement, "S0089", "switch 只能是整数或字符串")
@@ -321,8 +396,37 @@ class StatementChecker {
         }
     }
 
-    checkReturn(statement: ReturnStmt): void {
+    checkReturn(statement: ReturnStmt) {
         var expected_type = this.context.currentReturnType
+        /* 多返回值函数：返回个数必须与声明一致（`: (T1, T2)` → return a, b） */
+        var declared_extra_returns = this.context.currentExtraReturnTypes
+        if declared_extra_returns.length > 0 &&
+           statement.values.length != declared_extra_returns.length + 1 {
+            this.errorAt(statement, "S0095", "函数声明了 " +
+                         (string)(declared_extra_returns.length + 1) + " 个返回值，实际返回 " +
+                         (string)statement.values.length + " 个")
+        }
+        /* 多返回值：return a, b（按位置对声明 `: (T1, T2)` 校验） */
+        if statement.values.length > 1 {
+            var expected_extras = declared_extra_returns
+            var position = 0
+            for value_expression in statement.values {
+                var target_type: TypeInfo = nil
+                if position == 0 {
+                    target_type = expected_type
+                } else if position - 1 < expected_extras.length {
+                    target_type = expected_extras[position - 1]
+                }
+                var position_type = this.expressions.checkExpression(value_expression, target_type)
+                if target_type != nil && !target_type.isAssignableFrom(position_type) {
+                    this.errorAt(value_expression, "S0093", "第 " + (string)(position + 1) +
+                                 " 个返回值类型 '" + position_type.name + "' 与声明 '" +
+                                 target_type.name + "' 不兼容")
+                }
+                position += 1
+            }
+            return
+        }
         if statement.value == nil {
             if expected_type != nil && !expected_type.isVoid() {
                 this.errorAt(statement, "S0091", "函数需要返回 '" + expected_type.name + "'，实际没有返回值")
@@ -330,6 +434,9 @@ class StatementChecker {
             return
         }
         var value_type = this.expressions.checkExpression(statement.value, expected_type)
+        if this.isMultiReturnCall(statement.value) {
+            this.errorAt(statement.value, "S0090", "多返回值需要写 return a, b 与声明列表对应")
+        }
         if expected_type == nil || expected_type.isVoid() {
             this.errorAt(statement, "S0092", "void 函数不能返回值")
             return
@@ -340,7 +447,7 @@ class StatementChecker {
         }
     }
 
-    checkTry(statement: TryStmt): void {
+    checkTry(statement: TryStmt) {
         this.checkBlock(statement.tryBody, true)
         for catch_clause in statement.catches {
             this.context.pushScope()
@@ -365,7 +472,7 @@ class StatementChecker {
         }
     }
 
-    checkUsing(statement: UsingStmt): void {
+    checkUsing(statement: UsingStmt) {
         /* `using r = expr`（省略块）：资源变量属于所在作用域，
          * 由作用域退出时的清理负责释放；`using r = expr { ... }` 才另开作用域。 */
         if statement.body == nil {
@@ -379,7 +486,7 @@ class StatementChecker {
     }
 
     /* 函数/方法体检查：先建立参数作用域，并设置返回类型上下文。 */
-    checkFunctionBody(symbol: Symbol, declaration: FunctionDeclNode): void {
+    checkFunctionBody(symbol: Symbol, declaration: FunctionDeclNode) {
         if declaration == nil || declaration.body == nil {
             return
         }
@@ -394,7 +501,7 @@ class StatementChecker {
                 var vector_class = this.context.findClass("Vector")
                 if vector_class != nil {
                     var element_types: Vector<TypeInfo> = []
-                    element_types.add(parameter_type)
+                    element_types.push(parameter_type)
                     parameter_type = this.context.types.classType(vector_class, element_types)
                 }
             }
@@ -410,13 +517,18 @@ class StatementChecker {
             this.context.setNodeSymbol(parameter.nodeId, parameter_symbol)
         }
         var saved_return_type = this.context.currentReturnType
+        var saved_extra_returns = this.context.currentExtraReturnTypes
         var return_type = this.voidType()
+        var extra_return_types: Vector<TypeInfo> = []
         if symbol != nil && symbol.type != nil && symbol.type.returnType != nil {
             return_type = symbol.type.returnType
+            extra_return_types = symbol.type.extraReturnTypes
         }
         this.context.currentReturnType = return_type
+        this.context.currentExtraReturnTypes = extra_return_types
         this.checkBlock(declaration.body, false)
         this.context.currentReturnType = saved_return_type
+        this.context.currentExtraReturnTypes = saved_extra_returns
         this.context.popScope()
     }
 }

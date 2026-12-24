@@ -33,7 +33,7 @@ function earlyReturn(n: int): int {
     return 0
 }
 
-function weakDemo(): void {
+function weakDemo() {
     var owner = new Res("owner")
     weak var w = owner
     print("weak -> " + w.name)

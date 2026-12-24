@@ -15,7 +15,7 @@
 
 /* 打开字段回收开关。由编译器（YI 自身生成的二进制）在 main 入口调用：
  * 描述符带 +72 字段回收表时才能安全启用，否则会按错误的偏移去释放字段。 */
-export function rt_enable_field_release(): void {
+export function rt_enable_field_release() {
     if g_field_rel_on < 0 {
         /* 该产物没有字段回收表（见 rt_disable_field_release），保持关闭 */
         return
@@ -26,12 +26,12 @@ export function rt_enable_field_release(): void {
 /* 关闭字段回收：y2 生成的二进制里对象头 [0] 是类 id 哈希而不是类型描述符指针，
  * 读 +72 的字段回收表会解引用一个非法地址。所以 y2 的入口桩在 main 之前调它，
  * 把开关钉成"永不打开"（-1），main 里的 rt_enable_field_release 会直接返回。 */
-export function rt_disable_field_release(): void {
+export function rt_disable_field_release() {
     g_field_rel_on = -1
 }
 
 /* 引用计数保留：rc++（rc <= 0 视为静态/常量对象，不计数） */
-export function rt_retain(o: int): void {
+export function rt_retain(o: int) {
     if !rt_is_obj(o) {
         return
     }
@@ -43,7 +43,7 @@ export function rt_retain(o: int): void {
 }
 
 /* 引用计数释放：rc--；归零后交给 rt_destroy 回收 */
-export function rt_release(o: int): void {
+export function rt_release(o: int) {
     if o == 0 {
         return
     }
@@ -81,7 +81,7 @@ export var g_field_rel_on: int = 0
  * 用户类保持 0，此时只回收对象块本身 —— 不会把普通字段当成容器字段去释放。
  * 注意不能用 +24 的 kind 字段判断：用户类（如编译器的 CoffSym kind=4）
  * 也可能有同名同值的第一个字段，会被误判成容器。 */
-function rt_destroy(o: int): void {
+function rt_destroy(o: int) {
     g_arc_destroy += 1
     var kind = *((Ptr<int>)((int)o + Off.Flags))
     var d = 0

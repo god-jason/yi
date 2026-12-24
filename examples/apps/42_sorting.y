@@ -67,19 +67,19 @@ function mergeSorted(a: Vector<int>, b: Vector<int>): Vector<int> {
     var j = 0
     while i < a.length && j < b.length {
         if a[i] <= b[j] {
-            out.add(a[i])
+            out.push(a[i])
             i += 1
         } else {
-            out.add(b[j])
+            out.push(b[j])
             j += 1
         }
     }
     while i < a.length {
-        out.add(a[i])
+        out.push(a[i])
         i += 1
     }
     while j < b.length {
-        out.add(b[j])
+        out.push(b[j])
         j += 1
     }
     return out
@@ -105,25 +105,25 @@ function quickSort(xs: Vector<int>): Vector<int> {
     var more: Vector<int> = []
     for v in xs {
         if v < pivot {
-            less.add(v)
+            less.push(v)
         } else if v > pivot {
-            more.add(v)
+            more.push(v)
         } else {
-            equal.add(v)
+            equal.push(v)
         }
     }
     var out = quickSort(less)
     for v in equal {
-        out.add(v)
+        out.push(v)
     }
     var tail = quickSort(more)
     for v in tail {
-        out.add(v)
+        out.push(v)
     }
     return out
 }
 
-function main(): void {
+function main() {
     var xs: Vector<int> = [9, 4, 7, 4, 1, 8, 2, 6, 5, 3, 0]
     print("原始   " + core.arr_join_ints(xs, ","))
     print("冒泡   " + core.arr_join_ints(bubbleSort(xs), ","))

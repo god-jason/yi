@@ -3,7 +3,7 @@
 
 import "time"
 
-function main(): void {
+function main() {
     var now = time.now_ms()
     print("now > 0 " + (string)(now > 0))
     print("date " + time.format_full(now).length)

@@ -82,9 +82,12 @@ enum ArmShift: int {
 
 enum ArmReloc: int {
     RelocAbs32 = 2,
+    RelocThumbCall = 10,
     RelocCall = 28,
     RelocMovw = 43,
-    RelocMovt = 44
+    RelocMovt = 44,
+    RelocThumbMovw = 47,
+    RelocThumbMovt = 48
 }
 
 /* ---------------------------------------------------------------- 节索引 */
@@ -127,14 +130,39 @@ enum ArmSymbolInfo: int {
 
 /* 待处理的重定位种类 */
 enum ArmFixupKind: int {
-    /* 函数内分支：发码后回填 imm24，不产生 ELF 重定位 */
+    /* 函数内分支：发码后回填 imm24（A32）/ imm10+imm11（Thumb-2），不产生 ELF 重定位 */
     AfkBranch = 0,
     /* bl 函数/外部符号 → R_ARM_CALL */
     AfkCall = 1,
     /* movw 取地址低 16 位 → R_ARM_MOVW_ABS_NC */
     AfkMovw = 2,
     /* movt 取地址高 16 位 → R_ARM_MOVT_ABS */
-    AfkMovt = 3
+    AfkMovt = 3,
+    /* Thumb-2 的 bl → R_ARM_THM_CALL */
+    AfkThumbCall = 4,
+    /* Thumb-2 的 movw → R_ARM_THM_MOVW_ABS_NC */
+    AfkThumbMovw = 5,
+    /* Thumb-2 的 movt → R_ARM_THM_MOVT_ABS */
+    AfkThumbMovt = 6,
+    /* A32 文字池装载（函数末尾统一发数据，不发重定位） */
+    AfkLiteral = 7,
+    /* 文字池里指向 .rodata 标签的地址字 → R_ARM_ABS32 */
+    AfkAbs32 = 8
+}
+
+/* 一条待落进文字池的 32 位常量（ARMv4T/ARMv5TE 没有 movw/movt）。
+ * symbol 非空表示这个池子里的字是"符号地址"，落盘时登记 R_ARM_ABS32。 */
+class ArmLiteral {
+    /* ldr 指令在 .text 内的字节偏移 */
+    var position: int = 0
+    var value: int = 0
+    var symbol: string = ""
+
+    init(position: int, value: int, symbol: string) {
+        this.position = position
+        this.value = value
+        this.symbol = symbol
+    }
 }
 
 /* 一条待解析引用：位置 + 种类 + 目标名字 */
@@ -172,11 +200,34 @@ function arm_relocation_type(kind: int): int {
     if kind == ArmFixupKind.AfkMovt {
         return ArmReloc.RelocMovt
     }
+    if kind == ArmFixupKind.AfkThumbCall {
+        return ArmReloc.RelocThumbCall
+    }
+    if kind == ArmFixupKind.AfkThumbMovw {
+        return ArmReloc.RelocThumbMovw
+    }
+    if kind == ArmFixupKind.AfkThumbMovt {
+        return ArmReloc.RelocThumbMovt
+    }
+    if kind == ArmFixupKind.AfkAbs32 {
+        return ArmReloc.RelocAbs32
+    }
     return ArmReloc.RelocAbs32
 }
 
+/* 只在本目标文件内部解析的重定位种类（不发进 .rel.text） */
+function arm_fixup_is_local(kind: int): bool {
+    return kind == ArmFixupKind.AfkBranch || kind == ArmFixupKind.AfkLiteral
+}
+
+/* 该 cpu 变体是否只有 Thumb 状态（Cortex-M 系列：m3 / m4 / m0）。
+ * 函数符号 st_value 的低位、可执行文件入口地址、_start 桩都要按它区分。 */
+function arm_cpu_is_thumb(cpu: string): bool {
+    return cpu == "m3" || cpu == "m4" || cpu == "m0"
+}
+
 /* 往缓冲区追加一段 ASCII（ELF 的符号名 / 节名都是字节串） */
-function arm_append_ascii(buffer: Buffer, text: string): void {
+function arm_append_ascii(buffer: Buffer, text: string) {
     var index = 0
     while index < text.length {
         buffer.writeUint8(text.charCodeAt(index) & 255)
@@ -197,10 +248,43 @@ function arm_append_name(buffer: Buffer, text: string): int {
 class ArmEncoder {
     var emitter: ByteEmitter
     var fixups: Vector<ArmFixup>
+    /* cpu 变体：arm（ARMv7-A32）/ arm7（ARMv4T）/ arm9（ARMv5TE）/
+     * m3（ARMv7-M Thumb-2）/ m4（ARMv7E-M Thumb-2）/ m0（ARMv6-M Thumb-1） */
+    var cpu: string
+    /* 文字池：ARMv4T / ARMv5TE 没有 movw/movt，32 位常量先 ldr 后统一发数据 */
+    var literals: Vector<ArmLiteral>
+    /* 软件除法的 bl 调用点（ARMv4T/ARMv5TE 没有 sdiv，也没有 libgcc 时用内联助手） */
+    var softDivCalls: Vector<int>
+    /* 分支位移超出编码范围（只有 Thumb-1 会触发：±2KB），非 0 时由代码生成器报错 */
+    var truncatedBranches: int
 
-    init(emitter: ByteEmitter) {
+    init(emitter: ByteEmitter, cpu: string) {
         this.emitter = emitter
         this.fixups = []
+        this.cpu = cpu
+        this.literals = []
+        this.softDivCalls = []
+        this.truncatedBranches = 0
+    }
+
+    /* 是否有 MOVW/MOVT（ARMv6T2 起才有） */
+    supportsMovWide(): bool {
+        return this.cpu == "arm"
+    }
+
+    /* 是否有硬件整数除法 SDIV/UDIV（ARMv7-A 的整数除法扩展） */
+    supportsHardwareDivide(): bool {
+        return this.cpu == "arm"
+    }
+
+    /* 文字池是否可用（Thumb-2 有 movw/movt，不需要文字池） */
+    usesLiteralPool(): bool {
+        return !this.supportsMovWide()
+    }
+
+    /* 每个函数开始前调用：编码器可以在这里记录与函数相关的状态。
+     * Thumb-1 用它记住帧大小（槽位要换算成 sp 相对寻址），A32/Thumb-2 不用。 */
+    beginFunction(frame: int) {
     }
 
     position(): int {
@@ -208,18 +292,20 @@ class ArmEncoder {
     }
 
     /* 发一条 32 位指令字（小端） */
-    emitWord(value: int): void {
+    emitWord(value: int) {
         this.emitter.emitInt32(value & 0xFFFFFFFF)
     }
 
     /* ------------------------------------------------------------ 立即数 */
 
-    /* 8 位立即数 + 偶数位移的编码；不可编码返回 -1 */
+    /* 8 位立即数 + 偶数位移的编码；不可编码返回 -1。
+     * 编码还原关系是 imm32 = imm8 ROR (2*rotation)，反解时要把值先左旋回来
+     * （等价于 ROR 32-2*rotation）。 */
     encodeImmediate(value: int): int {
         var raw = value & 0xFFFFFFFF
         var rotation = 0
         while rotation < 16 {
-            var candidate = arm_rotate_right_32(raw, rotation * 2)
+            var candidate = arm_rotate_right_32(raw, (32 - rotation * 2) & 31)
             if candidate <= 255 {
                 return (rotation << 8) | candidate
             }
@@ -232,7 +318,7 @@ class ArmEncoder {
 
     /* 数据运算（寄存器形式）：opcode Rd = Rn op Rm */
     dataRegister(condition: int, opcode: int, set_flags: bool, rn: int,
-                 rd: int, rm: int): void {
+                 rd: int, rm: int) {
         var word = (condition << 28) | (opcode << 21) | (rn << 16) | (rd << 12) | (rm & 15)
         if set_flags {
             word = word | (1 << 20)
@@ -257,15 +343,38 @@ class ArmEncoder {
     }
 
     /* mov Rd, #imm（不可编码时退化成 movw/movt） */
-    movImmediate(rd: int, value: int): void {
+    movImmediate(rd: int, value: int) {
         if this.dataImmediate(ArmCondition.CondAl, ArmOpcode.OpMov, false, 0, rd, value) {
             return
         }
         this.movUnsigned(rd, value)
     }
 
-    /* movw + movt：任意 32 位常数（负值同样按补码拆分） */
-    movUnsigned(rd: int, value: int): void {
+    /* 条件置值：rd = condition ? value : 0（调用方已经先把 rd 清 0）。
+     * A32 直接用条件执行的 mov；Thumb-1 没有条件执行，由编码器改写成短跳转。 */
+    movImmediateIf(condition: int, rd: int, value: int) {
+        this.dataImmediate(condition, ArmOpcode.OpMov, false, 0, rd, value)
+    }
+
+    /* rd = condition ? 1 : 0（比较结果落地）。
+     * 这里不能先 mov rd,#0 再条件置 1：Thumb-1 的 movs 会改标志位，
+     * 把前面 cmp 的结果冲掉，所以 Thumb-1 在编码器里改写成两条跳转。 */
+    setZeroOne(condition: int, rd: int) {
+        this.movImmediate(rd, 0)
+        this.movImmediateIf(condition, rd, 1)
+    }
+
+    /* movw + movt：任意 32 位常数（负值同样按补码拆分）。 */
+    movUnsigned(rd: int, value: int) {
+        /* 能进数据运算立即数的常量（小整数 / 0xXY00XY00 这类）优先用一条 mov */
+        if this.dataImmediate(ArmCondition.CondAl, ArmOpcode.OpMov, false, 0, rd, value) {
+            return
+        }
+        if this.usesLiteralPool() {
+            this.literals.push(new ArmLiteral(this.position(), value, ""))
+            this.emitWord(0xE59F0000 | ((rd & 15) << 12))
+            return
+        }
         var low = value & 0xFFFF
         var high = (value >> 16) & 0xFFFF
         this.movwImmediate(rd, low)
@@ -274,25 +383,63 @@ class ArmEncoder {
         }
     }
 
+    /* 取符号地址（字符串常量 / 全局变量）：
+     *   * 有 movw/movt：movw+movt 两条指令 + 两条重定位；
+     *   * 没有（ARMv4T/ARMv5TE）：ldr Rd, [pc, #off]，池子里的字登记 R_ARM_ABS32。 */
+    loadSymbolAddress(rd: int, symbol: string) {
+        if this.supportsMovWide() {
+            this.movwSymbol(rd, symbol)
+            this.movtSymbol(rd, symbol)
+            return
+        }
+        this.literals.push(new ArmLiteral(this.position(), 0, symbol))
+        this.emitWord(0xE59F0000 | ((rd & 15) << 12))
+    }
+
+    /* 把本函数登记的常量落到文字池里，并回填每条 ldr 的 imm12。
+     * 调用点在函数末尾（尾声之后），因此池子永远不会被顺序执行到。 */
+    flushLiteralPool() {
+        if this.literals.length == 0 {
+            return
+        }
+        var pool_start = this.position()
+        var index = 0
+        while index < this.literals.length {
+            var item = this.literals[index]
+            var pool_offset = pool_start + 4 * index - (item.position + 8)
+            var word = this.emitter.buffer.getUint32(item.position)
+            this.emitter.buffer.setUint32(item.position,
+                                         (word & 0xFFFFF000) | (pool_offset & 0xFFF))
+            /* 符号地址：池子里的字先写 0，落盘时由 R_ARM_ABS32 填最终地址 */
+            if item.symbol.length > 0 {
+                this.fixups.push(new ArmFixup(this.position(), ArmFixupKind.AfkAbs32,
+                                              item.symbol))
+            }
+            this.emitWord(item.value & 0xFFFFFFFF)
+            index += 1
+        }
+        this.literals = []
+    }
+
     /* movw Rd, #imm16：写低半字，同时清零高半字 */
-    movwImmediate(rd: int, value: int): void {
+    movwImmediate(rd: int, value: int) {
         var imm = value & 0xFFFF
         this.emitWord(0xE3000000 | ((imm & 0xF000) << 4) | ((rd & 15) << 12) | (imm & 0x0FFF))
     }
 
     /* movt Rd, #imm16：只改写高半字 */
-    movtImmediate(rd: int, value: int): void {
+    movtImmediate(rd: int, value: int) {
         var imm = value & 0xFFFF
         this.emitWord(0xE3400000 | ((imm & 0xF000) << 4) | ((rd & 15) << 12) | (imm & 0x0FFF))
     }
 
     /* mov Rd, Rm */
-    movRegister(rd: int, rm: int): void {
+    movRegister(rd: int, rm: int) {
         this.dataRegister(ArmCondition.CondAl, ArmOpcode.OpMov, false, 0, rd, rm)
     }
 
     /* add Rd, Rn, #imm */
-    addImmediate(rd: int, rn: int, value: int): void {
+    addImmediate(rd: int, rn: int, value: int) {
         if this.dataImmediate(ArmCondition.CondAl, ArmOpcode.OpAdd, false, rn, rd, value) {
             return
         }
@@ -302,7 +449,7 @@ class ArmEncoder {
     }
 
     /* sub Rd, Rn, #imm */
-    subtractImmediate(rd: int, rn: int, value: int): void {
+    subtractImmediate(rd: int, rn: int, value: int) {
         if this.dataImmediate(ArmCondition.CondAl, ArmOpcode.OpSub, false, rn, rd, value) {
             return
         }
@@ -312,48 +459,71 @@ class ArmEncoder {
     }
 
     /* rsb Rd, Rn, #0（取负） */
-    negateRegister(rd: int, rn: int): void {
+    negateRegister(rd: int, rn: int) {
         this.dataImmediate(ArmCondition.CondAl, ArmOpcode.OpRsb, false, rn, rd, 0)
     }
 
     /* mvn Rd, Rm（按位取反） */
-    complementRegister(rd: int, rm: int): void {
+    complementRegister(rd: int, rm: int) {
         this.dataRegister(ArmCondition.CondAl, ArmOpcode.OpMvn, false, 0, rd, rm)
     }
 
     /* 加法 / 减法 / 逻辑运算（寄存器形式） */
-    addRegisters(rd: int, rn: int, rm: int): void {
+    addRegisters(rd: int, rn: int, rm: int) {
         this.dataRegister(ArmCondition.CondAl, ArmOpcode.OpAdd, false, rn, rd, rm)
     }
 
-    subtractRegisters(rd: int, rn: int, rm: int): void {
+    subtractRegisters(rd: int, rn: int, rm: int) {
         this.dataRegister(ArmCondition.CondAl, ArmOpcode.OpSub, false, rn, rd, rm)
     }
 
-    andRegisters(rd: int, rn: int, rm: int): void {
+    andRegisters(rd: int, rn: int, rm: int) {
         this.dataRegister(ArmCondition.CondAl, ArmOpcode.OpAnd, false, rn, rd, rm)
     }
 
-    orRegisters(rd: int, rn: int, rm: int): void {
+    orRegisters(rd: int, rn: int, rm: int) {
         this.dataRegister(ArmCondition.CondAl, ArmOpcode.OpOrr, false, rn, rd, rm)
     }
 
-    exclusiveOrRegisters(rd: int, rn: int, rm: int): void {
+    exclusiveOrRegisters(rd: int, rn: int, rm: int) {
         this.dataRegister(ArmCondition.CondAl, ArmOpcode.OpEor, false, rn, rd, rm)
     }
 
     /* mul Rd, Rn, Rm（低 32 位） */
-    multiply(rd: int, rn: int, rm: int): void {
+    multiply(rd: int, rn: int, rm: int) {
         this.emitWord(0xE0000090 | ((rd & 15) << 16) | ((rm & 15) << 8) | (rn & 15))
     }
 
-    /* sdiv Rd, Rn, Rm（ARMv7 的整数除法扩展） */
-    divideSigned(rd: int, rn: int, rm: int): void {
-        this.emitWord(0xE710F010 | ((rd & 15) << 16) | ((rm & 15) << 8) | (rn & 15))
+    /* sdiv Rd, Rn, Rm（ARMv7 的整数除法扩展）；ARMv4T/ARMv5TE 没有该指令，
+     * 这里退化成"实参搬到 r0/r1 + 调 __aeabi_idiv + 结果搬到 Rd"。
+     * 注意这条退化路径会破坏 r0-r3/r12（AAPCS 的调用者保存寄存器）。 */
+    divideSigned(rd: int, rn: int, rm: int) {
+        if this.supportsHardwareDivide() {
+            this.emitWord(0xE710F010 | ((rd & 15) << 16) | ((rm & 15) << 8) | (rn & 15))
+            return
+        }
+        if rn != ArmRegister.R0 {
+            this.movRegister(ArmRegister.R0, rn)
+        }
+        if rm != ArmRegister.R1 {
+            this.movRegister(ArmRegister.R1, rm)
+        }
+        this.divideViaHelper(rd)
+    }
+
+    /* 软件除法（实参已在 r0/r1），商回到 rd。
+     * 先发一条 bl 占位，函数体末尾由代码生成器铺一个内联除法助手再把位移补上，
+     * 因此不依赖 __aeabi_idiv，也不产生任何外部符号。 */
+    divideViaHelper(rd: int) {
+        this.softDivCalls.push(this.position())
+        this.emitWord(0xEB000000)
+        if rd != ArmRegister.R0 {
+            this.movRegister(rd, ArmRegister.R0)
+        }
     }
 
     /* 寄存器控制移位：Rd = Rm <shift> Rs */
-    shiftRegister(rd: int, rm: int, shift_register: int, shift_kind: int): void {
+    shiftRegister(rd: int, rm: int, shift_register: int, shift_kind: int) {
         this.emitWord(0xE1A00000 | ((rd & 15) << 12) | ((shift_register & 15) << 8) |
                       shift_kind | (rm & 15))
     }
@@ -361,12 +531,12 @@ class ArmEncoder {
     /* ------------------------------------------------------------ 比较 */
 
     /* cmp Rn, Rm（只置标志） */
-    compareRegisters(rn: int, rm: int): void {
+    compareRegisters(rn: int, rm: int) {
         this.dataRegister(ArmCondition.CondAl, ArmOpcode.OpCmp, true, rn, 0, rm)
     }
 
     /* cmp Rn, #imm（不可编码时用 r12 中转） */
-    compareImmediate(rn: int, value: int): void {
+    compareImmediate(rn: int, value: int) {
         if this.dataImmediate(ArmCondition.CondAl, ArmOpcode.OpCmp, true, rn, 0, value) {
             return
         }
@@ -378,7 +548,7 @@ class ArmEncoder {
     /* ------------------------------------------------------------ 访存 */
 
     /* ldr Rd, [Rn, #offset]：offset 可为负，超范围时先用 r12 算地址 */
-    loadWord(rd: int, rn: int, offset: int): void {
+    loadWord(rd: int, rn: int, offset: int) {
         if offset >= 0 && offset <= 4095 {
             this.emitWord(0xE5900000 | ((rn & 15) << 16) | ((rd & 15) << 12) | offset)
             return
@@ -392,7 +562,7 @@ class ArmEncoder {
     }
 
     /* str Rd, [Rn, #offset] */
-    storeWord(rd: int, rn: int, offset: int): void {
+    storeWord(rd: int, rn: int, offset: int) {
         if offset >= 0 && offset <= 4095 {
             this.emitWord(0xE5800000 | ((rn & 15) << 16) | ((rd & 15) << 12) | offset)
             return
@@ -406,7 +576,7 @@ class ArmEncoder {
     }
 
     /* r12 = Rn ± offset（offset 超出 ±4095 时使用） */
-    addressInIp(rn: int, offset: int): void {
+    addressInIp(rn: int, offset: int) {
         var magnitude = offset
         if magnitude < 0 {
             magnitude = 0 - magnitude
@@ -422,54 +592,54 @@ class ArmEncoder {
     }
 
     /* push {寄存器集合} */
-    pushRegisters(mask: int): void {
+    pushRegisters(mask: int) {
         this.emitWord(0xE92D0000 | (mask & 0xFFFF))
     }
 
     /* pop {寄存器集合} */
-    popRegisters(mask: int): void {
+    popRegisters(mask: int) {
         this.emitWord(0xE8BD0000 | (mask & 0xFFFF))
     }
 
     /* ------------------------------------------------------------ 分支与调用 */
 
     /* b/b<cond> label：先发 0，函数发完后由代码生成器回填 imm24 */
-    branch(condition: int, label: string): void {
-        this.fixups.add(new ArmFixup(this.position(), ArmFixupKind.AfkBranch, label))
+    branch(condition: int, label: string) {
+        this.fixups.push(new ArmFixup(this.position(), ArmFixupKind.AfkBranch, label))
         this.emitWord((condition << 28) | 0x0A000000)
     }
 
     /* bl symbol：登记 R_ARM_CALL。
      * imm24 预置 -2，等价于把"PC = 本指令 + 8"的流水线偏移写进加数，
      * 这样链接器按 (S + A - P) / 4 回填即可落到目标符号（与 GCC 约定一致）。 */
-    branchLink(symbol: string): void {
-        this.fixups.add(new ArmFixup(this.position(), ArmFixupKind.AfkCall, symbol))
+    branchLink(symbol: string) {
+        this.fixups.push(new ArmFixup(this.position(), ArmFixupKind.AfkCall, symbol))
         this.emitWord(0xEB000000 | 0x00FFFFFE)
     }
 
     /* 回填函数内分支：delta = 目标偏移 - (本指令偏移 + 8) */
-    patchBranch(position: int, delta: int): void {
+    patchBranch(position: int, delta: int) {
         var immediate = (delta / 4) & 0xFFFFFF
         var word = this.emitter.buffer.getUint32(position)
         this.emitter.buffer.setUint32(position, (word & 0xFF000000) | immediate)
     }
 
     /* movw Rd, #:lower16:symbol → R_ARM_MOVW_ABS_NC */
-    movwSymbol(rd: int, symbol: string): void {
-        this.fixups.add(new ArmFixup(this.position(), ArmFixupKind.AfkMovw, symbol))
+    movwSymbol(rd: int, symbol: string) {
+        this.fixups.push(new ArmFixup(this.position(), ArmFixupKind.AfkMovw, symbol))
         this.emitWord(0xE3000000 | ((rd & 15) << 12))
     }
 
     /* movt Rd, #:upper16:symbol → R_ARM_MOVT_ABS */
-    movtSymbol(rd: int, symbol: string): void {
-        this.fixups.add(new ArmFixup(this.position(), ArmFixupKind.AfkMovt, symbol))
+    movtSymbol(rd: int, symbol: string) {
+        this.fixups.push(new ArmFixup(this.position(), ArmFixupKind.AfkMovt, symbol))
         this.emitWord(0xE3400000 | ((rd & 15) << 12))
     }
 
     /* 回填 movw / movt 的 16 位立即数（可执行文件写出时把数据标签解析成
      * 绝对地址）。imm16 的高 4 位占指令的 bit19-16，低 12 位占 bit11-0，
      * 其余位（条件码与 Rd）原样保留。 */
-    patchMovHalf(position: int, half: int): void {
+    patchMovHalf(position: int, half: int) {
         var word = this.emitter.buffer.getUint32(position)
         var imm16 = half & 0xFFFF
         var patched = (word & 0xFFF0F000) | ((imm16 & 0xF000) << 4) | (imm16 & 0x0FFF)
@@ -497,7 +667,7 @@ class ArmSymbol {
 /* 写一条 40 字节的 ELF32 节头 */
 function arm_write_section_header(out: Buffer, name_offset: int, section_type: int,
                                  flags: int, offset: int, size: int, link: int,
-                                 info: int, alignment: int, entry_size: int): void {
+                                 info: int, alignment: int, entry_size: int) {
     out.writeUint32LE(name_offset)
     out.writeUint32LE(section_type)
     out.writeUint32LE(flags)
@@ -572,16 +742,16 @@ class ArmElfWriter {
     /* ------------------------------------------------------------ 符号表 */
 
     /* 局部符号：空符号、两个节符号、.rodata 里的字符串标签 */
-    prepareSymbols(): void {
+    prepareSymbols() {
         /* 0 号必须是空符号（ELF 规定） */
-        this.symbols.add(new ArmSymbol("", 0, ArmSection.SecNull, 0))
+        this.symbols.push(new ArmSymbol("", 0, ArmSection.SecNull, 0))
         /* 节符号：链接器做"节相对"重定位时要查 */
-        this.symbols.add(new ArmSymbol("", 0, ArmSection.SecText, ArmSymbolInfo.SymLocalSection))
-        this.symbols.add(new ArmSymbol("", 0, ArmSection.SecRodata,
+        this.symbols.push(new ArmSymbol("", 0, ArmSection.SecText, ArmSymbolInfo.SymLocalSection))
+        this.symbols.push(new ArmSymbol("", 0, ArmSection.SecRodata,
                                        ArmSymbolInfo.SymLocalSection))
         for label_name in this.code.rodata.labels.keys() {
             this.symbolIndex.set(label_name, this.symbols.length)
-            this.symbols.add(new ArmSymbol(label_name, this.code.rodata.labelOffset(label_name),
+            this.symbols.push(new ArmSymbol(label_name, this.code.rodata.labelOffset(label_name),
                                            ArmSection.SecRodata,
                                            ArmSymbolInfo.SymLocalObject))
         }
@@ -591,58 +761,62 @@ class ArmElfWriter {
         this.addUndefinedSymbols()
     }
 
-    /* 本对象定义的函数（.text 内的全局函数符号） */
-    addFunctionSymbols(): void {
+    /* 本对象定义的函数（.text 内的全局函数符号）。
+     * Thumb 目标的函数符号 st_value 低位必须置 1，链接器据此生成 BL 而不是 BLX。 */
+    addFunctionSymbols() {
         for function_name in this.code.functionOffsets.keys() {
             this.symbolIndex.set(function_name, this.symbols.length)
-            this.symbols.add(new ArmSymbol(function_name,
-                                           this.code.functionOffsets[function_name],
+            var value = this.code.functionOffsets[function_name]
+            if arm_cpu_is_thumb(this.code.cpu) {
+                value = value | 1
+            }
+            this.symbols.push(new ArmSymbol(function_name, value,
                                            ArmSection.SecText,
                                            ArmSymbolInfo.SymGlobalFunc))
         }
     }
 
     /* 被引用但未在本对象定义的名字 → ELF 未定义符号（由链接器解析） */
-    addUndefinedSymbols(): void {
+    addUndefinedSymbols() {
         for fixup in this.code.encoder.fixups {
-            if fixup.kind == ArmFixupKind.AfkBranch {
+            if arm_fixup_is_local(fixup.kind) {
                 continue
             }
             if this.symbolIndex.has(fixup.name) {
                 continue
             }
             this.symbolIndex.set(fixup.name, this.symbols.length)
-            this.symbols.add(new ArmSymbol(fixup.name, 0, ArmSection.SecNull,
+            this.symbols.push(new ArmSymbol(fixup.name, 0, ArmSection.SecNull,
                                            ArmSymbolInfo.SymGlobalNotype))
         }
     }
 
     /* ------------------------------------------------------------ 重定位 */
 
-    /* 函数内分支已在 resolveLocalLabels 阶段就地回填，故不进 .rel.text */
-    prepareRelocations(): void {
+    /* 函数内分支与文字池装载已在本地解析，故不进 .rel.text */
+    prepareRelocations() {
         for fixup in this.code.encoder.fixups {
-            if fixup.kind == ArmFixupKind.AfkBranch {
+            if arm_fixup_is_local(fixup.kind) {
                 continue
             }
             var symbol_position = this.symbolIndex[fixup.name]
-            this.relocationOffsets.add(fixup.position)
-            this.relocationInfos.add((symbol_position << 8) | arm_relocation_type(fixup.kind))
+            this.relocationOffsets.push(fixup.position)
+            this.relocationInfos.push((symbol_position << 8) | arm_relocation_type(fixup.kind))
         }
     }
 
     /* ------------------------------------------------------------ 名字表 */
 
-    prepareNames(): void {
+    prepareNames() {
         /* 偏移 0 固定为空名 */
         this.stringTable.writeUint8(0)
         var index = 0
         while index < this.symbols.length {
             var symbol_name = this.symbols[index].name
             if symbol_name.length == 0 {
-                this.nameOffsets.add(0)
+                this.nameOffsets.push(0)
             } else {
-                this.nameOffsets.add(arm_append_name(this.stringTable, symbol_name))
+                this.nameOffsets.push(arm_append_name(this.stringTable, symbol_name))
             }
             index += 1
         }
@@ -658,7 +832,7 @@ class ArmElfWriter {
 
     /* ------------------------------------------------------------ 布局 */
 
-    computeLayout(): void {
+    computeLayout() {
         this.textOffset = align_up(52, 4)
         this.relocationOffset = align_up(this.textOffset + this.code.text.length(), 4)
         this.rodataOffset = align_up(this.relocationOffset + this.relocationOffsets.length * 8, 4)
@@ -669,7 +843,7 @@ class ArmElfWriter {
     }
 
     /* ELF32 文件头（52 字节） */
-    writeElfHeader(out: Buffer): void {
+    writeElfHeader(out: Buffer) {
         /* e_ident */
         out.writeUint8(0x7F)
         out.writeUint8(0x45)          /* 'E' */
@@ -700,7 +874,7 @@ class ArmElfWriter {
     }
 
     /* .text / .rel.text / .rodata 三段数据 */
-    writeSectionData(out: Buffer): void {
+    writeSectionData(out: Buffer) {
         while out.length() < this.textOffset {
             out.writeUint8(0)
         }
@@ -721,7 +895,7 @@ class ArmElfWriter {
     }
 
     /* .symtab / .strtab / .shstrtab */
-    writeSymbolTable(out: Buffer): void {
+    writeSymbolTable(out: Buffer) {
         while out.length() < this.symtabOffset {
             out.writeUint8(0)
         }
@@ -740,7 +914,7 @@ class ArmElfWriter {
     }
 
     /* 节头表（顺序必须与 ArmSection 的成员顺序一致） */
-    writeSectionHeaders(out: Buffer): void {
+    writeSectionHeaders(out: Buffer) {
         while out.length() < this.sectionHeaderOffset {
             out.writeUint8(0)
         }

@@ -77,7 +77,7 @@ class X64CodeGenerator implements MirCodeGenerator {
     }
 
     /* 登记全局变量（初值只支持整数字面量，其余按 0） */
-    declareGlobal(symbol_name: string, initial: int): void {
+    declareGlobal(symbol_name: string, initial: int) {
         if !this.globalInitials.has(symbol_name) {
             this.globalInitials.set(symbol_name, initial)
         }
@@ -85,7 +85,7 @@ class X64CodeGenerator implements MirCodeGenerator {
 
     /* 合并另一个（可能由别的线程生成的）函数单元：
      * 代码按顺序追加，fixup/函数偏移/数据标签整体平移。 */
-    mergeFrom(other: X64CodeGenerator): void {
+    mergeFrom(other: X64CodeGenerator) {
         var text_base = this.emitter.position()
         var other_code = other.emitter.bytes()
         var byte_index = 0
@@ -94,7 +94,7 @@ class X64CodeGenerator implements MirCodeGenerator {
             byte_index += 1
         }
         for fixup in other.emitter.fixups {
-            this.emitter.fixups.add(new CodeFixup(fixup.position + text_base,
+            this.emitter.fixups.push(new CodeFixup(fixup.position + text_base,
                                                   fixup.kind, fixup.name))
         }
         for symbol_name in other.functionOffsets.keys() {
@@ -144,7 +144,7 @@ class X64CodeGenerator implements MirCodeGenerator {
         return writer.writeExecutable(path)
     }
 
-    backendError(message: string): void {
+    backendError(message: string) {
         this.errors += 1
         this.context.bag.error(this.context.currentSource, 0, 0, "B0002", message)
     }
@@ -171,7 +171,7 @@ class X64CodeGenerator implements MirCodeGenerator {
     }
 
     /* 把 vreg 读到目标寄存器：已分配寄存器就直接 mov，否则从栈槽取。 */
-    loadTo(register: int, target_register: int): void {
+    loadTo(register: int, target_register: int) {
         /* 聚合值：算出缓冲地址（lea），后续按下标/字段偏移在这个地址上读写 */
         if this.wideOffsets.has(register) {
             this.encoder.leaStack(target_register, this.wideOffsets[register])
@@ -188,7 +188,7 @@ class X64CodeGenerator implements MirCodeGenerator {
     }
 
     /* 把源寄存器写回 vreg：已分配寄存器就 mov，否则写栈槽。 */
-    storeFrom(register: int, source_register: int): void {
+    storeFrom(register: int, source_register: int) {
         /* 聚合值的"值"是编译期确定的缓冲地址，无法整体写入，直接忽略 */
         if this.wideOffsets.has(register) {
             return
@@ -205,7 +205,7 @@ class X64CodeGenerator implements MirCodeGenerator {
 
     /* ---------------------------------------------------------------- 函数 */
 
-    generateFunction(mir: MirFunction): void {
+    generateFunction(mir: MirFunction) {
         if mir.isExtern {
             return
         }
@@ -271,7 +271,7 @@ class X64CodeGenerator implements MirCodeGenerator {
 
     /* ---------------------------------------------------------------- 指令 */
 
-    emitInstruction(mir: MirFunction, instr: MirInstr): void {
+    emitInstruction(mir: MirFunction, instr: MirInstr) {
         var opcode = instr.opcode
         if opcode == MirOpcode.MoNop {
             return
@@ -411,7 +411,7 @@ class X64CodeGenerator implements MirCodeGenerator {
         /* 浮点算术：操作数在栈槽（builder 已把浮点 vreg 强制溢出） */
         if (opcode == MirOpcode.MoAdd || opcode == MirOpcode.MoSub ||
            opcode == MirOpcode.MoMul || opcode == MirOpcode.MoDiv) &&
-           instr.typeName == "float" {
+           instr.typeName == "float64" {
             this.encoder.loadXmmFromStack(0, this.slotFor(instr.src1))
             this.encoder.loadXmmFromStack(1, this.slotFor(instr.src2))
             var sse_opcode = 0x58
@@ -427,7 +427,7 @@ class X64CodeGenerator implements MirCodeGenerator {
             return
         }
         /* 浮点比较：ucomisd 之后用无符号条件码 */
-        if opcode == MirOpcode.MoCompare && instr.typeName == "float" {
+        if opcode == MirOpcode.MoCompare && instr.typeName == "float64" {
             this.encoder.loadXmmFromStack(0, this.slotFor(instr.src1))
             this.encoder.loadXmmFromStack(1, this.slotFor(instr.src2))
             this.encoder.ucomisd(0, 1)
@@ -496,7 +496,7 @@ class X64CodeGenerator implements MirCodeGenerator {
         }
         if opcode == MirOpcode.MoNeg {
             this.loadTo(instr.src1, REG_RAX)
-            if instr.typeName == "float" {
+            if instr.typeName == "float64" {
                 /* 浮点取负 = 翻转符号位（-x == x ^ (1 << 63)） */
                 this.encoder.movRegImm(REG_RCX, 1)
                 this.encoder.shlRegImm(REG_RCX, 63)
@@ -834,7 +834,7 @@ class X64CodeGenerator implements MirCodeGenerator {
         this.backendError("MIR 指令尚未实现编码：opcode=" + (string)opcode)
     }
 
-    emitCall(instr: MirInstr): void {
+    emitCall(instr: MirInstr) {
         if instr.symbol == "__builtin_print" || instr.symbol == "__builtin_println" {
             this.emitBuiltinPrint(instr)
             return
@@ -875,7 +875,7 @@ class X64CodeGenerator implements MirCodeGenerator {
     }
 
     /* 间接调用闭包值：args[0] 是闭包对象，代码地址在 [闭包+0]。 */
-    emitCallIndirect(instr: MirInstr): void {
+    emitCallIndirect(instr: MirInstr) {
         if instr.arguments.length == 0 {
             this.backendError("闭包调用缺少闭包实参")
             return
@@ -910,7 +910,7 @@ class X64CodeGenerator implements MirCodeGenerator {
     }
 
     /* 原生数组：对象头（kind/len/cap/data/esz/etag）+ 紧凑数据缓冲。 */
-    emitNewArray(instr: MirInstr): void {
+    emitNewArray(instr: MirInstr) {
         /* 对象本体 72 字节 */
         this.encoder.movRegImm(REG_RCX, 1)
         this.encoder.movRegImm(REG_RDX, 72)
@@ -944,7 +944,7 @@ class X64CodeGenerator implements MirCodeGenerator {
 
     /* 内建输出：逐个字符串 puts，空格分隔；println 末尾补换行。
      * 字符串在 MIR 里就是 C 字符串指针（ConstString 生成的数据标签）。 */
-    emitBuiltinPrint(instr: MirInstr): void {
+    emitBuiltinPrint(instr: MirInstr) {
         var index = 0
         while index < instr.arguments.length {
             if index > 0 {
@@ -969,7 +969,7 @@ class X64CodeGenerator implements MirCodeGenerator {
      * 字面量是"常量对象"：按出现位置缓存进一个隐藏全局槽，只在首次求值时分配一次，
      * 之后直接复用；对象 rc 保持 0（静态对象，rt_retain/rt_release 都不计数）。
      * 若每次求值都新建一份，词法/语法分析里海量的字面量比较会把堆吃光。 */
-    emitStringObject(instr: MirInstr): void {
+    emitStringObject(instr: MirInstr) {
         var label = this.internString(instr.textValue)
         var length = instr.textValue.length
         this.encoder.movRegImm(REG_RCX, 1)
@@ -989,7 +989,7 @@ class X64CodeGenerator implements MirCodeGenerator {
     }
 
     /* a + b（字符串）：新对象 + 两次 memcpy */
-    emitStringConcat(instr: MirInstr): void {
+    emitStringConcat(instr: MirInstr) {
         this.loadTo(instr.src1, REG_RAX)
         this.encoder.loadRegFromRegDisp(REG_RAX, REG_RAX, 32)
         this.loadTo(instr.src2, REG_RCX)
@@ -1032,7 +1032,7 @@ class X64CodeGenerator implements MirCodeGenerator {
     }
 
     /* int → String：_itoa 写入内联缓冲，再用 strlen 求长度 */
-    emitStringFromInt(instr: MirInstr): void {
+    emitStringFromInt(instr: MirInstr) {
         this.encoder.movRegImm(REG_RCX, 1)
         this.encoder.movRegImm(REG_RDX, 96)
         this.emitObjAlloc(0)
@@ -1056,7 +1056,7 @@ class X64CodeGenerator implements MirCodeGenerator {
     }
 
     /* 数组字面量 → Vector 对象（kind@24/len@32/cap@40/data@48/esz@56/etag@64） */
-    emitVectorLiteral(instr: MirInstr): void {
+    emitVectorLiteral(instr: MirInstr) {
         var element_count = instr.arguments.length
         this.encoder.movRegImm(REG_RCX, 1)
         this.encoder.movRegImm(REG_RDX, 72)
@@ -1088,7 +1088,7 @@ class X64CodeGenerator implements MirCodeGenerator {
     }
 
     /* v[i]：data + i*16 + 8 取装箱 payload */
-    emitVectorGet(instr: MirInstr): void {
+    emitVectorGet(instr: MirInstr) {
         this.loadTo(instr.src1, REG_RAX)
         this.encoder.loadRegFromRegDisp(REG_RDX, REG_RAX, 48)
         this.loadTo(instr.src2, REG_RCX)
@@ -1099,7 +1099,7 @@ class X64CodeGenerator implements MirCodeGenerator {
     }
 
     /* v[i] = x：写 tag 与 payload */
-    emitVectorSet(instr: MirInstr): void {
+    emitVectorSet(instr: MirInstr) {
         this.loadTo(instr.src1, REG_RAX)
         this.encoder.loadRegFromRegDisp(REG_RDX, REG_RAX, 48)
         this.loadTo(instr.src2, REG_RCX)
@@ -1112,8 +1112,8 @@ class X64CodeGenerator implements MirCodeGenerator {
         }
     }
 
-    /* v.add(x)：容量不足时倍增扩容，然后追加元素 */
-    emitVectorAdd(instr: MirInstr): void {
+    /* v.push(x)：容量不足时倍增扩容，然后追加元素 */
+    emitVectorAdd(instr: MirInstr) {
         var double_label = this.allocLabel()
         var store_cap_label = this.allocLabel()
         var write_label = this.allocLabel()
@@ -1159,7 +1159,7 @@ class X64CodeGenerator implements MirCodeGenerator {
 
     /* new Map：24 字节头 + kind@24=3 / len@32=0 / cap@40=4096 / entries@48。
      * 条目表用 calloc 清零，"全 0 槽"就是空槽（key_tag = 0）。 */
-    emitNewMap(instr: MirInstr): void {
+    emitNewMap(instr: MirInstr) {
         this.encoder.movRegImm(REG_RCX, 1)
         this.encoder.movRegImm(REG_RDX, 56)
         this.emitObjAlloc(3)
@@ -1178,7 +1178,7 @@ class X64CodeGenerator implements MirCodeGenerator {
 
     /* 键的哈希值放进 rax：字符串键调用注入的 __runtime_str_hash，
      * 其它键（整数等）直接拿载荷当哈希。 */
-    emitMapKeyHash(key_register: int, key_tag: int): void {
+    emitMapKeyHash(key_register: int, key_tag: int) {
         if key_tag == 5 {
             this.loadTo(key_register, REG_RCX)
             this.encoder.callSymbol("__runtime_str_hash")
@@ -1188,7 +1188,7 @@ class X64CodeGenerator implements MirCodeGenerator {
     }
 
     /* 第 idx 条目的地址放进 r8：entries + idx * 32 */
-    emitMapEntryPointer(map_register: int, idx_register: int): void {
+    emitMapEntryPointer(map_register: int, idx_register: int) {
         this.loadTo(map_register, REG_RAX)
         this.encoder.loadRegFromRegDisp(REG_R8, REG_RAX, 48)
         this.loadTo(idx_register, REG_RCX)
@@ -1197,7 +1197,7 @@ class X64CodeGenerator implements MirCodeGenerator {
     }
 
     /* 线性探测推进一格：idx = (idx + 1) & 4095 */
-    emitMapAdvance(idx_register: int): void {
+    emitMapAdvance(idx_register: int) {
         this.loadTo(idx_register, REG_RAX)
         this.encoder.addRegImm(REG_RAX, 1)
         this.encoder.andRegImm(REG_RAX, 4095)
@@ -1206,7 +1206,7 @@ class X64CodeGenerator implements MirCodeGenerator {
 
     /* 检查 r8 指向的槽：空槽跳 empty_label，键标签不同跳 mismatch_label，
      * 键标签相同则落下去比较键本身。 */
-    emitMapSlotCheck(instr: MirInstr, empty_label: string, mismatch_label: string): void {
+    emitMapSlotCheck(instr: MirInstr, empty_label: string, mismatch_label: string) {
         this.encoder.loadRegFromRegDisp(REG_RAX, REG_R8, 0)
         this.encoder.testReg(REG_RAX)
         this.encoder.jcc(CC_E, empty_label)
@@ -1217,7 +1217,7 @@ class X64CodeGenerator implements MirCodeGenerator {
 
     /* 比较 r8 条目里的键与查询键（instr.src2）：不相等跳 mismatch_label。
      * 字符串键走 strcmp（会破坏 rax/rcx/rdx/r8-r11，调用方需重算条目地址）。 */
-    emitMapKeyCompare(instr: MirInstr, mismatch_label: string): void {
+    emitMapKeyCompare(instr: MirInstr, mismatch_label: string) {
         if instr.intValue == 5 {
             this.encoder.loadRegFromRegDisp(REG_RAX, REG_R8, 8)
             this.encoder.loadRegFromRegDisp(REG_RCX, REG_RAX, 48)
@@ -1237,7 +1237,7 @@ class X64CodeGenerator implements MirCodeGenerator {
 
     /* m.set(k, v)：命中同键槽则覆盖值，遇到空槽则写入键值并 len++。
      * dest 是探测下标的暂存槽（寄存器分配保证它跨 strcmp 调用存活）。 */
-    emitMapSet(instr: MirInstr): void {
+    emitMapSet(instr: MirInstr) {
         var probe_label = this.allocLabel()
         var next_label = this.allocLabel()
         var insert_label = this.allocLabel()
@@ -1279,7 +1279,7 @@ class X64CodeGenerator implements MirCodeGenerator {
 
     /* m.get(k) / m.has(k)：探测后把结果写回 dest。
      * want_flag 为真返回命中标志（1/0），否则返回值载荷（未命中返回 0）。 */
-    emitMapLookup(instr: MirInstr, want_flag: bool): void {
+    emitMapLookup(instr: MirInstr, want_flag: bool) {
         var probe_label = this.allocLabel()
         var next_label = this.allocLabel()
         var not_found_label = this.allocLabel()
@@ -1320,7 +1320,7 @@ class X64CodeGenerator implements MirCodeGenerator {
     /* 分配一个对象块（结果在 rax）。调用点沿用 calloc 的约定"总字节数在 RDX"，
      * 这里换成运行时分配器的参数次序 rt_obj_alloc(n, kind)（rcx=字节数、rdx=kind）。
      * 统一分配器后对象与 CRT malloc/calloc 彻底分开，后续 ARC 回收才有一致的块头。 */
-    emitObjAlloc(kind: int): void {
+    emitObjAlloc(kind: int) {
         this.encoder.movRegReg(REG_RCX, REG_RDX)
         this.encoder.movRegImm(REG_RDX, kind)
         this.encoder.callSymbol(this.runtimeSymbol("rt_obj_alloc"))
@@ -1329,7 +1329,7 @@ class X64CodeGenerator implements MirCodeGenerator {
     /* 分配一个长度 = length_register 的新 String 对象（结果在 rax）。
      * 长度先用 r10 中转：length_register 可能被寄存器分配放到 rcx/rdx 上，
      * 而 calloc 的两个实参正是 rcx/rdx。会破坏 rax/rcx/rdx/r8-r11。 */
-    emitStringAllocation(length_register: int): void {
+    emitStringAllocation(length_register: int) {
         this.loadTo(length_register, REG_R10)
         this.encoder.movRegImm(REG_RCX, 1)
         this.encoder.movRegImm(REG_RDX, 57)
@@ -1339,7 +1339,7 @@ class X64CodeGenerator implements MirCodeGenerator {
 
     /* 把 object_register 指向的新块初始化成 String 头：
      * kind@24=1 / len@32 / cap@40 / data@48 = 对象 + 56（数据内联、calloc 已清零）。 */
-    emitStringHeader(object_register: int, length_register: int): void {
+    emitStringHeader(object_register: int, length_register: int) {
         this.loadTo(object_register, REG_RAX)
         this.encoder.storeImmToRegDisp(REG_RAX, 8, 1)
         this.encoder.storeImmToRegDisp(REG_RAX, 24, 1)
@@ -1353,7 +1353,7 @@ class X64CodeGenerator implements MirCodeGenerator {
     /* dest = source[start, start+length)（越界裁剪由调用方完成）。
      * 内部走 calloc + memcpy，会破坏 rax/rcx/rdx/r8-r11。 */
     emitStringSlice(dest_register: int, source_register: int, start_register: int,
-                    length_register: int): void {
+                    length_register: int) {
         this.emitStringAllocation(length_register)
         this.storeFrom(dest_register, REG_RAX)
         this.emitStringHeader(dest_register, length_register)
@@ -1369,7 +1369,7 @@ class X64CodeGenerator implements MirCodeGenerator {
     }
 
     /* rax = (reg == 0) ? 1 : 0（strcmp/strncmp 结果归一化成布尔）。破坏 rcx。 */
-    emitStringZeroTest(reg: int): void {
+    emitStringZeroTest(reg: int) {
         this.encoder.movRegImm(REG_RCX, 0)
         this.encoder.cmpRegReg(reg, REG_RCX)
         this.encoder.setcc(CC_E, reg)
@@ -1377,7 +1377,7 @@ class X64CodeGenerator implements MirCodeGenerator {
     }
 
     /* charCodeAt(i)：dest = data[i]，越界返回 -1（与 runtime.String.charCodeAt 一致） */
-    emitStringCharCodeAt(instr: MirInstr): void {
+    emitStringCharCodeAt(instr: MirInstr) {
         var out_of_range = this.allocLabel()
         var done_label = this.allocLabel()
         this.loadTo(instr.src1, REG_RAX)
@@ -1399,7 +1399,7 @@ class X64CodeGenerator implements MirCodeGenerator {
     }
 
     /* substring(start, len)：按 runtime.String 的语义裁剪后截取一段新字符串 */
-    emitStringSubstring(instr: MirInstr): void {
+    emitStringSubstring(instr: MirInstr) {
         var start_scratch = instr.arguments[1]
         var length_scratch = instr.arguments[2]
         var start_nonnegative = this.allocLabel()
@@ -1440,7 +1440,7 @@ class X64CodeGenerator implements MirCodeGenerator {
     }
 
     /* indexOf(sub)：strstr 命中返回字节偏移，否则 -1（子串为空时返回 0） */
-    emitStringIndexOf(instr: MirInstr): void {
+    emitStringIndexOf(instr: MirInstr) {
         var found_label = this.allocLabel()
         var done_label = this.allocLabel()
         this.loadTo(instr.src1, REG_RAX)
@@ -1463,7 +1463,7 @@ class X64CodeGenerator implements MirCodeGenerator {
     }
 
     /* equals(other)：内容比较（strcmp == 0） */
-    emitStringEquals(instr: MirInstr): void {
+    emitStringEquals(instr: MirInstr) {
         this.loadTo(instr.src1, REG_RAX)
         this.encoder.loadRegFromRegDisp(REG_RCX, REG_RAX, 48)
         this.loadTo(instr.src2, REG_RAX)
@@ -1474,7 +1474,7 @@ class X64CodeGenerator implements MirCodeGenerator {
     }
 
     /* startsWith(prefix)：长度不足直接 false，否则 strncmp(前缀长度) */
-    emitStringStartsWith(instr: MirInstr): void {
+    emitStringStartsWith(instr: MirInstr) {
         var too_long = this.allocLabel()
         var done_label = this.allocLabel()
         this.loadTo(instr.src2, REG_RAX)
@@ -1499,7 +1499,7 @@ class X64CodeGenerator implements MirCodeGenerator {
     }
 
     /* endsWith(suffix)：长度不足直接 false，否则 strcmp(data + (n - m), 后缀) */
-    emitStringEndsWith(instr: MirInstr): void {
+    emitStringEndsWith(instr: MirInstr) {
         var too_long = this.allocLabel()
         var done_label = this.allocLabel()
         this.loadTo(instr.src1, REG_RAX)
@@ -1527,7 +1527,7 @@ class X64CodeGenerator implements MirCodeGenerator {
 
     /* 若 byte_reg 是空白字节（' ' / '\t' / '\n' / '\r'）跳到 space_label。
      * 破坏 r11（常量暂存）。 */
-    emitJumpIfSpace(byte_reg: int, space_label: string): void {
+    emitJumpIfSpace(byte_reg: int, space_label: string) {
         this.encoder.movRegImm(REG_R11, 32)
         this.encoder.cmpRegReg(byte_reg, REG_R11)
         this.encoder.jcc(CC_E, space_label)
@@ -1543,7 +1543,7 @@ class X64CodeGenerator implements MirCodeGenerator {
     }
 
     /* 从 pos 向后跳过首部空白。破坏 rax/r9/r11（data 与 len 寄存器保持不变）。 */
-    emitSkipSpaceForward(data_reg: int, len_reg: int, pos_reg: int): void {
+    emitSkipSpaceForward(data_reg: int, len_reg: int, pos_reg: int) {
         var loop_label = this.allocLabel()
         var advance_label = this.allocLabel()
         var done_label = this.allocLabel()
@@ -1562,7 +1562,7 @@ class X64CodeGenerator implements MirCodeGenerator {
     }
 
     /* 从 end 向前跳过尾部空白（end 是"保留区间"的右端，不含）。破坏 rax/r9/r11。 */
-    emitSkipSpaceBackward(data_reg: int, start_reg: int, end_reg: int): void {
+    emitSkipSpaceBackward(data_reg: int, start_reg: int, end_reg: int) {
         var loop_label = this.allocLabel()
         var retreat_label = this.allocLabel()
         var done_label = this.allocLabel()
@@ -1582,7 +1582,7 @@ class X64CodeGenerator implements MirCodeGenerator {
     }
 
     /* trim()：跳过首尾空白后截取一段新字符串 */
-    emitStringTrim(instr: MirInstr): void {
+    emitStringTrim(instr: MirInstr) {
         var start_scratch = instr.arguments[0]
         var length_scratch = instr.arguments[1]
         /* rcx = data，rdx = len，r8 = start，r10 = end */
@@ -1603,7 +1603,7 @@ class X64CodeGenerator implements MirCodeGenerator {
 
     /* toUpperCase / toLowerCase：逐字节 ±32（仅 ASCII 字母），返回新字符串。
      * 暂存槽 arguments[0] 保存长度（calloc 之后还要用）。 */
-    emitStringChangeCase(instr: MirInstr, upper: bool): void {
+    emitStringChangeCase(instr: MirInstr, upper: bool) {
         var length_scratch = instr.arguments[0]
         var loop_label = this.allocLabel()
         var store_label = this.allocLabel()
@@ -1657,7 +1657,7 @@ class X64CodeGenerator implements MirCodeGenerator {
 
     /* 空 Vector<string>：kind@24=2 / len@32=0 / cap@40=4 / esz@56=16 / etag@64=5 /
      * data@48 = calloc(4, 16)。容量先给 4，后续 add 走通用的倍增扩容。 */
-    emitEmptyStringVector(dest_register: int): void {
+    emitEmptyStringVector(dest_register: int) {
         this.encoder.movRegImm(REG_RCX, 1)
         this.encoder.movRegImm(REG_RDX, 72)
         this.emitObjAlloc(2)
@@ -1678,18 +1678,18 @@ class X64CodeGenerator implements MirCodeGenerator {
 
     /* 往 Vector<string> 追加一个字符串引用：元素 16 字节，tag@0=5 + 载荷@8。
      * 直接复用 Vector.add 的扩容+写入序列，保证布局与运行时 Vector 一致。 */
-    emitStringVectorAppend(vector_register: int, value_register: int): void {
+    emitStringVectorAppend(vector_register: int, value_register: int) {
         var append = MirInstr.make(MirOpcode.MoVectorAdd)
         append.src1 = vector_register
         append.intValue = 5
-        append.arguments.add(value_register)
+        append.arguments.push(value_register)
         this.emitVectorAdd(append)
     }
 
     /* split(sep)：逐段截取新字符串并追加进结果 Vector<string>。
      * 暂存槽：arguments[0]=下标 i，arguments[1]=段首 last，
      *         arguments[2]=新段，arguments[3]=段长度。 */
-    emitStringSplit(instr: MirInstr): void {
+    emitStringSplit(instr: MirInstr) {
         var index_scratch = instr.arguments[0]
         var start_scratch = instr.arguments[1]
         var segment_scratch = instr.arguments[2]
@@ -1825,7 +1825,7 @@ class X64CodeGenerator implements MirCodeGenerator {
         return offset
     }
 
-    resolveLocalLabels(): void {
+    resolveLocalLabels() {
         this.emitter.resolveLocalLabels()
     }
 }

@@ -19,7 +19,7 @@ import "thread"
  * 表现为 y2p 自举时非确定性 SIGSEGV。在各阶段周期性调 _heapchk()，损坏时
  * 打印当前阶段并 abort，便于在 gdb 里缩小范围。正常构建可整段删除。 */
 extern function _heapchk(): int
-extern function abort(): void
+extern function abort()
 
 var g_dbg_hc_n: int = 0
 var g_dbg_last_label: string = ""
@@ -30,7 +30,7 @@ function heap_ok(r: int): bool {
     return (r & 4294967295) == 4294967294
 }
 /* 每次都查：用于需要精确定位的热点（如逐文件解析）。 */
-function dbg_hc_check(label: string): void {
+function dbg_hc_check(label: string) {
     /* 默认关闭：_heapchk() 要遍历整份 CRT 堆，在千万级分配下会把编译时间拖到
      * 分钟级（自举时看起来像"卡死"）。排查堆损坏时把下面两行注释还原即可。 */
     if true {
@@ -46,7 +46,7 @@ function dbg_hc_check(label: string): void {
     abort()
 }
 /* 节流查：每 10 次调一次 _heapchk，用于大循环（MIR / 代码生成）。 */
-function dbg_hc(label: string): void {
+function dbg_hc(label: string) {
     if true {
         return
     }
@@ -144,6 +144,8 @@ class CompilerDriver {
     var enableParallel: bool = true
     /* 程序里是否出现 throw / try（决定是否在每个调用点插入异常展开检查） */
     var programHasExceptions: bool = false
+    /* y.mod 的 clibs：参与链接的 C 静态库/目标文件 */
+    var clibs: Vector<string> = []
 
     init(emit_mode: string, verbose: bool, output_path: string, opt_level: int) {
         this.bag = new DiagnosticBag()
@@ -155,6 +157,7 @@ class CompilerDriver {
         this.enableRegisters = true
         this.archName = "x64"
         this.platformName = "windows"
+        this.clibs = []
     }
 
     /* 多入口文件（工程级）：第一个文件作为"主文件"，其余一起参与编译。 */
@@ -174,7 +177,7 @@ class CompilerDriver {
         var loader = new ModuleLoader(target, this.bag, find_root_prefix(), false)
         var entry_files: Vector<string> = []
         for entry_path in paths {
-            entry_files.add(entry_path)
+            entry_files.push(entry_path)
         }
         var files = loader.collect(entry_files)
         return this.compileCollected(loader, files, path, target)
@@ -193,7 +196,7 @@ class CompilerDriver {
         var target = new TargetInfo(this.archName, this.platformName)
         var loader = new ModuleLoader(target, this.bag, find_root_prefix(), false)
         var entry_files: Vector<string> = []
-        entry_files.add(path)
+        entry_files.push(path)
         var files = loader.collect(entry_files)
         return this.compileCollected(loader, files, path, target)
     }
@@ -224,7 +227,7 @@ class CompilerDriver {
                 continue
             }
             var program = Parser.parseSource(source, this.bag, this.pool)
-            programs.add(program)
+            programs.push(program)
             dbg_hc_check("parse:" + file_path)
             source.releaseContent()
             if this.verbose {
@@ -281,7 +284,7 @@ class CompilerDriver {
         /* 可达性分析：只编译 main 实际（间接）调用到的函数。
          * 第一版 MIR 只覆盖语言子集，这样不会被 runtime 里未实现的特性阻塞。 */
         var queue: Vector<Symbol> = []
-        queue.add(main_symbol)
+        queue.push(main_symbol)
         /* 入口桩要先解析命令行（os.plat_args 会把 argc/argv 写进运行时全局），
          * 这里把它一起纳入可达集，main 里 os.args() 才有内容。 */
         var command_line_symbol: Symbol = nil
@@ -291,7 +294,7 @@ class CompilerDriver {
             }
         }
         if command_line_symbol != nil && command_line_symbol != main_symbol {
-            queue.add(command_line_symbol)
+            queue.push(command_line_symbol)
         }
         /* 代码生成器会直接按符号名调用运行时函数（分配器 / 入口桩关字段回收），
          * 这些调用不经过 MIR 降级，因此显式纳入可达集，否则链接时未定义。 */
@@ -300,7 +303,7 @@ class CompilerDriver {
         for helper_name in alloc_helper_names {
             var helper_symbol = analyzer.context.lookupRuntimeSymbol(helper_name)
             if helper_symbol != nil {
-                queue.add(helper_symbol)
+                queue.push(helper_symbol)
             }
         }
         /* 模块级初始化函数（function init()）：旧编译器自动收集并在 main 前
@@ -324,25 +327,25 @@ class CompilerDriver {
             if global_init_expr is IntLiteralExpr || global_init_expr is BoolLiteralExpr {
                 continue
             }
-            runtime_initialized_globals.add(global_symbol)
+            runtime_initialized_globals.push(global_symbol)
         }
         if runtime_initialized_globals.length > 0 {
             var errors_before_global = builder.errors
             var global_init_mir = builder.buildGlobalInitializers(runtime_initialized_globals)
             if builder.errors == errors_before_global && global_init_mir != nil {
-                functions.add(global_init_mir)
-                init_names.add("_YI_F_global_init")
+                functions.push(global_init_mir)
+                init_names.push("_YI_F_global_init")
                 /* 全局初值里用到的运行时函数 / 构造函数同样纳入可达集 */
                 for requested in builder.requestedSymbols {
-                    queue.add(requested)
+                    queue.push(requested)
                 }
             }
             builder.requestedSymbols = []
         }
         for candidate_function in analyzer.context.allFunctions {
             if candidate_function.name == "init" {
-                init_names.add(mir_init_symbol_of(candidate_function))
-                queue.add(candidate_function)
+                init_names.push(mir_init_symbol_of(candidate_function))
+                queue.push(candidate_function)
             }
         }
         var built: Map<string, bool> = new Map<string, bool>()
@@ -397,13 +400,13 @@ class CompilerDriver {
                 continue
             }
             if mir != nil && !mir.isExtern {
-                functions.add(mir)
+                functions.push(mir)
                 if symbol == main_symbol {
                     main_built = true
                 }
             }
             for requested in builder.requestedSymbols {
-                queue.add(requested)
+                queue.push(requested)
             }
             builder.requestedSymbols = []
             guard += 1
@@ -420,17 +423,17 @@ class CompilerDriver {
         /* 匿名函数体：由外层函数降级时收集，按顺序追加（它们不参与可达性分析，
          * 只被 MoClosure 引用） */
         for lambda_function in builder.lambdaFunctions {
-            functions.add(lambda_function)
+            functions.push(lambda_function)
         }
         /* print / println 的实现由运行时函数提供（编译器注入 MIR，而不是在调用点内联） */
         if builder.usesPrint {
-            functions.add(make_runtime_print_function("__runtime_print_str", false))
+            functions.push(make_runtime_print_function("__runtime_print_str", false))
         }        if builder.usesPrintln {
-            functions.add(make_runtime_print_function("__runtime_println_str", true))
+            functions.push(make_runtime_print_function("__runtime_println_str", true))
         }
         /* Map 的字符串键哈希由运行时函数提供（同样以 MIR 注入） */
         if builder.usesMap {
-            functions.add(make_runtime_str_hash_function())
+            functions.push(make_runtime_str_hash_function())
         }
         if this.verbose {
             print("[MIR] 函数 " + (string)functions.length + " 个")
@@ -457,11 +460,11 @@ class CompilerDriver {
             before_count += mir_before.instructionCount()
         }
         var optimizer = new MirPassManager(this.optLevel, this.verbose)
-        optimizer.add(new ConstantFoldingPass())
-        optimizer.add(new CopyPropagationPass())
-        optimizer.add(new StrengthReducePass())
-        optimizer.add(new DeadCodePass())
-        optimizer.add(new BranchSimplifyPass())
+        optimizer.push(new ConstantFoldingPass())
+        optimizer.push(new CopyPropagationPass())
+        optimizer.push(new StrengthReducePass())
+        optimizer.push(new DeadCodePass())
+        optimizer.push(new BranchSimplifyPass())
         optimizer.runAll(functions)
         dbg_hc("opt")
         if this.verbose {
@@ -510,7 +513,7 @@ class CompilerDriver {
                     var capture_slot = slot
                     var current_mir = functions[slot]
                     var unit_registers = this.enableRegisters
-                    handles.add(thread.Thread.start(function(): void {
+                    handles.push(thread.Thread.start(function() {
                         var unit = new X64CodeGenerator(semantic_context, unit_registers)
                         unit.labelPrefix = "f" + (string)capture_slot + "_"
                         unit.generateFunction(current_mir)
@@ -658,10 +661,49 @@ class CompilerDriver {
             print("linked: " + output + " (elf64) functions=" + (string)function_count)
             return this.bag.errorCount()
         }
+        if this.clibs.length > 0 {
+            return this.linkWithStaticLibraries(codegen, output, entry_offset, function_count)
+        }
         if !codegen.writeExecutable(output) {
             return this.bag.errorCount() + 1
         }
         print("linked: " + output + " functions=" + (string)function_count)
+        return this.bag.errorCount()
+    }
+
+    /* clibs 真实链接：先产出程序目标文件，再与 C 静态库/目标文件一起链接成 PE。
+     * 只支持 x64（COFF 重定位按 AMD64 规则应用）。 */
+    linkWithStaticLibraries(codegen: MirCodeGenerator, output: string, entry_offset: int,
+                            function_count: int): int {
+        if this.archName != "x64" || this.platformName != "windows" {
+            this.bag.error("<link>", 1, 1, "C0009",
+                           "clibs 静态库链接目前只支持 x64/windows 目标")
+            return this.bag.errorCount() + 1
+        }
+        /* 目标文件放产物旁边：编译结束即删除，不污染工程目录 */
+        var object_path = output + ".yobj"
+        if !codegen.writeObject(object_path) {
+            return this.bag.errorCount() + 1
+        }
+        var linker = new CoffLinker(this.bag)
+        linker.verbose = this.verbose
+        if !linker.addProgramObject(object_path, entry_offset) {
+            fs.remove(object_path)
+            return this.bag.errorCount() + 1
+        }
+        for library in this.clibs {
+            if !linker.addLibrary(library) {
+                fs.remove(object_path)
+                return this.bag.errorCount() + 1
+            }
+        }
+        var linked = linker.writeExecutable(output)
+        fs.remove(object_path)
+        if !linked {
+            return this.bag.errorCount() + 1
+        }
+        print("linked: " + output + " functions=" + (string)function_count +
+              " clibs=" + (string)this.clibs.length)
         return this.bag.errorCount()
     }
 
@@ -704,11 +746,17 @@ class CompilerDriver {
     /* ---------------------------------------------------------------- 汇编输入 */
 
     /* .s / .asm → 目标文件。相当于 C 工具链里的 as：
-     * 机器码交给同一个 X64Encoder 编码，产物与编译器生成的 .o 完全同构，
+     * 机器码交给对应架构的编码器，产物与编译器生成的 .o 完全同构，
      * 可以一起交给系统链接器。 */
     assembleFile(path: string): int {
-        if this.archName != "x64" {
-            this.bag.error(path, 0, 0, "A0002", "汇编输入目前只支持 --arch=x64")
+        var arm_family = this.archName == "arm" || this.archName == "arm7" ||
+                         this.archName == "arm9" || this.archName == "m3" ||
+                         this.archName == "m4" || this.archName == "m0"
+        var mips_family = this.archName == "mips" || this.archName == "mips64"
+        if !arm_family && !mips_family && this.archName != "x64" && this.archName != "arm64" &&
+           this.archName != "riscv" && this.archName != "loongarch" {
+            this.bag.error(path, 0, 0, "A0002",
+                           "汇编输入支持 --arch=x64 / arm / arm7 / arm9 / m3 / m4 / m0 / mips / mips64 / arm64 / loongarch / riscv")
             return this.bag.errorCount()
         }
         var text = fs.read_text(path)
@@ -723,9 +771,94 @@ class CompilerDriver {
         var target = new TargetInfo(this.archName, this.platformName)
         var context = new SemanticContext(target, this.bag)
         context.currentSource = path
+        var assembled = false
+        var output = this.outputPath
+        if output.length == 0 {
+            output = replace_extension(path, ".o")
+        }
+        if arm_family {
+            var arm_image = new ArmCodeGenerator(context, false, this.archName)
+            if this.archName == "m0" {
+                /* ARMv6-M 只有 16 位 Thumb 指令，用专门的 Thumb-1 汇编器 */
+                var thumb1_assembler = new Thumb1AsmAssembler(context, path, text, arm_image)
+                assembled = thumb1_assembler.assemble()
+            } else if this.archName == "m3" || this.archName == "m4" {
+                var thumb_assembler = new ThumbAsmAssembler(context, path, text, arm_image)
+                assembled = thumb_assembler.assemble()
+            } else {
+                var arm_assembler = new ArmAsmAssembler(context, path, text, arm_image)
+                assembled = arm_assembler.assemble()
+            }
+            text = ""
+            if !assembled {
+                return this.bag.errorCount()
+            }
+            if !arm_image.writeObject(output) {
+                return this.bag.errorCount() + 1
+            }
+            print("object: " + output + " (assembly, " + this.archName + ")")
+            return this.bag.errorCount()
+        }
+        if this.archName == "arm64" {
+            var arm64_image = new Arm64CodeGenerator(context, false)
+            var arm64_assembler = new Arm64AsmAssembler(context, path, text, arm64_image)
+            assembled = arm64_assembler.assemble()
+            text = ""
+            if !assembled {
+                return this.bag.errorCount()
+            }
+            arm64_image.encoder.resolveLabels()
+            if !arm64_image.writeObject(output) {
+                return this.bag.errorCount() + 1
+            }
+            print("object: " + output + " (assembly, arm64)")
+            return this.bag.errorCount()
+        }
+        if mips_family {
+            var mips_image = new MipsCodeGenerator(context, this.archName)
+            var mips_assembler = new MipsAsmAssembler(context, path, text, mips_image)
+            assembled = mips_assembler.assemble()
+            text = ""
+            if !assembled {
+                return this.bag.errorCount()
+            }
+            if !mips_image.writeObject(output) {
+                return this.bag.errorCount() + 1
+            }
+            print("object: " + output + " (assembly, " + this.archName + ")")
+            return this.bag.errorCount()
+        }
+        if this.archName == "riscv" {
+            var riscv_image = new RiscvCodeGenerator(context, false)
+            var riscv_assembler = new RiscvAsmAssembler(context, path, text, riscv_image)
+            assembled = riscv_assembler.assemble()
+            text = ""
+            if !assembled {
+                return this.bag.errorCount()
+            }
+            if !riscv_image.writeObject(output) {
+                return this.bag.errorCount() + 1
+            }
+            print("object: " + output + " (assembly, riscv)")
+            return this.bag.errorCount()
+        }
+        if this.archName == "loongarch" {
+            var la64_image = new La64CodeGenerator(context)
+            var la64_assembler = new La64AsmAssembler(context, path, text, la64_image)
+            assembled = la64_assembler.assemble()
+            text = ""
+            if !assembled {
+                return this.bag.errorCount()
+            }
+            if !la64_image.writeObject(output) {
+                return this.bag.errorCount() + 1
+            }
+            print("object: " + output + " (assembly, loongarch)")
+            return this.bag.errorCount()
+        }
         var image = new X64CodeGenerator(context, false)
         var assembler = new AssemblyAssembler(context, path, text, image)
-        var assembled = assembler.assemble()
+        assembled = assembler.assemble()
         /* 汇编器内部已丢掉源码副本，这里再解除本地引用，避免整份 .s 一直驻留 */
         text = ""
         if !assembled {
@@ -733,10 +866,6 @@ class CompilerDriver {
         }
         /* 函数内标签（jmp/jcc 目标）统一回填成 rel32 */
         image.emitter.resolveLocalLabels()
-        var output = this.outputPath
-        if output.length == 0 {
-            output = replace_extension(path, ".o")
-        }
         var written = false
         if this.platformName == "linux" {
             written = image.writeObjectForPlatform(output, this.platformName)
@@ -752,7 +881,7 @@ class CompilerDriver {
 
     /* ---------------------------------------------------------------- 前端调试 */
 
-    parseSingleFile(path: string): void {
+    parseSingleFile(path: string) {
         var source = SourceFile.load(path)
         if source == nil {
             this.bag.error(path, 0, 0, "F0001", "无法读取源文件")
@@ -772,7 +901,7 @@ class CompilerDriver {
         source.releaseContent()
     }
 
-    dumpTokens(source: SourceFile): void {
+    dumpTokens(source: SourceFile) {
         var lexer = new Lexer(source, this.bag, this.pool)
         var tokens = lexer.scanAll()
         for token in tokens {
@@ -780,11 +909,11 @@ class CompilerDriver {
         }
     }
 
-    report(): void {
+    report() {
         this.bag.emitAll()
     }
 
-    dispose(): void {
+    dispose() {
         this.bag.clear()
         this.pool.clear()
     }
@@ -798,50 +927,50 @@ function make_runtime_print_function(name: string, newline: bool): MirFunction {
     mir.symbolName = name
     mir.returnTypeName = "void"
     var parameter_register = 0
-    mir.parameters.add(parameter_register)
+    mir.parameters.push(parameter_register)
     var register_count = 1
     var data_instr = MirInstr.make(MirOpcode.MoLoadField)
     data_instr.dest = register_count
     data_instr.src1 = parameter_register
     data_instr.intValue = 48
-    mir.add(data_instr)
+    mir.push(data_instr)
     register_count += 1
     if newline {
         /* println：puts(s.data) */
         var put_arguments: Vector<int> = []
-        put_arguments.add(data_instr.dest)
+        put_arguments.push(data_instr.dest)
         var call_puts = MirInstr.make(MirOpcode.MoCall)
         call_puts.dest = register_count
         call_puts.arguments = put_arguments
         call_puts.symbol = "puts"
-        mir.add(call_puts)
+        mir.push(call_puts)
         register_count += 1
     } else {
         /* print：printf("%s", s.data)——格式串同样要取 data */
         var format_instr = MirInstr.make(MirOpcode.MoConstString)
         format_instr.dest = register_count
         format_instr.textValue = "%s"
-        mir.add(format_instr)
+        mir.push(format_instr)
         register_count += 1
         var format_data_instr = MirInstr.make(MirOpcode.MoLoadField)
         format_data_instr.dest = register_count
         format_data_instr.src1 = format_instr.dest
         format_data_instr.intValue = 48
-        mir.add(format_data_instr)
+        mir.push(format_data_instr)
         register_count += 1
         var printf_arguments: Vector<int> = []
-        printf_arguments.add(format_data_instr.dest)
-        printf_arguments.add(data_instr.dest)
+        printf_arguments.push(format_data_instr.dest)
+        printf_arguments.push(data_instr.dest)
         var call_printf = MirInstr.make(MirOpcode.MoCall)
         call_printf.dest = register_count
         call_printf.arguments = printf_arguments
         call_printf.symbol = "printf"
-        mir.add(call_printf)
+        mir.push(call_printf)
         register_count += 1
     }
     var ret = MirInstr.make(MirOpcode.MoReturn)
     ret.src1 = -1
-    mir.add(ret)
+    mir.push(ret)
     mir.registerCount = register_count
     return mir
 }
@@ -852,7 +981,7 @@ function make_runtime_str_hash_function(): MirFunction {
     var mir = new MirFunction("__runtime_str_hash")
     mir.symbolName = "__runtime_str_hash"
     mir.returnTypeName = "int"
-    mir.parameters.add(0)
+    mir.parameters.push(0)
     /* v0 = 字符串参数；v1 = 哈希累加器；v2 = data 指针；
      * v3 = 乘数 31；v4 = 步长 1；v5 = 当前字节 */
     var loop_label = "hash_loop"
@@ -860,57 +989,57 @@ function make_runtime_str_hash_function(): MirFunction {
     var init_hash = MirInstr.make(MirOpcode.MoConstInt)
     init_hash.dest = 1
     init_hash.intValue = 7
-    mir.add(init_hash)
+    mir.push(init_hash)
     var data_instr = MirInstr.make(MirOpcode.MoLoadField)
     data_instr.dest = 2
     data_instr.src1 = 0
     data_instr.intValue = 48
-    mir.add(data_instr)
+    mir.push(data_instr)
     var mul_instr = MirInstr.make(MirOpcode.MoConstInt)
     mul_instr.dest = 3
     mul_instr.intValue = 31
-    mir.add(mul_instr)
+    mir.push(mul_instr)
     var step_instr = MirInstr.make(MirOpcode.MoConstInt)
     step_instr.dest = 4
     step_instr.intValue = 1
-    mir.add(step_instr)
+    mir.push(step_instr)
     var loop_start = MirInstr.make(MirOpcode.MoLabel)
     loop_start.target = loop_label
-    mir.add(loop_start)
+    mir.push(loop_start)
     var byte_instr = MirInstr.make(MirOpcode.MoLoadIndirectByte)
     byte_instr.dest = 5
     byte_instr.src1 = 2
-    mir.add(byte_instr)
+    mir.push(byte_instr)
     var check_instr = MirInstr.make(MirOpcode.MoJumpIfZero)
     check_instr.src1 = 5
     check_instr.target = end_label
-    mir.add(check_instr)
+    mir.push(check_instr)
     /* hash = hash * 31 + byte */
     var multiply_instr = MirInstr.make(MirOpcode.MoMul)
     multiply_instr.dest = 1
     multiply_instr.src1 = 1
     multiply_instr.src2 = 3
-    mir.add(multiply_instr)
+    mir.push(multiply_instr)
     var add_instr = MirInstr.make(MirOpcode.MoAdd)
     add_instr.dest = 1
     add_instr.src1 = 1
     add_instr.src2 = 5
-    mir.add(add_instr)
+    mir.push(add_instr)
     /* 指针后移一个字节 */
     var advance_instr = MirInstr.make(MirOpcode.MoAdd)
     advance_instr.dest = 2
     advance_instr.src1 = 2
     advance_instr.src2 = 4
-    mir.add(advance_instr)
+    mir.push(advance_instr)
     var jump_back = MirInstr.make(MirOpcode.MoJump)
     jump_back.target = loop_label
-    mir.add(jump_back)
+    mir.push(jump_back)
     var loop_end = MirInstr.make(MirOpcode.MoLabel)
     loop_end.target = end_label
-    mir.add(loop_end)
+    mir.push(loop_end)
     var ret = MirInstr.make(MirOpcode.MoReturn)
     ret.src1 = 1
-    mir.add(ret)
+    mir.push(ret)
     mir.registerCount = 6
     return mir
 }

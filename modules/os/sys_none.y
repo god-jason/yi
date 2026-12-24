@@ -22,7 +22,7 @@ export function pid(): int {
     return 0
 }
 
-export function sleep(ms: int): void {
+export function sleep(ms: int) {
 }
 
 /* ---------------------------------------------------------------- 时间 */
@@ -101,7 +101,7 @@ export function localtime(t: int): int {
 
 export var g_rand_state: int = 1
 
-export function rand_seed(s: int): void {
+export function rand_seed(s: int) {
     g_rand_state = (s * 6364136223846793005 + 1442695040888963407) | 1
 }
 

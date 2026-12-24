@@ -22,15 +22,15 @@ export class Mutex {
         this.h = sync_mutex_new()
     }
 
-    lock(): void {
+    lock() {
         sync_mutex_lock(this.h)
     }
 
-    unlock(): void {
+    unlock() {
         sync_mutex_unlock(this.h)
     }
 
-    dispose(): void {
+    dispose() {
         if this.h != 0 {
             sync_mutex_free(this.h)
             this.h = 0
@@ -45,15 +45,15 @@ export class Semaphore {
         this.h = sync_sem_new(initial, max)
     }
 
-    wait(): void {
+    wait() {
         sync_sem_wait(this.h)
     }
 
-    post(n: int): void {
+    post(n: int) {
         sync_sem_post(this.h, n)
     }
 
-    dispose(): void {
+    dispose() {
         if this.h != 0 {
             sync_sem_free(this.h)
             this.h = 0
@@ -68,11 +68,11 @@ export class SyncEvent {
         this.h = sync_event_new(manual, initial)
     }
 
-    set(): void {
+    set() {
         sync_event_set(this.h)
     }
 
-    reset(): void {
+    reset() {
         sync_event_reset(this.h)
     }
 
@@ -81,7 +81,7 @@ export class SyncEvent {
         return sync_event_wait(this.h, ms)
     }
 
-    dispose(): void {
+    dispose() {
         if this.h != 0 {
             sync_event_free(this.h)
             this.h = 0

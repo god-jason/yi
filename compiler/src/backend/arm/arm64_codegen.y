@@ -65,7 +65,7 @@ class Arm64CodeGenerator implements MirCodeGenerator {
         return this.errors
     }
 
-    backendError(message: string): void {
+    backendError(message: string) {
         this.errors += 1
         this.context.bag.error(this.context.currentSource, 0, 0, "B0031", message)
     }
@@ -80,7 +80,7 @@ class Arm64CodeGenerator implements MirCodeGenerator {
     /* 把 vreg 读进物理寄存器。
      * 栈槽偏移在 [-256,-8] 区间时直接用 LDUR（有符号 9 位偏移）；
      * 更深的槽退化成"先算地址到 x16，再按 0 偏移装载"。 */
-    loadTo(register: int, target: int): void {
+    loadTo(register: int, target: int) {
         var offset = this.slotOffset(register)
         if offset >= -256 {
             this.encoder.load64Unscaled(target, Arm64Reg.X29, offset)
@@ -91,7 +91,7 @@ class Arm64CodeGenerator implements MirCodeGenerator {
     }
 
     /* 把物理寄存器写回 vreg 的栈槽（策略同 loadTo） */
-    storeFrom(register: int, source: int): void {
+    storeFrom(register: int, source: int) {
         var offset = this.slotOffset(register)
         if offset >= -256 {
             this.encoder.store64Unscaled(source, Arm64Reg.X29, offset)
@@ -102,7 +102,7 @@ class Arm64CodeGenerator implements MirCodeGenerator {
     }
 
     /* 计算 vreg 栈槽地址到 x16（槽特别多时的退路） */
-    slotAddress(register: int): void {
+    slotAddress(register: int) {
         var depth = 8 * (register + 1)
         if depth <= 4095 {
             this.encoder.subImm(Arm64Reg.X16, Arm64Reg.X29, depth)
@@ -113,7 +113,7 @@ class Arm64CodeGenerator implements MirCodeGenerator {
     }
 
     /* x16 = base + offset（字段访问用；offset 可为任意 64 位整数） */
-    offsetAddress(base: int, offset: int): void {
+    offsetAddress(base: int, offset: int) {
         if offset == 0 {
             this.encoder.movRegReg(Arm64Reg.X16, base)
             return
@@ -133,7 +133,7 @@ class Arm64CodeGenerator implements MirCodeGenerator {
     /* ---------------------------------------------------------------- 帧 */
 
     /* sub sp, sp, #frame；frame 超过 12 位立即数范围时经 x16 中转 */
-    subStack(frame: int): void {
+    subStack(frame: int) {
         if frame <= 4095 {
             this.encoder.subImm(Arm64Reg.R31, Arm64Reg.R31, frame)
             return
@@ -142,7 +142,7 @@ class Arm64CodeGenerator implements MirCodeGenerator {
         this.encoder.subReg(Arm64Reg.R31, Arm64Reg.R31, Arm64Reg.X16)
     }
 
-    emitPrologue(frame: int): void {
+    emitPrologue(frame: int) {
         this.encoder.pushFrame()
         this.encoder.movFpFromSp()
         if frame > 0 {
@@ -150,7 +150,7 @@ class Arm64CodeGenerator implements MirCodeGenerator {
         }
     }
 
-    emitEpilogue(): void {
+    emitEpilogue() {
         this.encoder.movSpFromFp()
         this.encoder.popFrame()
         this.encoder.ret()
@@ -158,7 +158,7 @@ class Arm64CodeGenerator implements MirCodeGenerator {
 
     /* ---------------------------------------------------------------- 函数 */
 
-    generateFunction(function_node: MirFunction): void {
+    generateFunction(function_node: MirFunction) {
         if function_node.isExtern {
             return
         }
@@ -196,7 +196,7 @@ class Arm64CodeGenerator implements MirCodeGenerator {
 
     /* ---------------------------------------------------------------- 指令 */
 
-    emitInstruction(function_node: MirFunction, instr: MirInstr): void {
+    emitInstruction(function_node: MirFunction, instr: MirInstr) {
         var opcode = instr.opcode
         if opcode == MirOpcode.MoNop {
             return
@@ -225,7 +225,7 @@ class Arm64CodeGenerator implements MirCodeGenerator {
             return
         }
         if opcode == MirOpcode.MoConstFloat {
-            /* 第一版把 double 按位当 64 位整数搬进栈槽（与 x64 后端一致），
+            /* 第一版把 float64 按位当 64 位整数搬进栈槽（与 x64 后端一致），
              * 浮点运算语义留给后续的浮点寄存器路径 */
             this.encoder.movRegImm(Arm64Reg.X9, strconv.f64_bits(instr.floatValue))
             this.storeFrom(instr.dest, Arm64Reg.X9)
@@ -389,7 +389,7 @@ class Arm64CodeGenerator implements MirCodeGenerator {
     }
 
     /* 读对象字段：base.offset */
-    emitLoadField(instr: MirInstr): void {
+    emitLoadField(instr: MirInstr) {
         var offset = instr.intValue
         this.loadTo(instr.src1, Arm64Reg.X9)
         if offset >= 0 && offset <= 32760 && offset % 8 == 0 {
@@ -403,7 +403,7 @@ class Arm64CodeGenerator implements MirCodeGenerator {
     }
 
     /* 写对象字段：base.offset = value */
-    emitStoreField(instr: MirInstr): void {
+    emitStoreField(instr: MirInstr) {
         var offset = instr.intValue
         this.loadTo(instr.src1, Arm64Reg.X9)
         this.loadTo(instr.src2, Arm64Reg.X10)
@@ -418,7 +418,7 @@ class Arm64CodeGenerator implements MirCodeGenerator {
 
     /* ---------------------------------------------------------------- 调用 */
 
-    emitCall(instr: MirInstr): void {
+    emitCall(instr: MirInstr) {
         if instr.symbol == "__builtin_print" || instr.symbol == "__builtin_println" {
             this.emitBuiltinPrint(instr)
             return
@@ -444,7 +444,7 @@ class Arm64CodeGenerator implements MirCodeGenerator {
 
     /* 内建输出：逐个字符串 puts，空格分隔；println 末尾补换行。
      * 字符串在 MIR 里就是 C 字符串指针（ConstString 生成 .rodata 标签）。 */
-    emitBuiltinPrint(instr: MirInstr): void {
+    emitBuiltinPrint(instr: MirInstr) {
         var index = 0
         while index < instr.arguments.length {
             if index > 0 {
@@ -493,7 +493,7 @@ class Arm64CodeGenerator implements MirCodeGenerator {
         return 0
     }
 
-    resolveLocalLabels(): void {
+    resolveLocalLabels() {
         var missing = this.encoder.resolveLabels()
         if missing > 0 {
             this.backendError("arm64 后端有 " + (string)missing + " 个跳转目标标签未定义")
@@ -586,29 +586,29 @@ class Arm64ElfWriter {
         this.symbolKinds = []
         this.symbolIndex = new Map<string, int>()
         /* 索引 0 必须是空符号（st_name=0, st_info=0, st_shndx=0） */
-        this.symbolNames.add("")
-        this.symbolSections.add(0)
-        this.symbolValues.add(0)
-        this.symbolSizes.add(0)
-        this.symbolBinds.add(0)
-        this.symbolKinds.add(0)
+        this.symbolNames.push("")
+        this.symbolSections.push(0)
+        this.symbolValues.push(0)
+        this.symbolSizes.push(0)
+        this.symbolBinds.push(0)
+        this.symbolKinds.push(0)
         this.localCount = 1
     }
 
     /* 追加一个符号：section 0 表示未定义（外部导入） */
-    addSymbol(name: string, section: int, value: int, size: int, bind: int, kind: int): void {
+    addSymbol(name: string, section: int, value: int, size: int, bind: int, kind: int) {
         if name.length > 0 {
             if this.symbolIndex.has(name) {
                 return
             }
             this.symbolIndex.set(name, this.symbolNames.length)
         }
-        this.symbolNames.add(name)
-        this.symbolSections.add(section)
-        this.symbolValues.add(value)
-        this.symbolSizes.add(size)
-        this.symbolBinds.add(bind)
-        this.symbolKinds.add(kind)
+        this.symbolNames.push(name)
+        this.symbolSections.push(section)
+        this.symbolValues.push(value)
+        this.symbolSizes.push(size)
+        this.symbolBinds.push(bind)
+        this.symbolKinds.push(kind)
     }
 
     functionSize(name: string): int {
@@ -619,7 +619,7 @@ class Arm64ElfWriter {
     }
 
     /* 填零到绝对文件偏移：各节的文件偏移必须与节头声明严格一致 */
-    fillTo(out: Buffer, target: int): void {
+    fillTo(out: Buffer, target: int) {
         while out.length() < target {
             out.writeUint8(0)
         }
@@ -652,9 +652,9 @@ class Arm64ElfWriter {
                 this.code.backendError("目标文件缺少重定位目标符号 '" + reloc.name + "'")
                 return false
             }
-            reloc_offsets.add(reloc.offset)
-            reloc_kinds.add(reloc.kind)
-            reloc_symbols.add(this.symbolIndex[reloc.name])
+            reloc_offsets.push(reloc.offset)
+            reloc_kinds.push(reloc.kind)
+            reloc_symbols.push(this.symbolIndex[reloc.name])
         }
         /* ---------------- 3) 字符串表 ---------------- */
         var strtab = new Buffer()
@@ -662,10 +662,10 @@ class Arm64ElfWriter {
         var name_offsets: Vector<int> = []
         for name in this.symbolNames {
             if name.length == 0 {
-                name_offsets.add(0)
+                name_offsets.push(0)
                 continue
             }
-            name_offsets.add(strtab.length())
+            name_offsets.push(strtab.length())
             var name_index = 0
             while name_index < name.length {
                 strtab.writeUint8(name.charCodeAt(name_index))
@@ -755,7 +755,7 @@ class Arm64ElfWriter {
 
     writeSectionHeader(out: Buffer, name_offset: int, kind: int, flags: int,
                        offset: int, size: int, link: int, info: int,
-                       alignment: int, entry_size: int): void {
+                       alignment: int, entry_size: int) {
         out.writeUint32LE(name_offset)
         out.writeUint32LE(kind)
         out.writeUint64LE(flags)
@@ -770,7 +770,7 @@ class Arm64ElfWriter {
 }
 
 /* ELF64 头（64 字节）：ET_REL / EM_AARCH64 / 小端 / 7 个节头 */
-function write_elf_header(out: Buffer, section_table_offset: int): void {
+function write_elf_header(out: Buffer, section_table_offset: int) {
     out.writeUint8(0x7F)
     out.writeUint8(0x45)                 /* 'E' */
     out.writeUint8(0x4C)                 /* 'L' */
@@ -962,20 +962,20 @@ class Arm64ExecWriter {
     }
 
     /* 填零到绝对文件偏移：段内容必须与程序头声明的大小严格一致 */
-    fillTo(out: Buffer, target: int): void {
+    fillTo(out: Buffer, target: int) {
         while out.length() < target {
             out.writeUint8(0)
         }
     }
 
-    fail(message: string): void {
+    fail(message: string) {
         this.code.context.bag.error(this.code.context.currentSource, 0, 0, "B0035", message)
     }
 }
 
 /* ELF64 可执行头（64 字节）+ 单 PT_LOAD 程序头（56 字节）。 */
 function write_arm64_exec_header(out: Buffer, entry: int, file_size: int,
-                                 image_size: int): void {
+                                 image_size: int) {
     out.writeUint8(0x7F)
     out.writeUint8(0x45)                 /* 'E' */
     out.writeUint8(0x4C)                 /* 'L' */

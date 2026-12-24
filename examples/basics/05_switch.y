@@ -31,7 +31,7 @@ function commandName(cmd: string): string {
     return name
 }
 
-function main(): void {
+function main() {
     print("95 -> " + grade(95))
     print("85 -> " + grade(85))
     print("73 -> " + grade(73))

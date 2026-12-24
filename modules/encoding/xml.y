@@ -44,7 +44,7 @@ export function xml_escape(s: string): string {
             out = out + "&gt;"
         } else if c == '"' {
             out = out + "&quot;"
-        } else if c == ''' {
+        } else if c == '\'' {
             out = out + "&apos;"
         } else {
             out = out + s.substring(i, 1)

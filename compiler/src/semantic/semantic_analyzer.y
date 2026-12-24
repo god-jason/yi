@@ -40,6 +40,8 @@ class SemanticAnalyzer {
     analyze(programs: Vector<ProgramDeclNode>): bool {
         this.collector.collect(programs)
         this.typeResolver.resolveAll()
+        /* 分组导入必须在签名解析之后：别名符号要带上已经解析好的函数类型 */
+        this.collector.resolveMemberImports()
         this.layoutPlanner.planAll()
         this.checkGlobals()
         this.checkFieldInitializers()
@@ -50,7 +52,7 @@ class SemanticAnalyzer {
     /* 类字段初始化器：与全局变量初始值同理，必须在 MIR 生成前完成表达式
      * 类型检查（写入 context.nodeTypes）。此前缺少这一步，导致带初始值的
      * 字段（new Map / [] 等）在 MIR 降级时拿不到类型，自举后直接崩。 */
-    checkFieldInitializers(): void {
+    checkFieldInitializers() {
         for class_info in this.context.allClasses {
             if class_info.isInterface() || class_info.isEnum() {
                 continue
@@ -96,7 +98,7 @@ class SemanticAnalyzer {
     }
 
     /* 全局变量初始值：类型来自声明或初始值推断。 */
-    checkGlobals(): void {
+    checkGlobals() {
         for symbol in this.context.allGlobals {
             var declaration = symbol.declaration
             if declaration == nil || !(declaration is GlobalVarDeclNode) {
@@ -126,7 +128,7 @@ class SemanticAnalyzer {
         }
     }
 
-    checkFunctionBodies(): void {
+    checkFunctionBodies() {
         for symbol in this.context.allFunctions {
             this.checkFunction(symbol)
         }
@@ -140,7 +142,7 @@ class SemanticAnalyzer {
         }
     }
 
-    checkFunction(symbol: Symbol): void {
+    checkFunction(symbol: Symbol) {
         var declaration = symbol.declaration
         if declaration == nil || !(declaration is FunctionDeclNode) {
             return
@@ -158,7 +160,7 @@ class SemanticAnalyzer {
         this.statements.checkFunctionBody(symbol, function_decl)
     }
 
-    checkMethod(class_info: ClassInfo, method_info: MethodInfo): void {
+    checkMethod(class_info: ClassInfo, method_info: MethodInfo) {
         var declaration = method_info.declaration
         if declaration == nil || !(declaration is MethodDeclNode) {
             return
@@ -207,7 +209,7 @@ class SemanticAnalyzer {
         return runtime_main
     }
 
-    release(): void {
+    release() {
         /* 允许重复调用：驱动在语义阶段结束（MIR 生成完）就先释放一次，
          * 避免 AST / 符号表与机器码同时驻留；函数返回时还会再调一次，
          * 这里保证第二次是空操作。 */

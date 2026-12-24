@@ -24,7 +24,7 @@ class TypeResolver {
         this.aliasInProgress = new Map<string, bool>()
     }
 
-    resolveAll(): void {
+    resolveAll() {
         this.resolveInheritance()
         this.resolveAliases()
         this.resolveClassMembers()
@@ -32,7 +32,7 @@ class TypeResolver {
         this.resolveGlobals()
     }
 
-    errorAt(node: AstNode, code: string, message: string): void {
+    errorAt(node: AstNode, code: string, message: string) {
         var line = 1
         var column = 1
         if node != nil && node.location != nil {
@@ -44,7 +44,7 @@ class TypeResolver {
 
     /* ---------------------------------------------------------------- 继承 */
 
-    resolveInheritance(): void {
+    resolveInheritance() {
         for class_info in this.context.allClasses {
             var declaration = class_info.declaration
             this.context.currentSource = class_info.sourcePath
@@ -70,7 +70,7 @@ class TypeResolver {
                     } else if !interface_info.isInterface() {
                         this.errorAt(class_decl, "S0013", "'" + interface_name + "' 不是接口")
                     } else {
-                        class_info.interfaces.add(interface_info)
+                        class_info.interfaces.push(interface_info)
                     }
                 }
                 continue
@@ -84,7 +84,7 @@ class TypeResolver {
                     } else if !parent_interface.isInterface() {
                         this.errorAt(interface_decl, "S0013", "'" + base_name + "' 不是接口")
                     } else {
-                        class_info.interfaces.add(parent_interface)
+                        class_info.interfaces.push(parent_interface)
                     }
                 }
             }
@@ -93,7 +93,7 @@ class TypeResolver {
 
     /* ---------------------------------------------------------------- 别名 */
 
-    resolveAliases(): void {
+    resolveAliases() {
         for declaration in this.context.aliasDeclarations {
             var package_name = package_of_path(declaration.location.file_path)
             this.context.currentSource = declaration.location.file_path
@@ -168,7 +168,7 @@ class TypeResolver {
             var function_ref = type_ref as FunctionTypeRef
             var parameter_types: Vector<TypeInfo> = []
             for parameter_ref in function_ref.parameterTypes {
-                parameter_types.add(this.resolveTypeRef(parameter_ref, type_parameters))
+                parameter_types.push(this.resolveTypeRef(parameter_ref, type_parameters))
             }
             var result_type = this.context.types.voidType()
             if function_ref.returnType != nil {
@@ -186,10 +186,7 @@ class TypeResolver {
         if type_parameters != nil && type_parameters.has(name) {
             return type_parameters[name]
         }
-        /* 2) 基本类型 */
-        if name == "void" {
-            return this.context.types.voidType()
-        }
+        /* 2) 基本类型（void 已从语言删除：无返回值就不写返回类型） */
         if name == "nil" {
             return this.context.types.nilType()
         }
@@ -207,7 +204,7 @@ class TypeResolver {
         if name == "Ptr" {
             var pointer_arguments: Vector<TypeInfo> = []
             for argument_ref in named.typeArguments {
-                pointer_arguments.add(this.resolveTypeRef(argument_ref, type_parameters))
+                pointer_arguments.push(this.resolveTypeRef(argument_ref, type_parameters))
             }
             if pointer_arguments.length == 1 {
                 return this.context.types.pointerType(pointer_arguments[0])
@@ -233,7 +230,7 @@ class TypeResolver {
         /* 5) 泛型实参 */
         var type_arguments: Vector<TypeInfo> = []
         for argument_ref in named.typeArguments {
-            type_arguments.add(this.resolveTypeRef(argument_ref, type_parameters))
+            type_arguments.push(this.resolveTypeRef(argument_ref, type_parameters))
         }
         if class_info.typeParameters.length != type_arguments.length {
             if type_arguments.length > 0 {
@@ -243,7 +240,7 @@ class TypeResolver {
             }
             /* 未写实参时按擦除处理：全部补 any */
             while type_arguments.length < class_info.typeParameters.length {
-                type_arguments.add(this.context.types.anyType())
+                type_arguments.push(this.context.types.anyType())
             }
         }
         var type_info = this.context.types.classType(class_info, type_arguments)
@@ -266,7 +263,7 @@ class TypeResolver {
 
     /* ---------------------------------------------------------------- 类成员 */
 
-    resolveClassMembers(): void {
+    resolveClassMembers() {
         for class_info in this.context.allClasses {
             this.context.currentSource = class_info.sourcePath
             this.context.currentPackage = class_info.packageName
@@ -295,7 +292,7 @@ class TypeResolver {
         return type_parameters
     }
 
-    resolveFieldTypes(class_info: ClassInfo, class_type_parameters: Map<string, TypeInfo>): void {
+    resolveFieldTypes(class_info: ClassInfo, class_type_parameters: Map<string, TypeInfo>) {
         for field_info in class_info.fields {
             var field_decl = field_info.declaration
             if field_decl is FieldDeclNode {
@@ -319,7 +316,7 @@ class TypeResolver {
     }
 
     resolveMethodSignature(method_info: MethodInfo, class_info: ClassInfo,
-                           class_type_parameters: Map<string, TypeInfo>): void {
+                           class_type_parameters: Map<string, TypeInfo>) {
         var method_decl = method_info.declaration
         if method_decl == nil {
             return
@@ -336,10 +333,10 @@ class TypeResolver {
         for parameter in typed_method.parameters {
             if parameter.declaredType != nil {
                 var parameter_type = this.resolveTypeRef(parameter.declaredType, type_parameters)
-                parameter_types.add(parameter_type)
+                parameter_types.push(parameter_type)
                 this.context.setNodeType(parameter.nodeId, parameter_type)
             } else {
-                parameter_types.add(nil)
+                parameter_types.push(nil)
             }
         }
         var return_type = this.context.types.voidType()
@@ -354,7 +351,7 @@ class TypeResolver {
         method_info.symbol.type = this.context.types.functionType(parameter_types, return_type)
     }
 
-    resolveInterfaceSignature(method_info: MethodInfo, class_info: ClassInfo): void {
+    resolveInterfaceSignature(method_info: MethodInfo, class_info: ClassInfo) {
         var signature = method_info.declaration
         if signature == nil || !(signature is InterfaceMethodNode) {
             return
@@ -365,10 +362,10 @@ class TypeResolver {
         for parameter in typed_signature.parameters {
             if parameter.declaredType != nil {
                 var parameter_type = this.resolveTypeRef(parameter.declaredType, type_parameters)
-                parameter_types.add(parameter_type)
+                parameter_types.push(parameter_type)
                 this.context.setNodeType(parameter.nodeId, parameter_type)
             } else {
-                parameter_types.add(nil)
+                parameter_types.push(nil)
             }
         }
         var return_type = this.context.types.voidType()
@@ -388,7 +385,7 @@ class TypeResolver {
 
     /* ---------------------------------------------------------------- 函数与全局 */
 
-    resolveFunctions(): void {
+    resolveFunctions() {
         for symbol in this.context.allFunctions {
             var declaration = symbol.declaration
             if declaration == nil || !(declaration is FunctionDeclNode) {
@@ -406,10 +403,10 @@ class TypeResolver {
             for parameter in function_decl.parameters {
                 if parameter.declaredType != nil {
                     var parameter_type = this.resolveTypeRef(parameter.declaredType, type_parameters)
-                    parameter_types.add(parameter_type)
+                    parameter_types.push(parameter_type)
                     this.context.setNodeType(parameter.nodeId, parameter_type)
                 } else {
-                    parameter_types.add(nil)
+                    parameter_types.push(nil)
                 }
             }
             var return_type = this.context.types.voidType()
@@ -421,11 +418,53 @@ class TypeResolver {
             if function_decl.typeParameters.length > 0 {
                 return_type = this.context.types.anyType()
             }
-            symbol.type = this.context.types.functionType(parameter_types, return_type)
+            var extra_return_types: Vector<TypeInfo> = []
+            for extra_ref in function_decl.extraReturnTypes {
+                var extra_type = this.resolveTypeRef(extra_ref, type_parameters)
+                extra_return_types.push(extra_type)
+                this.context.setNodeType(extra_ref.nodeId, extra_type)
+            }
+            if extra_return_types.length > 0 {
+                this.checkMultiReturnTypes(function_decl, return_type, extra_return_types)
+                /* 多返回值：用独立的类型对象，避免与"同形参同返回"的单返回值函数
+                 * 共用 TypeTable 缓存而丢掉多余的返回类型。 */
+                var multi_type = TypeInfo.functionType(parameter_types, return_type)
+                multi_type.extraReturnTypes = extra_return_types
+                symbol.type = multi_type
+            } else {
+                symbol.type = this.context.types.functionType(parameter_types, return_type)
+            }
         }
     }
 
-    resolveGlobals(): void {
+    /* 多返回值签名的限制：内联值（POD 结构体 / 定长数组）无法放进 8 字节槽。 */
+    checkMultiReturnTypes(declaration: FunctionDeclNode, first: TypeInfo,
+                          extras: Vector<TypeInfo>) {
+        if this.isInlineValueType(first) {
+            this.errorAt(declaration, "S0087", "多返回值不支持结构体/定长数组作为第 1 个返回值")
+        }
+        for extra in extras {
+            if this.isInlineValueType(extra) {
+                this.errorAt(declaration, "S0087", "多返回值不支持结构体/定长数组元素（'" + extra.name + "'）")
+            }
+        }
+    }
+
+    isInlineValueType(type_info: TypeInfo): bool {
+        if type_info == nil {
+            return false
+        }
+        if type_info.isNativeArray() && type_info.fixedLength >= 0 {
+            return true
+        }
+        if type_info.isClassType() && type_info.classInfo != nil &&
+           type_info.classInfo.isPodStruct() {
+            return true
+        }
+        return false
+    }
+
+    resolveGlobals() {
         for symbol in this.context.allGlobals {
             var declaration = symbol.declaration
             if declaration == nil || !(declaration is GlobalVarDeclNode) {
@@ -445,7 +484,7 @@ class TypeResolver {
         }
     }
 
-    release(): void {
+    release() {
         this.aliasTypes.releaseAll()
         this.aliasInProgress.releaseAll()
     }

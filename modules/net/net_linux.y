@@ -6,7 +6,7 @@
 // sockaddr_in 与 Windows 版相同（16 字节，大端端口/地址）
 // ============================================================================
 
-export function net_startup(): void {
+export function net_startup() {
 }
 
 export function net_sockaddr(ip: string, port: int): int {
@@ -117,7 +117,7 @@ export function net_recv(s: int, maxBytes: int): string {
     return String.fromCStringN(buf, n)
 }
 
-export function net_close(s: int): void {
+export function net_close(s: int) {
     if s < 0 {
         return
     }

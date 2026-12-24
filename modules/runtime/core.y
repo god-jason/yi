@@ -37,7 +37,7 @@ export var g_exc_val: int = 0
 export var g_exc_pending: int = 0
 
 /* 未捕获异常：打印并退出（main 的展开路径调用） */
-export function rt_exc_uncaught(v: int): void {
+export function rt_exc_uncaught(v: int) {
     os.write_stderr("uncaught error")
     if v != 0 {
         /* Error 对象的 msg 字段在 +32（见 error.y 的布局注释） */
@@ -53,7 +53,7 @@ export function rt_exc_uncaught(v: int): void {
 
 /* 内置错误类的类型描述符登记：入口桩把各错误类的描述符写进来
  * （顺序：RuntimeError/RangeError/TypeError/AssertionError/IOError/OverflowError） */
-export function rt_set_error_descs(a: int, b: int, c: int, d: int, e: int, f: int): void {
+export function rt_set_error_descs(a: int, b: int, c: int, d: int, e: int, f: int) {
     g_err_runtime = a
     g_err_range = b
     g_err_type = c
@@ -66,7 +66,7 @@ export function rt_set_error_descs(a: int, b: int, c: int, d: int, e: int, f: in
 
 /* 启动初始化：由 codegen 生成的入口桩调用一次。
  * 具体动作在平台层（Windows 切 UTF-8 控制台代码页，Linux 为空操作）。 */
-export function rt_init(): void {
+export function rt_init() {
     os.plat_init()
     /* runtime 文件的全局初始化器不参与入口初始化（写成 `var x: int = 0x...` 不生效），
      * 所以带初值的运行时变量必须在这里显式赋值 —— 否则块标记会退化成 0，
@@ -80,7 +80,7 @@ export function rt_init(): void {
 
 /* ---------------------------------------------------------------- 断言 */
 
-export function panic(msg: int): void {
+export function panic(msg: int) {
     os.write_stderr("panic: ")
     if msg != 0 {
         os.write_stderr(rt_mem_as_string(msg))
@@ -89,7 +89,7 @@ export function panic(msg: int): void {
     os.exit(2)
 }
 
-export function assert(cond: int, msg: int): void {
+export function assert(cond: int, msg: int) {
     if cond != 0 {
         return
     }

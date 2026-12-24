@@ -30,7 +30,7 @@ class Elf64ExecWriter {
         /* 1) 全局变量布局（与 PE 相同规则：按名字排序，每个 8 字节） */
         var global_names: Vector<string> = []
         for global_name in this.code.globalInitials.keys() {
-            global_names.add(global_name)
+            global_names.push(global_name)
         }
         ModuleLoader.sortStrings(global_names)
         var global_offsets: Map<string, int> = new Map<string, int>()
@@ -192,14 +192,14 @@ class Elf64ExecWriter {
         return true
     }
 
-    write_null_section(out: PeBuffer): void {
+    write_null_section(out: PeBuffer) {
         out.writeZeros(64)
     }
 
     /* ELF64 节头：name/type/flags/addr/offset/size/link/info/align/entsize */
     write_section(out: PeBuffer, name_offset: int, section_type: int, flags: int,
                   address: int, offset: int, size: int, link: int, info: int,
-                  alignment: int, entry_size: int): void {
+                  alignment: int, entry_size: int) {
         out.writeU32(name_offset)
         out.writeU32(section_type)
         out.writeU64(flags)
@@ -212,7 +212,7 @@ class Elf64ExecWriter {
         out.writeU64(entry_size)
     }
 
-    fail(message: string): void {
+    fail(message: string) {
         this.code.context.bag.error(this.code.context.currentSource, 0, 0, "L0020", message)
     }
 }

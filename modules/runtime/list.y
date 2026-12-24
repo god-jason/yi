@@ -21,7 +21,7 @@ export class List<T> {
         return this.len
     }
 
-    reserve(need: int): void {
+    reserve(need: int) {
         if need <= this.cap {
             return
         }
@@ -43,7 +43,7 @@ export class List<T> {
         this.data = nd
     }
 
-    add(v: T): void {
+    push(v: T) {
         this.reserve(this.len + 1)
         coll_box_copy(this.data + this.len * 16, v)
         this.len += 1
@@ -60,7 +60,7 @@ export class List<T> {
         return e
     }
 
-    set(i: int, v: T): void {
+    set(i: int, v: T) {
         if i < 0 || i >= this.len {
             return
         }
@@ -70,7 +70,7 @@ export class List<T> {
         rt_coll_retain_box(e)
     }
 
-    insert(i: int, v: T): void {
+    insert(i: int, v: T) {
         var pos = i
         if pos < 0 {
             pos = 0
@@ -89,7 +89,7 @@ export class List<T> {
         rt_coll_retain_box(this.data + pos * 16)
     }
 
-    remove(i: int): void {
+    remove(i: int) {
         if i < 0 || i >= this.len {
             return
         }
@@ -101,7 +101,7 @@ export class List<T> {
         this.len -= 1
     }
 
-    clear(): void {
+    clear() {
         this.len = 0
     }
 
@@ -130,7 +130,7 @@ export class List<T> {
         var n = src.length
         var i = 0
         while i < n {
-            out.add(src[i])
+            out.push(src[i])
             i += 1
         }
         return out

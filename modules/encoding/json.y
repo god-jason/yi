@@ -6,7 +6,7 @@
 //   json_quote(s)         加引号并转义
 //   json_object(pairs)    由 "键/值" 交替数组构造对象文本
 //   json_array(items)     由条目数组构造数组文本
-//   json_number(v)        数字文本（int/float）
+//   json_number(v)        数字文本（int/float64）
 //   json_bool(b)          true / false
 //   json_get(text, key)   扁平对象里取字段的原始文本（字符串已反转义）
 //   json_get_int / json_getStr / json_get_bool
@@ -57,7 +57,7 @@ export function json_number(v: int): string {
     return (string)v
 }
 
-export function json_number_f(v: float): string {
+export function json_number_f(v: float64): string {
     return (string)v
 }
 
@@ -264,7 +264,7 @@ export function json_get_int(text: string, key: string, fallback: int): int {
     return strconv.atoi(v)
 }
 
-export function json_get_float(text: string, key: string, fallback: float): float {
+export function json_get_float(text: string, key: string, fallback: float64): float64 {
     var v = json_get_raw(text, key)
     if v == nil || v.length == 0 || v == "null" {
         return fallback
@@ -307,7 +307,7 @@ export function json_keys(text: string): Vector<string> {
         }
         var kb = new Buffer()
         i = json_read_string(text, i, kb)
-        out.add(kb.text())
+        out.push(kb.text())
         i = json_skip_space(text, i)
         if i < text.length && text.charCodeAt(i) == ':' {
             i = json_skip_space(text, i + 1)
@@ -371,12 +371,12 @@ export function json_array_tokens(text: string): Vector<string> {
                 }
                 i += 1
             }
-            out.add(text.substring(start, i - start))
+            out.push(text.substring(start, i - start))
         } else {
             var b = new Buffer()
             var start2 = i
             i = json_read_raw(text, i, b)
-            out.add(text.substring(start2, i - start2))
+            out.push(text.substring(start2, i - start2))
         }
     }
     return out

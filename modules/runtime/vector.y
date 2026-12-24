@@ -8,7 +8,7 @@
 //
 // 元素按**自然宽度紧凑存放**，不再固定 16 字节装箱：
 //   esz   元素在缓冲里的字节宽度：1/2/4/8；16 表示整箱存放（any / 泛型擦除）
-//   etag  元素装箱标签（0 nil、1 bool、2 int、3 uint、4 float、5 ref），
+//   etag  元素装箱标签（0 nil、1 bool、2 int、3 uint、4 float64、5 ref），
 //         紧凑存放时用它还原读出的标签
 //
 // 泛型参数按"擦除"处理：T 的运行时表示仍是指向 16 字节装箱值的指针，
@@ -45,7 +45,7 @@ export class Vector<T> {
     }
 
     /* 从装箱值（16 字节箱指针）写入第 i 个元素 */
-    copyIn(i: int, b: int): void {
+    copyIn(i: int, b: int) {
         var e = this.data + i * this.esz
         if this.esz == 16 {
             *((Ptr<int>)((int)e + 0)) = *((Ptr<int>)((int)b + 0))
@@ -56,7 +56,7 @@ export class Vector<T> {
     }
 
     /* 第 i 个元素补一次引用计数（容器是元素的所有者） */
-    retainElem(i: int): void {
+    retainElem(i: int) {
         var e = this.data + i * this.esz
         if this.esz == 16 {
             rt_coll_retain_box(e)
@@ -66,7 +66,7 @@ export class Vector<T> {
     }
 
     /* 预留容量：cap 不足时倍增扩容并搬运已有元素 */
-    reserve(need: int): void {
+    reserve(need: int) {
         if need <= this.cap {
             return
         }
@@ -92,7 +92,7 @@ export class Vector<T> {
         this.data = nd
     }
 
-    add(v: T): void {
+    push(v: T) {
         if this.len == this.cap {
             this.reserve(this.len + 1)
         }
@@ -100,6 +100,12 @@ export class Vector<T> {
         this.len += 1
         /* 容器持有元素：引用载荷计数 +1 */
         rt_coll_retain_box(v)
+    }
+
+    /* 语言层统一用 push；add 只为第一代编译器（old/codegen.y 内部生成
+     * Vector.add 调用）保留，新代码不要使用。 */
+    add(v: T) {
+        this.push(v)
     }
 
     get(i: int): T {
@@ -119,7 +125,7 @@ export class Vector<T> {
         return bp
     }
 
-    set(i: int, v: T): void {
+    set(i: int, v: T) {
         if i < 0 || i >= this.len {
             return
         }
@@ -128,7 +134,7 @@ export class Vector<T> {
         rt_coll_retain_box(v)
     }
 
-    insert(i: int, v: T): void {
+    insert(i: int, v: T) {
         var pos = i
         if pos < 0 {
             pos = 0
@@ -150,7 +156,7 @@ export class Vector<T> {
         rt_coll_retain_box(v)
     }
 
-    remove(i: int): void {
+    remove(i: int) {
         if i < 0 || i >= this.len {
             return
         }
@@ -173,7 +179,7 @@ export class Vector<T> {
         return true
     }
 
-    clear(): void {
+    clear() {
         this.len = 0
     }
 
@@ -181,7 +187,7 @@ export class Vector<T> {
      * 与 clear() 的区别：clear() 只把 len 归零，缓冲里每个元素仍各占一个
      * 引用计数（等价于泄漏）；releaseAll() 先把元素逐个 release，再归零 len。
      * 调用方必须保证：此后不再使用从本容器借出的元素引用。 */
-    releaseAll(): void {
+    releaseAll() {
         if this.len > 0 && this.data != 0 {
             var w = this.esz
             /* 宽度不在 1/2/4/8/16 之内说明布局异常，按整箱（16）处理 */
@@ -194,11 +200,6 @@ export class Vector<T> {
     }
 
     /* ------------------------------------------------------ 变长数组扩展接口 */
-
-    /* 尾部追加（add 的别名，与 push/pop 成对） */
-    push(v: T): void {
-        this.add(v)
-    }
 
     /* 弹出尾部元素并从数组里移除（空数组返回 nil 箱） */
     pop(): T {
@@ -249,7 +250,7 @@ export class Vector<T> {
         return rt_coll_elem_load(this.data + i * this.esz, this.esz, this.etag)
     }
 
-    storeRaw(i: int, v: int): void {
+    storeRaw(i: int, v: int) {
         if i < 0 || i >= this.len {
             return
         }
@@ -261,7 +262,7 @@ export class Vector<T> {
     }
 
     /* 追加另一段元素（按 esz 整段拷贝；引用元素补一次计数） */
-    appendFrom(src: Vector<T>, from: int, cnt: int): void {
+    appendFrom(src: Vector<T>, from: int, cnt: int) {
         if src == nil || cnt <= 0 {
             return
         }
@@ -325,7 +326,7 @@ export class Vector<T> {
      * 回调按原始值（int）传递，与 Array<T> 保持一致：
      * 数值元素是扩展后的值，引用元素是裸指针。 */
 
-    foreach(f: function(int): void): void {
+    foreach(f: function(int)) {
         var i = 0
         while i < this.len {
             f(this.loadRaw(i))
@@ -453,7 +454,7 @@ export class Vector<T> {
     }
 
     /* 反转（原地）：按元素宽度逐字节交换 */
-    reverse(): void {
+    reverse() {
         var i = 0
         var j = this.len - 1
         var w = this.esz
@@ -502,7 +503,7 @@ export class Vector<T> {
         var n = src.length
         var i = 0
         while i < n {
-            out.add(src[i])
+            out.push(src[i])
             i += 1
         }
         return out

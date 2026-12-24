@@ -14,7 +14,7 @@ export class Integer {
     }
 
     /* 浮点视图 */
-    static toFloat(v: int): float {
-        return (float)v
+    static toFloat(v: int): float64 {
+        return (float64)v
     }
 }

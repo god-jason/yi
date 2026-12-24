@@ -10,7 +10,7 @@ import "html"
 import "strconv"
 import "fmt"
 
-function main(): void {
+function main() {
     // ---- sort
     var xs: Vector<int> = [5, 3, 9, 1, 7]
     print("sort " + core.arr_join_ints(core.arr_sort(xs), ",") + " desc " + core.arr_join_ints(core.arr_sort_desc(xs), ","))
@@ -18,7 +18,7 @@ function main(): void {
     print("inplace " + core.arr_join_ints(xs, ",") + " sorted " + (string)core.arr_is_sorted(xs) +
           " find9 " + (string)core.arr_binary_search(xs, 9) + " lb4 " +
           (string)core.arr_lower_bound(xs, 4))
-    var fl: Vector<float> = [2.5, -1.25, 3.0]
+    var fl: Vector<float64> = [2.5, -1.25, 3.0]
     var fls = core.arr_sort_floats(fl)
     core.arr_sort_floats_in_place(fls)
     var fmin = fls[0]
@@ -55,8 +55,8 @@ function main(): void {
           bytes.to_string(compress.inflate(z)) + " ratio " + compress.ratio_text(20, 7))
 
     var zw = new ZipWriter()
-    zw.add("a.txt", bytes.from_string("hello"))
-    zw.add("b.txt", bytes.from_string("world"))
+    zw.push("a.txt", bytes.from_string("hello"))
+    zw.push("b.txt", bytes.from_string("world"))
     var zb = zw.bytes()
     print("zip " + core.str_join(compress.zip_entries(zb), ",") + " read " +
           bytes.to_string(compress.zip_read(zb, "b.txt")) + " has " + (string)compress.zip_has(zb, "a.txt"))
@@ -64,7 +64,7 @@ function main(): void {
     print("gzip " + (string)compress.is_gzip(gz) + " rt " + bytes.to_string(compress.gzip_decode(gz)) + " size " +
           (string)compress.gzip_size(gz))
     var tw = new TarWriter()
-    tw.add("x/y.txt", bytes.from_string("tar body"))
+    tw.push("x/y.txt", bytes.from_string("tar body"))
     var tb = tw.bytes()
     print("tar " + core.str_join(compress.tar_entries(tb), ",") + " rt " +
           bytes.to_string(compress.tar_read(tb, "x/y.txt")))

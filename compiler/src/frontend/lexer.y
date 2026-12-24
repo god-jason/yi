@@ -107,12 +107,12 @@ class Lexer {
 
     emit(tag: int, token_text: string, at_line: int, at_column: int, at_offset: int): Token {
         var token = new Token(tag, token_text, at_line, at_column, at_offset)
-        this.tokens.add(token)
+        this.tokens.push(token)
         return token
     }
 
     /* 消费一个运算符并产出 token。 */
-    emitOperator(op: string, at_line: int, at_column: int, at_offset: int): void {
+    emitOperator(op: string, at_line: int, at_column: int, at_offset: int) {
         var index = 0
         while index < op.length {
             this.advance()
@@ -121,7 +121,7 @@ class Lexer {
         this.emit(TokenTag.TtOperator, op, at_line, at_column, at_offset)
     }
 
-    skipLineComment(): void {
+    skipLineComment() {
         while !this.atEnd() {
             if this.peek(0) == '\n' {
                 return
@@ -130,7 +130,7 @@ class Lexer {
         }
     }
 
-    skipBlockComment(at_line: int, at_column: int): void {
+    skipBlockComment(at_line: int, at_column: int) {
         /* 跳过开头的 "/*" */
         this.advance()
         this.advance()
@@ -150,7 +150,7 @@ class Lexer {
     }
 
     /* 数字：整数或浮点。允许字母（用于 0x 十六进制），与既有编译器一致。 */
-    scanNumber(): void {
+    scanNumber() {
         var start_line = this.line
         var start_column = this.column
         var start_offset = this.position
@@ -192,7 +192,7 @@ class Lexer {
     }
 
     /* 标识符 / 关键字。文本经 StringPool 驻留，重复名字共享同一对象。 */
-    scanIdentifier(): void {
+    scanIdentifier() {
         var start_line = this.line
         var start_column = this.column
         var start_offset = this.position
@@ -215,58 +215,98 @@ class Lexer {
         }
     }
 
-    /* 字符串字面量：双引号或反引号；转义按 C 风格；遇到换行视为未结束。 */
-    scanString(): void {
+    /* 字符串字面量：双引号或反引号；转义按 C 风格。
+     * 两条新规则：
+     *   * 字面换行不进入字符串值（跨行书写等价于首尾相接，需要换行请写 \n）；
+     *   * 紧邻的字符串字面量（中间只允许空白、换行与注释）自动拼成一个 token。 */
+    scanString() {
         var start_line = this.line
         var start_column = this.column
         var start_offset = this.position
-        var delimiter = this.peek(0)
-        this.advance()
         var buffer = new Buffer()
         var closed = false
-        while !this.atEnd() {
-            var code = this.peek(0)
-            if code == delimiter {
-                this.advance()
-                closed = true
-                break
-            }
-            if code == '\n' {
-                break
-            }
-            if code == '\\' {
-                this.advance()
-                var escaped = this.advance()
-                if escaped == 'n' {
-                    buffer.writeUint8(10)
-                } else if escaped == 'r' {
-                    buffer.writeUint8(13)
-                } else if escaped == 't' {
-                    buffer.writeUint8(9)
-                } else if escaped == '0' {
-                    buffer.writeUint8(0)
-                } else if escaped == '\\' {
-                    buffer.writeUint8('\\')
-                } else if escaped == '"' {
-                    buffer.writeUint8('"')
-                } else if escaped == '\'' {
-                    buffer.writeUint8('\'')
-                } else if escaped > 0 {
-                    buffer.writeUint8(escaped)
-                }
-                continue
-            }
-            buffer.writeUint8(code)
+        var continued = true
+        while continued {
+            var delimiter = this.peek(0)
             this.advance()
-        }
-        if !closed {
-            this.bag.error(this.source.path, start_line, start_column, "L0002", "未结束的字符串字面量")
+            closed = false
+            while !this.atEnd() {
+                var code = this.peek(0)
+                if code == delimiter {
+                    this.advance()
+                    closed = true
+                    break
+                }
+                if code == '\n' {
+                    /* 跨行：换行本身不进入字符串值 */
+                    this.advance()
+                    continue
+                }
+                if code == '\\' {
+                    this.advance()
+                    var escaped = this.advance()
+                    if escaped == 'n' {
+                        buffer.writeUint8(10)
+                    } else if escaped == 'r' {
+                        buffer.writeUint8(13)
+                    } else if escaped == 't' {
+                        buffer.writeUint8(9)
+                    } else if escaped == '0' {
+                        buffer.writeUint8(0)
+                    } else if escaped == '\\' {
+                        buffer.writeUint8('\\')
+                    } else if escaped == '"' {
+                        buffer.writeUint8('"')
+                    } else if escaped == '\'' {
+                        buffer.writeUint8('\'')
+                    } else if escaped > 0 {
+                        buffer.writeUint8(escaped)
+                    }
+                    continue
+                }
+                buffer.writeUint8(code)
+                this.advance()
+            }
+            if !closed {
+                this.bag.error(this.source.path, start_line, start_column, "L0002", "未结束的字符串字面量")
+                break
+            }
+            /* 相邻字面量拼接：跳过空白与注释后，若下一个字符仍是引号就继续 */
+            var next_code = this.skipTriviaForConcat()
+            if next_code != '"' && next_code != '`' {
+                continued = false
+            }
         }
         this.emit(TokenTag.TtString, buffer.text(), start_line, start_column, start_offset)
     }
 
+    /* 跳过空白/换行/注释，把游标停在第一个非平凡字符上（不消费它）。
+     * 用于判断相邻字符串字面量是否要拼接。 */
+    skipTriviaForConcat(): int {
+        while !this.atEnd() {
+            var code = this.peek(0)
+            if code == ' ' || code == '\t' || code == '\r' || code == '\n' {
+                this.advance()
+                continue
+            }
+            if code == '/' {
+                var next = this.peek(1)
+                if next == '/' {
+                    this.skipLineComment()
+                    continue
+                }
+                if next == '*' {
+                    this.skipBlockComment(this.line, this.column)
+                    continue
+                }
+            }
+            return code
+        }
+        return -1
+    }
+
     /* 字符字面量：'a' / '\n' / '\\' / '\''，值放进 intValue。 */
-    scanCharacter(): void {
+    scanCharacter() {
         var start_line = this.line
         var start_column = this.column
         var start_offset = this.position
@@ -310,7 +350,7 @@ class Lexer {
     }
 
     /* 运算符：最长匹配。 */
-    scanOperator(): void {
+    scanOperator() {
         var start_line = this.line
         var start_column = this.column
         var start_offset = this.position

@@ -43,6 +43,8 @@ class TypeInfo {
     /* 函数类型 */
     var parameterTypes: Vector<TypeInfo> = []
     var returnType: TypeInfo
+    /* 多返回值的第 2..n 个返回类型（`: (T1, T2)`） */
+    var extraReturnTypes: Vector<TypeInfo> = []
     /* 类类型指向的类信息 */
     var classInfo: ClassInfo
     /* 原生数组：-1 表示动态 T[]，>=0 表示定长 T[N] */
@@ -61,6 +63,7 @@ class TypeInfo {
         this.typeArguments = []
         this.parameterTypes = []
         this.returnType = nil
+        this.extraReturnTypes = []
         this.classInfo = nil
         this.fixedLength = -1
         this.isBoxedValue = false
@@ -189,16 +192,14 @@ class TypeInfo {
         if this.kind != TypeKind.TkPrimitive {
             return false
         }
-        return this.name != "bool" && this.name != "float" && this.name != "float32" &&
-               this.name != "float64" && this.name != "double"
+        return this.name != "bool" && !this.isFloat()
     }
 
     isFloat(): bool {
         if this.kind != TypeKind.TkPrimitive {
             return false
         }
-        return this.name == "float" || this.name == "float32" ||
-               this.name == "float64" || this.name == "double"
+        return this.name == "float32" || this.name == "float64"
     }
 
     isBool(): bool {
@@ -231,6 +232,23 @@ class TypeInfo {
 
     isFunction(): bool {
         return this.kind == TypeKind.TkFunction
+    }
+
+    /* 是否是多返回值签名（`: (T1, T2)`） */
+    isMultiReturn(): bool {
+        return this.isFunction() && this.extraReturnTypes.length > 0
+    }
+
+    /* 全部返回类型：第 1 个 + 其余（多返回值绑定用） */
+    allReturnTypes(): Vector<TypeInfo> {
+        var out: Vector<TypeInfo> = []
+        if this.returnType != nil {
+            out.push(this.returnType)
+        }
+        for extra in this.extraReturnTypes {
+            out.push(extra)
+        }
+        return out
     }
 
     isClassType(): bool {

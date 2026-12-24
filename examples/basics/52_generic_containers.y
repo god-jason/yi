@@ -8,7 +8,7 @@ import "core"
 function gmap<T, U>(xs: Vector<T>, f: function(T): U): Vector<U> {
     var out: Vector<U> = []
     for x in xs {
-        out.add(f(x))
+        out.push(f(x))
     }
     return out
 }
@@ -17,7 +17,7 @@ function gfilter<T>(xs: Vector<T>, f: function(T): bool): Vector<T> {
     var out: Vector<T> = []
     for x in xs {
         if f(x) {
-            out.add(x)
+            out.push(x)
         }
     }
     return out
@@ -36,7 +36,7 @@ function flatten<T>(xs: Vector<Vector<T>>): Vector<T> {
     var out: Vector<T> = []
     for inner in xs {
         for v in inner {
-            out.add(v)
+            out.push(v)
         }
     }
     return out

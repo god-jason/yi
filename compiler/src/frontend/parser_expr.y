@@ -253,10 +253,16 @@ class ExprParser {
         this.cursor.expectOperator("{", "结构体字面量")
         while !this.cursor.atEnd() && !this.cursor.checkOperator("}") {
             var name_token = this.cursor.current()
-            var field_name = this.cursor.expectIdentifier("字段名")
+            var field_name = ""
+            if name_token != nil &&
+               (name_token.tag == TokenTag.TtIdentifier || name_token.tag == TokenTag.TtKeyword) {
+                field_name = this.cursor.advance().text
+            } else {
+                this.cursor.errorExpected("字段名")
+            }
             this.cursor.expectOperator(":", "字段值")
             var field_value = this.parseExpression()
-            literal.fields.add(new ArgumentNode(this.locationOf(name_token), field_name, field_value))
+            literal.fields.push(new ArgumentNode(this.locationOf(name_token), field_name, field_value))
             if !this.cursor.matchOperator(",") {
                 break
             }
@@ -276,10 +282,10 @@ class ExprParser {
                 var name = this.cursor.advance().text
                 this.cursor.advance()
                 var value = this.parseExpression()
-                arguments_list.add(new ArgumentNode(this.locationOf(token), name, value))
+                arguments_list.push(new ArgumentNode(this.locationOf(token), name, value))
             } else {
                 var value_pos = this.parseExpression()
-                arguments_list.add(new ArgumentNode(this.locationOf(token), "", value_pos))
+                arguments_list.push(new ArgumentNode(this.locationOf(token), "", value_pos))
             }
             if !this.cursor.matchOperator(",") {
                 break
@@ -302,7 +308,7 @@ class ExprParser {
             } else {
                 this.cursor.errorAt(token, "P0005", "lambda 参数必须标注类型")
             }
-            parameters.add(new ParameterNode(this.locationOf(token), name, declared_type, nil))
+            parameters.push(new ParameterNode(this.locationOf(token), name, declared_type, nil))
             if !this.cursor.matchOperator(",") {
                 break
             }
@@ -405,13 +411,15 @@ class ExprParser {
             return this.parseMapLiteral()
         }
         if token.tag == TokenTag.TtIdentifier {
-            /* 结构体字面量 `Vec3 { x: 1.0, y: 2.0 }`：只有 "标识符 { 标识符 :" 这个
-             * 形状才按字面量解析，其它情况（if flag { ... }）仍是普通标识符。 */
+            /* 结构体字面量 `Vec3 { x: 1.0, y: 2.0 }`：只有
+             * "标识符 { (标识符|关键字) :" 这个形状才按字面量解析，
+             * 其它情况（if flag { ... }）仍是普通标识符。 */
             var brace_token = this.cursor.peek(1)
             var name_token = this.cursor.peek(2)
             var colon_token = this.cursor.peek(3)
             if brace_token != nil && brace_token.isOperator("{") &&
-               name_token != nil && name_token.tag == TokenTag.TtIdentifier &&
+               name_token != nil &&
+               (name_token.tag == TokenTag.TtIdentifier || name_token.tag == TokenTag.TtKeyword) &&
                colon_token != nil && colon_token.isOperator(":") {
                 return this.parseStructLiteral()
             }
@@ -450,7 +458,7 @@ class ExprParser {
             this.cursor.advance()
             var block = new BlockStmt(location)
             var value = this.parseExpression()
-            block.statements.add(new ReturnStmt(location, value))
+            block.statements.push(new ReturnStmt(location, value))
             body = block
         } else if this.statementSource != nil {
             body = this.statementSource.parseBlock()
@@ -467,7 +475,7 @@ class ExprParser {
         var bracket = this.cursor.advance()
         var literal = new ArrayLiteralExpr(this.locationOf(bracket))
         while !this.cursor.atEnd() && !this.cursor.checkOperator("]") {
-            literal.elements.add(this.parseExpression())
+            literal.elements.push(this.parseExpression())
             if !this.cursor.matchOperator(",") {
                 break
             }
@@ -484,7 +492,7 @@ class ExprParser {
             var key = this.parseExpression()
             this.cursor.expectOperator(":", "映射键值")
             var value = this.parseExpression()
-            literal.entries.add(new MapEntryNode(this.locationOf(key_token), key, value))
+            literal.entries.push(new MapEntryNode(this.locationOf(key_token), key, value))
             if !this.cursor.matchOperator(",") {
                 break
             }

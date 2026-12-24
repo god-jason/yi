@@ -65,7 +65,7 @@ export function scale(v: int, fromLo: int, fromHi: int, toLo: int, toHi: int): i
 }
 
 /* 保留 digits 位小数（四舍五入） */
-export function round_to(v: float, digits: int): float {
+export function round_to(v: float64, digits: int): float64 {
     var f = pow10(digits)
     return round(v * f) / f
 }
@@ -137,7 +137,7 @@ export function is_perfect_square(n: int): bool {
 }
 
 /* 直角三角形斜边 */
-export function hypot(a: float, b: float): float {
+export function hypot(a: float64, b: float64): float64 {
     return sqrt(a * a + b * b)
 }
 
@@ -179,7 +179,7 @@ export function reverse_int(n: int): int {
 }
 
 /* 浮点近似相等（相对误差） */
-export function near(a: float, b: float, eps: float): bool {
+export function near(a: float64, b: float64, eps: float64): bool {
     var d = a - b
     if d < 0.0 {
         d = -d
@@ -193,20 +193,20 @@ export function near(a: float, b: float, eps: float): bool {
  * 结果精度足够绘图/统计。
  */
 
-export function pi(): float {
+export function pi(): float64 {
     return 3.141592653589793
 }
 
-export function euler(): float {
+export function euler(): float64 {
     return 2.718281828459045
 }
 
-export function two_pi(): float {
+export function two_pi(): float64 {
     return 6.283185307179586
 }
 
 /* 10 的 n 次方（浮点，n 可为负） */
-export function pow10(n: int): float {
+export function pow10(n: int): float64 {
     var v = 1.0
     var i = 0
     if n >= 0 {
@@ -224,7 +224,7 @@ export function pow10(n: int): float {
 }
 
 /* 反正切：|x|>1 取倒数，两次半角归约后泰勒展开 */
-export function atan(x: float): float {
+export function atan(x: float64): float64 {
     var v = x
     var neg = false
     if v < 0.0 {
@@ -244,7 +244,7 @@ export function atan(x: float): float {
     var n = 1
     while n < 18 {
         term = -term * v2
-        sum = sum + term / (float)(2 * n + 1)
+        sum = sum + term / (float64)(2 * n + 1)
         n += 1
     }
     var res = sum * 4.0
@@ -258,7 +258,7 @@ export function atan(x: float): float {
 }
 
 /* 四象限反正切 */
-export function atan2(y: float, x: float): float {
+export function atan2(y: float64, x: float64): float64 {
     var pi = pi()
     if x > 0.0 {
         return atan(y / x)
@@ -278,7 +278,7 @@ export function atan2(y: float, x: float): float {
     return 0.0
 }
 
-export function asin(x: float): float {
+export function asin(x: float64): float64 {
     var v = x
     if v > 1.0 {
         v = 1.0
@@ -295,12 +295,12 @@ export function asin(x: float): float {
     return atan(v / sqrt(1.0 - v * v))
 }
 
-export function acos(x: float): float {
+export function acos(x: float64): float64 {
     return pi() / 2.0 - asin(x)
 }
 
 /* 立方根（牛顿迭代两次） */
-export function cbrt(x: float): float {
+export function cbrt(x: float64): float64 {
     if x == 0.0 {
         return 0.0
     }
@@ -316,7 +316,7 @@ export function cbrt(x: float): float {
     return y
 }
 
-export function log2(x: float): float {
+export function log2(x: float64): float64 {
     if x <= 0.0 {
         return 0.0
     }
@@ -324,23 +324,23 @@ export function log2(x: float): float {
 }
 
 /* 弧度 / 角度互换 */
-export function deg_to_rad(deg: float): float {
+export function deg_to_rad(deg: float64): float64 {
     return deg * pi() / 180.0
 }
 
-export function rad_to_deg(rad: float): float {
+export function rad_to_deg(rad: float64): float64 {
     return rad * 180.0 / pi()
 }
 
 /* 线性插值 */
-export function lerp(a: float, b: float, t: float): float {
+export function lerp(a: float64, b: float64, t: float64): float64 {
     return a + (b - a) * t
 }
 
 /* 浮点区间夹取 */
 
 /* 符号：负数 -1，零 0，正数 1 */
-export function sign(x: float): int {
+export function sign(x: float64): int {
     if x < 0.0 {
         return -1
     }
@@ -351,7 +351,7 @@ export function sign(x: float): int {
 }
 
 /* 浮点幂：整数指数走快速连乘，其余走 exp(b*ln a)；负底数仅支持整数指数 */
-export function pow_f(a: float, b: float): float {
+export function pow_f(a: float64, b: float64): float64 {
     if b == 0.0 {
         return 1.0
     }
@@ -359,7 +359,7 @@ export function pow_f(a: float, b: float): float {
     var neg = false
     if base < 0.0 {
         var ib = (int)b
-        if (float)ib != b {
+        if (float64)ib != b {
             return 0.0
         }
         if ib % 2 != 0 {
@@ -371,7 +371,7 @@ export function pow_f(a: float, b: float): float {
         return 0.0
     }
     var ni = (int)b
-    if (float)ni == b && ni >= 0 && ni <= 32 {
+    if (float64)ni == b && ni >= 0 && ni <= 32 {
         var p = 1.0
         var i = 0
         while i < ni {
@@ -391,7 +391,7 @@ export function pow_f(a: float, b: float): float {
 }
 
 /* exp(b * ln a)：单独成函数，避免复杂分支里直接调用内建浮点函数 */
-function exp_log(a: float, b: float): float {
+function exp_log(a: float64, b: float64): float64 {
     return exp(b * log(a))
 }
 

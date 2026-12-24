@@ -44,12 +44,24 @@ class ArmCodeGenerator implements MirCodeGenerator {
     var dataCounter: int
     /* 当前函数帧大小（Return 生成尾声时使用） */
     var currentFrame: int
+    /* cpu 变体：arm / arm7 / arm9 / m3 / m4 / m0 */
+    var cpu: string
 
-    init(context: SemanticContext, enable_registers: bool) {
+    init(context: SemanticContext, enable_registers: bool, cpu: string) {
         this.context = context
         this.text = new ByteEmitter()
         this.rodata = new ByteEmitter()
-        this.encoder = new ArmEncoder(this.text)
+        this.cpu = cpu
+        /* m3/m4 走 Thumb-2 编码，m0 走 Thumb-1（只有 16 位指令），
+         * 其余（arm/arm7/arm9）走 A32 编码；三者实现同一套发射接口，
+         * 指令选择完全复用。 */
+        if cpu == "m0" {
+            this.encoder = new Thumb1Encoder(this.text, cpu)
+        } else if arm_cpu_is_thumb(cpu) {
+            this.encoder = new Thumb2Encoder(this.text, cpu)
+        } else {
+            this.encoder = new ArmEncoder(this.text, cpu)
+        }
         this.functionOffsets = new Map<string, int>()
         this.stringCache = new Map<string, string>()
         this.errors = 0
@@ -63,7 +75,7 @@ class ArmCodeGenerator implements MirCodeGenerator {
         return this.errors
     }
 
-    backendError(message: string): void {
+    backendError(message: string) {
         this.errors += 1
         this.context.bag.error(this.context.currentSource, 0, 0, "B0032", message)
     }
@@ -77,17 +89,17 @@ class ArmCodeGenerator implements MirCodeGenerator {
     }
 
     /* 把 vreg 读进目标寄存器 */
-    loadSlotTo(register: int, target_register: int): void {
+    loadSlotTo(register: int, target_register: int) {
         this.encoder.loadWord(target_register, ArmRegister.Fp, this.slotOffset(register))
     }
 
     /* 把源寄存器写回 vreg 的栈槽 */
-    storeSlotFrom(register: int, source_register: int): void {
+    storeSlotFrom(register: int, source_register: int) {
         this.encoder.storeWord(source_register, ArmRegister.Fp, this.slotOffset(register))
     }
 
     /* 二元整数运算的公共形式：r0 = src1 op src2 */
-    emitBinaryRegisters(instr: MirInstr, opcode: int): void {
+    emitBinaryRegisters(instr: MirInstr, opcode: int) {
         this.loadSlotTo(instr.src1, ArmRegister.R0)
         this.loadSlotTo(instr.src2, ArmRegister.R1)
         this.encoder.dataRegister(ArmCondition.CondAl, opcode, false,
@@ -97,7 +109,7 @@ class ArmCodeGenerator implements MirCodeGenerator {
 
     /* ---------------------------------------------------------------- 函数 */
 
-    generateFunction(function_node: MirFunction): void {
+    generateFunction(function_node: MirFunction) {
         var mir = function_node
         /* extern 只有声明，没有函数体 */
         if mir.isExtern {
@@ -111,6 +123,7 @@ class ArmCodeGenerator implements MirCodeGenerator {
          * 因此 sp 在整个函数体内保持 AAPCS 要求的 8 字节对齐） */
         var frame = align_up(4 * mir.registerCount, 8)
         this.currentFrame = frame
+        this.encoder.beginFunction(frame)
         this.encoder.pushRegisters((1 << ArmRegister.Fp) | (1 << ArmRegister.Lr))
         this.encoder.movRegister(ArmRegister.Fp, ArmRegister.Sp)
         if frame > 0 {
@@ -123,10 +136,12 @@ class ArmCodeGenerator implements MirCodeGenerator {
         /* 兜底返回：正常 MIR 末尾一定有 MoReturn */
         this.encoder.movImmediate(ArmRegister.R0, 0)
         this.emitEpilogue()
+        /* ARMv4T/ARMv5TE：函数末尾铺文字池（Thumb-2 不用文字池，这里是空操作） */
+        this.encoder.flushLiteralPool()
     }
 
     /* 形参落地：前 4 个来自 r0-r3，其余来自调用者栈（[r11 + 8] 起） */
-    storeParameters(mir: MirFunction): void {
+    storeParameters(mir: MirFunction) {
         var index = 0
         while index < mir.parameters.length {
             if index < 4 {
@@ -140,7 +155,7 @@ class ArmCodeGenerator implements MirCodeGenerator {
     }
 
     /* 尾声：恢复 sp，弹出帧指针并直接返回到 lr */
-    emitEpilogue(): void {
+    emitEpilogue() {
         this.encoder.movRegister(ArmRegister.Sp, ArmRegister.Fp)
         this.encoder.popRegisters((1 << ArmRegister.Fp) | (1 << ArmRegister.Pc))
     }
@@ -152,7 +167,7 @@ class ArmCodeGenerator implements MirCodeGenerator {
 
     /* ---------------------------------------------------------------- 指令派发 */
 
-    emitInstruction(mir: MirFunction, instr: MirInstr): void {
+    emitInstruction(mir: MirFunction, instr: MirInstr) {
         if this.emitControlInstruction(mir, instr) {
             return
         }
@@ -209,7 +224,7 @@ class ArmCodeGenerator implements MirCodeGenerator {
     }
 
     /* 返回：整型结果放 r0（无结果时写 0），然后走尾声 */
-    emitReturn(instr: MirInstr): void {
+    emitReturn(instr: MirInstr) {
         if instr.src1 >= 0 {
             this.loadSlotTo(instr.src1, ArmRegister.R0)
         } else {
@@ -229,8 +244,7 @@ class ArmCodeGenerator implements MirCodeGenerator {
         if opcode == MirOpcode.MoConstString {
             /* 字符串是 C 字符串指针：先取 .rodata 里标签的地址 */
             var label = this.internString(instr.textValue)
-            this.encoder.movwSymbol(ArmRegister.R0, label)
-            this.encoder.movtSymbol(ArmRegister.R0, label)
+            this.encoder.loadSymbolAddress(ArmRegister.R0, label)
             this.storeSlotFrom(instr.dest, ArmRegister.R0)
             return true
         }
@@ -244,18 +258,15 @@ class ArmCodeGenerator implements MirCodeGenerator {
             this.loadSlotTo(instr.src1, ArmRegister.R0)
             this.loadSlotTo(instr.src2, ArmRegister.R1)
             this.encoder.compareRegisters(ArmRegister.R0, ArmRegister.R1)
-            this.encoder.movImmediate(ArmRegister.R0, 0)
-            this.encoder.dataImmediate(arm_compare_condition(instr.intValue), ArmOpcode.OpMov,
-                                       false, 0, ArmRegister.R0, 1)
+            this.encoder.setZeroOne(arm_compare_condition(instr.intValue),
+                                    ArmRegister.R0)
             this.storeSlotFrom(instr.dest, ArmRegister.R0)
             return true
         }
         if opcode == MirOpcode.MoLogicalNot {
             this.loadSlotTo(instr.src1, ArmRegister.R0)
             this.encoder.compareImmediate(ArmRegister.R0, 0)
-            this.encoder.movImmediate(ArmRegister.R0, 0)
-            this.encoder.dataImmediate(ArmCondition.CondEq, ArmOpcode.OpMov, false, 0,
-                                       ArmRegister.R0, 1)
+            this.encoder.setZeroOne(ArmCondition.CondEq, ArmRegister.R0)
             this.storeSlotFrom(instr.dest, ArmRegister.R0)
             return true
         }
@@ -283,18 +294,37 @@ class ArmCodeGenerator implements MirCodeGenerator {
         if opcode == MirOpcode.MoDiv {
             this.loadSlotTo(instr.src1, ArmRegister.R0)
             this.loadSlotTo(instr.src2, ArmRegister.R1)
-            this.encoder.divideSigned(ArmRegister.R0, ArmRegister.R0, ArmRegister.R1)
-            this.storeSlotFrom(instr.dest, ArmRegister.R0)
+            if this.encoder.supportsHardwareDivide() {
+                this.encoder.divideSigned(ArmRegister.R0, ArmRegister.R0, ArmRegister.R1)
+                this.storeSlotFrom(instr.dest, ArmRegister.R0)
+            } else {
+                /* ARMv4T/ARMv5TE：调 __aeabi_idiv，结果在 r0（调用会破坏 r0-r3/r12） */
+                this.encoder.divideViaHelper(ArmRegister.R0)
+                this.storeSlotFrom(instr.dest, ArmRegister.R0)
+            }
             return true
         }
         if opcode == MirOpcode.MoMod {
-            /* 余数 = 被除数 - (被除数 / 除数) * 除数 */
             this.loadSlotTo(instr.src1, ArmRegister.R0)
             this.loadSlotTo(instr.src2, ArmRegister.R1)
-            this.encoder.divideSigned(ArmRegister.Ip, ArmRegister.R0, ArmRegister.R1)
-            this.encoder.multiply(ArmRegister.Ip, ArmRegister.Ip, ArmRegister.R1)
-            this.encoder.subtractRegisters(ArmRegister.R0, ArmRegister.R0, ArmRegister.Ip)
-            this.storeSlotFrom(instr.dest, ArmRegister.R0)
+            if this.encoder.supportsHardwareDivide() {
+                /* 余数 = 被除数 - (被除数 / 除数) * 除数 */
+                this.encoder.divideSigned(ArmRegister.Ip, ArmRegister.R0, ArmRegister.R1)
+                this.encoder.multiply(ArmRegister.Ip, ArmRegister.Ip, ArmRegister.R1)
+                this.encoder.subtractRegisters(ArmRegister.R0, ArmRegister.R0, ArmRegister.Ip)
+                this.storeSlotFrom(instr.dest, ArmRegister.R0)
+            } else {
+                /* 没有硬件除法时，调用会破坏 r0/r1，所以先把商落槽，再从槽里把
+                 * 被除数 / 除数 / 商重新装回寄存器算余数 */
+                this.encoder.divideViaHelper(ArmRegister.R0)
+                this.storeSlotFrom(instr.dest, ArmRegister.R0)
+                this.loadSlotTo(instr.src1, ArmRegister.R0)
+                this.loadSlotTo(instr.src2, ArmRegister.R1)
+                this.loadSlotTo(instr.dest, ArmRegister.R2)
+                this.encoder.multiply(ArmRegister.R2, ArmRegister.R2, ArmRegister.R1)
+                this.encoder.subtractRegisters(ArmRegister.R0, ArmRegister.R0, ArmRegister.R2)
+                this.storeSlotFrom(instr.dest, ArmRegister.R0)
+            }
             return true
         }
         if opcode == MirOpcode.MoNeg {
@@ -339,7 +369,7 @@ class ArmCodeGenerator implements MirCodeGenerator {
     }
 
     /* 移位：计数在寄存器里（强度削弱后可能是立即数） */
-    emitShift(instr: MirInstr, shift_kind: int): void {
+    emitShift(instr: MirInstr, shift_kind: int) {
         this.loadSlotTo(instr.src1, ArmRegister.R0)
         if instr.src2 >= 0 {
             this.loadSlotTo(instr.src2, ArmRegister.R1)
@@ -378,7 +408,7 @@ class ArmCodeGenerator implements MirCodeGenerator {
     }
 
     /* 调用：AAPCS32 只支持前 4 个实参走寄存器，其余实参走栈（本版不实现）。 */
-    emitCall(instr: MirInstr): void {
+    emitCall(instr: MirInstr) {
         if instr.symbol == "__builtin_print" || instr.symbol == "__builtin_println" {
             this.emitBuiltinPrint(instr)
             return
@@ -400,7 +430,7 @@ class ArmCodeGenerator implements MirCodeGenerator {
 
     /* 内建输出：逐个字符串 puts，空格分隔；println 末尾补换行。
      * 字符串在 MIR 里就是 C 字符串指针（ConstString 取 .rodata 标签地址）。 */
-    emitBuiltinPrint(instr: MirInstr): void {
+    emitBuiltinPrint(instr: MirInstr) {
         var index = 0
         while index < instr.arguments.length {
             if index > 0 {
@@ -452,18 +482,93 @@ class ArmCodeGenerator implements MirCodeGenerator {
 
     /* 回填所有函数内分支：ARM 的分支偏移相对"当前指令 + 8"。
      * 指向函数/外部符号的 bl 不回填，留给 ELF 的 R_ARM_CALL。 */
-    resolveLocalLabels(): void {
+    resolveLocalLabels() {
         for fixup in this.encoder.fixups {
-            if fixup.kind != ArmFixupKind.AfkBranch {
+            if fixup.kind == ArmFixupKind.AfkBranch {
+                var target = this.text.labelOffset(fixup.name)
+                if target < 0 {
+                    this.backendError("arm 分支目标缺失：" + fixup.name)
+                    continue
+                }
+                this.encoder.patchBranch(fixup.position, target - (fixup.position + 8))
                 continue
             }
-            var target = this.text.labelOffset(fixup.name)
-            if target < 0 {
-                this.backendError("arm 分支目标缺失：" + fixup.name)
+            if arm_fixup_is_local(fixup.kind) {
                 continue
             }
-            this.encoder.patchBranch(fixup.position, target - (fixup.position + 8))
+            if this.functionOffsets.has(fixup.name) {
+                continue
+            }
+            /* EABI 运行时符号（__aeabi_idiv 等）：本单元若定义了同名 YI 函数，
+             * 就改指向它的 MIR 修饰名，这样静态可执行文件也能直接调用 */
+            var mangled = mir_function_symbol("", fixup.name)
+            if this.functionOffsets.has(mangled) {
+                fixup.name = mangled
+            }
         }
+        if this.encoder.truncatedBranches > 0 {
+            this.backendError("m0 分支超出 Thumb-1 的 ±2KB 范围（" +
+                              (string)this.encoder.truncatedBranches + " 处），请拆分函数")
+        }
+        this.emitSoftDivideHelper()
+    }
+
+    /* ---------------------------------------------------------------- 软件除法 */
+
+    /* ARMv4T / ARMv5TE 没有 sdiv，也没有可依赖的运行时库：
+     * 在 .text 末尾铺一段内联的有符号除法助手，并把所有 bl 占位补成指向它。
+     * 约定：r0 = 被除数，r1 = 除数；返回 r0 = 商（余数在 r2）。
+     * 只用到 mov / cmp / rsb / eor / adc / sub / 条件执行，ARMv4T 全支持。 */
+    emitSoftDivideHelper() {
+        if this.encoder.softDivCalls.length == 0 {
+            return
+        }
+        var helper = this.text.position()
+        var zero_branch = this.text.position() + 4 * 6
+        this.text.emitInt32(0xE92D4010)               /* push {r4, lr} */
+        this.text.emitInt32(0xE0204001)               /* eor r4, r0, r1 */
+        this.text.emitInt32(0xE3500000)               /* cmp r0, #0 */
+        this.text.emitInt32(0xB2600000)               /* rsblt r0, r0, #0 */
+        this.text.emitInt32(0xE3510000)               /* cmp r1, #0 */
+        this.text.emitInt32(0xB2611000)               /* rsblt r1, r1, #0 */
+        var zero_check = this.text.position()
+        /* cmp r1, #0 ; beq .Lzero（位移稍后回填） */
+        this.text.emitInt32(0xE3510000)
+        var beq_position = this.text.position()
+        this.text.emitInt32(0x0A000000)
+        this.text.emitInt32(0xE3A02000)               /* mov r2, #0 */
+        this.text.emitInt32(0xE3A03000)               /* mov r3, #0 */
+        this.text.emitInt32(0xE3A0C020)               /* mov ip, #32 */
+        var loop = this.text.position()
+        this.text.emitInt32(0xE1B00080)               /* movs r0, r0, lsl #1 */
+        this.text.emitInt32(0xE0B22002)               /* adcs r2, r2, r2 */
+        this.text.emitInt32(0xE1520001)               /* cmp r2, r1 */
+        this.text.emitInt32(0x20422001)               /* subhs r2, r2, r1 */
+        this.text.emitInt32(0xE0B33003)               /* adcs r3, r3, r3 */
+        this.text.emitInt32(0xE25CC001)               /* subs ip, ip, #1 */
+        var bne_position = this.text.position()
+        this.text.emitInt32(0x1A000000)               /* bne loop */
+        this.text.emitInt32(0xE1A00003)               /* mov r0, r3 */
+        this.text.emitInt32(0xE3540000)               /* cmp r4, #0 */
+        this.text.emitInt32(0xB2600000)               /* rsblt r0, r0, #0 */
+        this.text.emitInt32(0xE8BD8010)               /* pop {r4, pc} */
+        var zero_label = this.text.position()
+        this.text.emitInt32(0xE3A00000)               /* mov r0, #0 */
+        this.text.emitInt32(0xE8BD8010)               /* pop {r4, pc} */
+        /* 回填内部两个分支 */
+        this.text.buffer.setUint32(bne_position,
+                                   (this.text.buffer.getUint32(bne_position) & 0xFF000000) |
+                                   (((loop - (bne_position + 8)) / 4) & 0xFFFFFF))
+        this.text.buffer.setUint32(beq_position,
+                                   (this.text.buffer.getUint32(beq_position) & 0xFF000000) |
+                                   (((zero_label - (beq_position + 8)) / 4) & 0xFFFFFF))
+        /* 回填所有调用点 */
+        for call in this.encoder.softDivCalls {
+            this.text.buffer.setUint32(call,
+                                       (this.text.buffer.getUint32(call) & 0xFF000000) |
+                                       (((helper - (call + 8)) / 4) & 0xFFFFFF))
+        }
+        this.encoder.softDivCalls = []
     }
 
     /* ---------------------------------------------------------------- 落盘 */
@@ -557,7 +662,7 @@ class ArmElfExecWriter {
     }
 
     /* 文件内布局：头(52+32) → 桩 → .text → .rodata */
-    computeLayout(): void {
+    computeLayout() {
         var header_size = 52 + 32
         this.stubOffset = align_up(header_size, ArmExecLayout.ExecAlign)
         this.textOffset = align_up(this.stubOffset + ArmExecLayout.ExecStubSize,
@@ -582,9 +687,9 @@ class ArmElfExecWriter {
      * 目标与指令都在 .text 内，基址与 textOffset 在相减时抵消，所以直接用
      * .text 内偏移相减即可。指向外部符号（puts / calloc 等）的调用在静态
      * 可执行文件里无法解析，报错提示改用目标文件。 */
-    patchCallFixups(): void {
+    patchCallFixups() {
         for fixup in this.code.encoder.fixups {
-            if fixup.kind != ArmFixupKind.AfkCall {
+            if fixup.kind != ArmFixupKind.AfkCall && fixup.kind != ArmFixupKind.AfkThumbCall {
                 continue
             }
             if !this.code.functionOffsets.has(fixup.name) {
@@ -599,9 +704,22 @@ class ArmElfExecWriter {
 
     /* movw + movt 的 16 位立即数回填：把 .rodata 标签解析成绝对地址。
      * 两条指令各改半个字（movw 低 16 位、movt 高 16 位），拼起来就是完整地址。 */
-    patchDataFixups(): void {
+    patchDataFixups() {
         for fixup in this.code.encoder.fixups {
-            if fixup.kind != ArmFixupKind.AfkMovw && fixup.kind != ArmFixupKind.AfkMovt {
+            if fixup.kind == ArmFixupKind.AfkAbs32 {
+                /* ARMv4T/ARMv5TE 的文字池地址字：直接写 32 位绝对地址 */
+                var pool_label = this.code.rodata.labelOffset(fixup.name)
+                if pool_label < 0 {
+                    this.fail("arm 可执行文件缺少数据标签 '" + fixup.name + "'")
+                    continue
+                }
+                this.code.text.patchInt32(fixup.position,
+                                          this.imageBase + this.rodataOffset + pool_label)
+                continue
+            }
+            if fixup.kind != ArmFixupKind.AfkMovw && fixup.kind != ArmFixupKind.AfkMovt &&
+               fixup.kind != ArmFixupKind.AfkThumbMovw &&
+               fixup.kind != ArmFixupKind.AfkThumbMovt {
                 continue
             }
             var label_offset = this.code.rodata.labelOffset(fixup.name)
@@ -610,7 +728,7 @@ class ArmElfExecWriter {
                 continue
             }
             var address = this.imageBase + this.rodataOffset + label_offset
-            if fixup.kind == ArmFixupKind.AfkMovw {
+            if fixup.kind == ArmFixupKind.AfkMovw || fixup.kind == ArmFixupKind.AfkThumbMovw {
                 this.code.encoder.patchMovHalf(fixup.position, address & 0xFFFF)
             } else {
                 this.code.encoder.patchMovHalf(fixup.position, (address >> 16) & 0xFFFF)
@@ -621,7 +739,7 @@ class ArmElfExecWriter {
     /* ------------------------------------------------------------ 写出 */
 
     /* ELF32 文件头（52 字节）：ET_EXEC / EM_ARM / EF_ARM_EABI_VER5 */
-    writeElfHeader(out: Buffer): void {
+    writeElfHeader(out: Buffer) {
         /* e_ident：魔数 + 32 位 + 小端 + 版本 + System V ABI */
         out.writeUint8(0x7F)
         out.writeUint8(0x45)          /* 'E' */
@@ -639,8 +757,12 @@ class ArmElfExecWriter {
         out.writeUint16LE(2)          /* e_type：ET_EXEC */
         out.writeUint16LE(40)         /* e_machine：EM_ARM */
         out.writeUint32LE(1)          /* e_version */
-        /* 入口就是 _start 桩（A32 指令，地址低两位为 0） */
-        out.writeUint32LE(this.imageBase + this.stubOffset)
+        /* 入口就是 _start 桩；m4 是 Thumb 代码，入口地址 bit0 必须置 1 */
+        var entry = this.imageBase + this.stubOffset
+        if arm_cpu_is_thumb(this.code.cpu) {
+            entry = entry | 1
+        }
+        out.writeUint32LE(entry)
         out.writeUint32LE(52)         /* e_phoff：程序头紧跟文件头 */
         out.writeUint32LE(0)          /* e_shoff：没有节表 */
         out.writeUint32LE(0x05000000) /* e_flags：EF_ARM_EABI_VER5 */
@@ -653,7 +775,7 @@ class ArmElfExecWriter {
     }
 
     /* 程序头（32 字节）：单 PT_LOAD，R+W+X，从文件头开始整段映射 */
-    writeProgramHeader(out: Buffer): void {
+    writeProgramHeader(out: Buffer) {
         out.writeUint32LE(1)                             /* p_type：PT_LOAD */
         out.writeUint32LE(0)                             /* p_offset */
         out.writeUint32LE(this.imageBase)                /* p_vaddr */
@@ -665,7 +787,7 @@ class ArmElfExecWriter {
     }
 
     /* 桩 + .text + .rodata（段间用 0 填充到对齐位置） */
-    writeSegmentData(out: Buffer, main_offset: int): void {
+    writeSegmentData(out: Buffer, main_offset: int) {
         while out.length() < this.stubOffset {
             out.writeUint8(0)
         }
@@ -684,12 +806,28 @@ class ArmElfExecWriter {
     }
 
     /* _start 桩（ARM EABI，静态程序，不依赖 libc）：
-     *   bl main        —— 调用入口函数，返回值留在 r0
-     *   mov r7, #1     —— ARM 的 exit 系统调用号
-     *   svc #0         —— 进入内核，r0 就是退出码
-     * bl 的 imm24 相对 PC（本指令 + 8），目标与桩在同一个映像里，直接算差值。 */
-    writeStartStub(out: Buffer, main_offset: int): void {
+     *   A32：bl main / mov r7, #1 / svc #0
+     *   Thumb（m3/m4/m0）：bl main（4 字节）/ movs r7, #1 / svc #0
+     * Thumb-1（m0）的 BL 与 Thumb-2 是同一编码，所以这里不区分。
+     * 返回码留在 r0，作为 exit 的参数。 */
+    writeStartStub(out: Buffer, main_offset: int) {
         var target = this.textOffset + main_offset
+        if arm_cpu_is_thumb(this.code.cpu) {
+            /* Thumb BL：偏移相对 PC（本指令 + 4），指令 4 字节 */
+            var offset = target - (this.stubOffset + 4)
+            var s = (offset >> 24) & 1
+            var i1 = (offset >> 23) & 1
+            var i2 = (offset >> 22) & 1
+            var j1 = ((i1 ^ s) ^ 1) & 1
+            var j2 = ((i2 ^ s) ^ 1) & 1
+            var hw1 = 0xF000 | (s << 10) | ((offset >> 12) & 0x3FF)
+            var hw2 = 0xD000 | (j1 << 13) | (j2 << 11) | ((offset >> 1) & 0x7FF)
+            out.writeUint16LE(hw1)
+            out.writeUint16LE(hw2)
+            out.writeUint16LE(0x2701)   /* movs r7, #1（exit 系统调用号） */
+            out.writeUint16LE(0xDF00)   /* svc #0 */
+            return
+        }
         var delta = target - (this.stubOffset + 8)
         out.writeUint32LE(0xEB000000 | ((delta / 4) & 0xFFFFFF))   /* bl main */
         out.writeUint32LE(0xE3A07001)                             /* mov r7, #1 */
@@ -697,7 +835,7 @@ class ArmElfExecWriter {
     }
 
     /* 报错并标记失败（复用代码生成器的 B0032 诊断通道） */
-    fail(message: string): void {
+    fail(message: string) {
         this.failed = true
         this.code.backendError(message)
     }

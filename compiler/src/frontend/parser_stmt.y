@@ -45,44 +45,58 @@ class StmtParser implements StatementSource {
         while !this.cursor.atEnd() && !this.cursor.checkOperator("}") {
             var statement = this.parseStatement()
             if statement != nil {
-                block.statements.add(statement)
+                block.statements.push(statement)
             }
         }
         this.cursor.expectOperator("}", "语句块结束")
         return block
     }
 
-    /* 局部变量声明，同时供 for 初始化与 using 复用。
-     * 返回 StmtNode：普通声明是 VarDeclStmt，解构声明是 TupleVarDeclStmt。 */
+    /* 局部变量声明，同时供 for 初始化复用。
+     * 返回 StmtNode：单变量是 VarDeclStmt；多变量绑定（var a, b = f()）是
+     * TupleVarDeclStmt。解构语法（var (a, b) = ...）已删除。 */
     parseVarDeclaration(): StmtNode {
         var keyword = this.cursor.advance()
-        /* 解构声明：var (a, b, c) = expr */
         if this.cursor.checkOperator("(") {
+            this.cursor.error("P0029", "解构语法已删除：接收多返回值请写 var a, b = f()")
             this.cursor.advance()
-            var names: Vector<string> = []
             while !this.cursor.atEnd() && !this.cursor.checkOperator(")") {
-                names.add(this.cursor.expectIdentifier("解构变量名"))
-                if !this.cursor.matchOperator(",") {
-                    break
-                }
+                this.cursor.advance()
             }
-            this.cursor.expectOperator(")", "解构变量列表")
-            /* 类型标注（可选）当前只做语法接受，元素类型由初始化表达式推断 */
-            if this.cursor.matchOperator(":") {
-                this.typeParser.parseType()
-            }
-            this.cursor.expectOperator("=", "解构初始化")
-            var tuple_initializer = this.exprParser.parseExpression()
-            var tuple_decl = new TupleVarDeclStmt(this.locationOf(keyword), tuple_initializer)
-            tuple_decl.names = names
-            return tuple_decl
+            this.cursor.matchOperator(")")
+            this.cursor.matchOperator("=")
+            this.cursor.matchOperator(";")
+            return nil
         }
         var name = this.cursor.expectIdentifier("变量名")
         var declared_type: TypeRefNode = nil
-        var initializer: ExprNode = nil
         if this.cursor.matchOperator(":") {
             declared_type = this.typeParser.parseType()
         }
+        /* 多变量绑定：var a, b = f() / var a: int, b: int = f() */
+        if this.cursor.checkOperator(",") {
+            var names: Vector<string> = []
+            var name_types: Vector<TypeRefNode> = []
+            names.push(name)
+            name_types.push(declared_type)
+            while this.cursor.matchOperator(",") {
+                names.push(this.cursor.expectIdentifier("变量名"))
+                var extra_type: TypeRefNode = nil
+                if this.cursor.matchOperator(":") {
+                    extra_type = this.typeParser.parseType()
+                }
+                name_types.push(extra_type)
+            }
+            var multi_initializer: ExprNode = nil
+            if this.cursor.matchOperator("=") {
+                multi_initializer = this.exprParser.parseExpression()
+            }
+            var multi_decl = new TupleVarDeclStmt(this.locationOf(keyword), multi_initializer)
+            multi_decl.names = names
+            multi_decl.nameTypes = name_types
+            return multi_decl
+        }
+        var initializer: ExprNode = nil
         if this.cursor.matchOperator("=") {
             initializer = this.exprParser.parseExpression()
         }
@@ -137,11 +151,19 @@ class StmtParser implements StatementSource {
         if this.cursor.checkKeyword("return") {
             var keyword_ret = this.cursor.advance()
             var value: ExprNode = nil
+            var values: Vector<ExprNode> = []
             /* 换行/块结束表示无返回值 */
             if !this.cursor.checkOperator("}") && !this.cursor.atEnd() && !this.cursor.startsNewLine() {
-                value = this.exprParser.parseExpression()
+                values.push(this.exprParser.parseExpression())
+                /* 多返回值：return a, b, c */
+                while this.cursor.matchOperator(",") {
+                    values.push(this.exprParser.parseExpression())
+                }
+                value = values[0]
             }
-            return new ReturnStmt(this.locationOf(keyword_ret), value)
+            var return_statement = new ReturnStmt(this.locationOf(keyword_ret), value)
+            return_statement.values = values
+            return return_statement
         }
         if this.cursor.checkKeyword("break") {
             var keyword_break = this.cursor.advance()
@@ -158,17 +180,6 @@ class StmtParser implements StatementSource {
         }
         if this.cursor.checkKeyword("try") {
             return this.parseTryStatement()
-        }
-        if this.cursor.checkKeyword("defer") {
-            return this.parseDeferStatement()
-        }
-        if this.cursor.checkKeyword("using") {
-            return this.parseUsingStatement()
-        }
-        if this.cursor.checkKeyword("unsafe") {
-            var keyword_unsafe = this.cursor.advance()
-            var body_unsafe = this.parseBlock()
-            return new UnsafeStmt(this.locationOf(keyword_unsafe), body_unsafe)
         }
         if this.cursor.checkKeyword("test") {
             this.cursor.error("P0010", "test 声明只能出现在顶层")
@@ -271,19 +282,19 @@ class StmtParser implements StatementSource {
                 var case_token = this.cursor.advance()
                 var case_node = new SwitchCaseNode(this.locationOf(case_token),
                                                    new BlockStmt(this.locationOf(case_token)))
-                case_node.values.add(this.exprParser.parseExpression())
+                case_node.values.push(this.exprParser.parseExpression())
                 while this.cursor.matchOperator(",") {
-                    case_node.values.add(this.exprParser.parseExpression())
+                    case_node.values.push(this.exprParser.parseExpression())
                 }
                 this.cursor.expectOperator(":", "case 分隔")
                 while !this.cursor.atEnd() && !this.cursor.checkOperator("}") &&
                       !this.cursor.checkKeyword("case") && !this.cursor.checkKeyword("default") {
                     var statement = this.parseStatement()
                     if statement != nil {
-                        case_node.body.statements.add(statement)
+                        case_node.body.statements.push(statement)
                     }
                 }
-                cases.add(case_node)
+                cases.push(case_node)
                 continue
             }
             if this.cursor.checkKeyword("default") {
@@ -294,7 +305,7 @@ class StmtParser implements StatementSource {
                       !this.cursor.checkKeyword("case") && !this.cursor.checkKeyword("default") {
                     var statement_default = this.parseStatement()
                     if statement_default != nil {
-                        default_block.statements.add(statement_default)
+                        default_block.statements.push(statement_default)
                     }
                 }
                 default_body = default_block
@@ -329,7 +340,7 @@ class StmtParser implements StatementSource {
                 this.cursor.expectOperator(")", "catch 参数")
             }
             var catch_body = this.parseBlock()
-            node.catches.add(new CatchClauseNode(this.locationOf(catch_token), error_type,
+            node.catches.push(new CatchClauseNode(this.locationOf(catch_token), error_type,
                                                  variable_name, catch_body))
         }
         if this.cursor.matchKeyword("finally") {
@@ -338,32 +349,5 @@ class StmtParser implements StatementSource {
         return node
     }
 
-    parseDeferStatement(): StmtNode {
-        var keyword = this.cursor.advance()
-        var body: StmtNode = nil
-        if this.cursor.checkOperator("{") {
-            body = this.parseBlock()
-        } else {
-            body = new ExprStmt(this.locationOf(keyword), this.exprParser.parseExpression())
-        }
-        return new DeferStmt(this.locationOf(keyword), body)
-    }
-
-    parseUsingStatement(): StmtNode {
-        var keyword = this.cursor.advance()
-        var name = this.cursor.expectIdentifier("资源名")
-        var declared_type: TypeRefNode = nil
-        if this.cursor.matchOperator(":") {
-            declared_type = this.typeParser.parseType()
-        }
-        this.cursor.expectOperator("=", "using 初始化")
-        var initializer = this.exprParser.parseExpression()
-        var declaration = new VarDeclStmt(this.locationOf(keyword), name, declared_type, initializer)
-        /* 块可以省略：`using r = open()` 与 defer 同义，资源在所在作用域结束时清理。 */
-        var body: BlockStmt = nil
-        if this.cursor.checkOperator("{") {
-            body = this.parseBlock()
-        }
-        return new UsingStmt(this.locationOf(keyword), declaration, body)
-    }
+    /* defer / using / unsafe 已从语言删除（资源清理交给 ARC + deinit）。 */
 }

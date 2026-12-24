@@ -1,8 +1,8 @@
 // 02 变量与类型：var/const、类型标注、类型推断、数值转换
-function main(): void {
+function main() {
     var count = 10
     var name: string = "YI"
-    var ratio: float = 0.75
+    var ratio: float64 = 0.75
     var ready: bool = true
     const limit: int = 100
     var nothing: int
@@ -16,7 +16,7 @@ function main(): void {
 
     // 整数与浮点互转
     var i: int = 7
-    var f: float = (float)i / 2.0
+    var f: float64 = (float64)i / 2.0
     print("f=" + (string)f + " 截断=" + (string)(int)f)
 
     // 布尔与字符串互转

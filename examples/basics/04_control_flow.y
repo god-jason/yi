@@ -1,5 +1,5 @@
 // 04 控制流：if/else if/else、while、for、区间 for、break/continue
-function main(): void {
+function main() {
     var score = 82
     if score >= 90 {
         print("优秀")

@@ -29,7 +29,7 @@ class StringPool {
             return this.ids[text]
         }
         var id = this.texts.length
-        this.texts.add(text)
+        this.texts.push(text)
         this.ids.set(text, id)
         return id
     }
@@ -57,7 +57,7 @@ class StringPool {
         return this.texts.length
     }
 
-    clear(): void {
+    clear() {
         /* 语义/解析阶段结束后词表不再需要，releaseAll 才会真正放掉这些字符串 */
         this.texts.releaseAll()
         this.ids.releaseAll()

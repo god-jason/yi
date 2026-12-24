@@ -58,6 +58,9 @@ class FunctionDeclNode extends DeclNode {
     var typeParameters: Vector<TypeParameterNode> = []
     var parameters: Vector<ParameterNode> = []
     var returnType: TypeRefNode
+    /* 多返回值：`: (T1, T2)` 的第 2..n 个类型也记在这里（returnType 是第 1 个）。
+     * 只有多返回值时才非空。 */
+    var extraReturnTypes: Vector<TypeRefNode> = []
     var body: BlockStmt
     var isExtern: bool = false
     /* extern "C" 的 ABI 名；普通 extern 为空串 */
@@ -69,6 +72,7 @@ class FunctionDeclNode extends DeclNode {
         this.typeParameters = []
         this.parameters = []
         this.returnType = nil
+        this.extraReturnTypes = []
         this.body = nil
         this.isExtern = false
         this.externAbi = ""
@@ -248,11 +252,17 @@ class ImportDeclNode extends DeclNode {
     /* import "fs" as fs2 的别名；整包导入为空串（模块名取路径末段）。
      * 字段名不能叫 alias —— alias 是语言关键字。 */
     var moduleAlias: string = ""
+    /* 分组导入 import "fs" { exists, read_text as readText }：
+     * members 是包里的原名，memberAliases 是本文件里使用的名字（同名即原名）。 */
+    var members: Vector<string> = []
+    var memberAliases: Vector<string> = []
 
     init(location: SourceLocation, module_path: string, module_alias: string) {
         super(location, module_path)
         this.modulePath = module_path
         this.moduleAlias = module_alias
+        this.members = []
+        this.memberAliases = []
     }
 
     describe(): string {

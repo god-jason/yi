@@ -4,7 +4,7 @@
 import "math"
 import "core"
 
-function main(): void {
+function main() {
     print("isEven(10) " + (string)math.is_even(10) + " isOdd(7) " + (string)math.is_odd(7))
     print("abs(-9) " + (string)math.abs_int(-9))
     print("gcd(48,18) " + (string)math.gcd(48, 18) + " lcm(6,8) " + (string)math.lcm(6, 8))
@@ -35,7 +35,7 @@ function main(): void {
     var primes: Vector<int> = []
     for n in 2..=30 {
         if math.is_prime(n) {
-            primes.add(n)
+            primes.push(n)
         }
     }
     print("2..30 素数 " + core.arr_join_ints(primes, ","))

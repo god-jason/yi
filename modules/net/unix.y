@@ -49,7 +49,7 @@ export class UnixListener {
         return new NetStream(c)
     }
 
-    close(): void {
+    close() {
         if this.closed {
             return
         }

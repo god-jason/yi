@@ -22,10 +22,10 @@ import "fs"
 import "os"
 
 interface TextSink {
-    write(text: string): void
-    writeLine(line: string): void
-    flush(): void
-    close(): void
+    write(text: string)
+    writeLine(line: string)
+    flush()
+    close()
 }
 
 /* 把若干小片段合并成一个字符串。用 Buffer 追加，避免二次方拷贝。 */
@@ -52,23 +52,23 @@ class FileTextSink implements TextSink {
         this.closed = false
     }
 
-    write(text: string): void {
+    write(text: string) {
         if this.closed || text == nil || text.length == 0 {
             return
         }
-        this.pending.add(text)
+        this.pending.push(text)
         this.pendingBytes += text.length
         if this.pendingBytes >= this.flushThreshold {
             this.flush()
         }
     }
 
-    writeLine(line: string): void {
+    writeLine(line: string) {
         this.write(line)
         this.write("\n")
     }
 
-    flush(): void {
+    flush() {
         if this.closed || this.pending.length == 0 {
             return
         }
@@ -80,7 +80,7 @@ class FileTextSink implements TextSink {
         }
     }
 
-    close(): void {
+    close() {
         if this.closed {
             return
         }
@@ -102,22 +102,22 @@ class MemoryTextSink implements TextSink {
         this.closed = false
     }
 
-    write(text: string): void {
+    write(text: string) {
         if this.closed || text == nil {
             return
         }
-        this.pending.add(text)
+        this.pending.push(text)
     }
 
-    writeLine(line: string): void {
+    writeLine(line: string) {
         this.write(line)
         this.write("\n")
     }
 
-    flush(): void {
+    flush() {
     }
 
-    close(): void {
+    close() {
         this.closed = true
     }
 
@@ -143,16 +143,16 @@ class MemoryTextSink implements TextSink {
 
 /* 丢弃实现：用于 --emit=none 或基准测试中只测量前端耗时。 */
 class NullTextSink implements TextSink {
-    write(text: string): void {
+    write(text: string) {
     }
 
-    writeLine(line: string): void {
+    writeLine(line: string) {
     }
 
-    flush(): void {
+    flush() {
     }
 
-    close(): void {
+    close() {
     }
 }
 
@@ -170,23 +170,23 @@ class StdioTextSink implements TextSink {
         this.closed = false
     }
 
-    write(text: string): void {
+    write(text: string) {
         if this.closed || text == nil || text.length == 0 {
             return
         }
-        this.pending.add(text)
+        this.pending.push(text)
         this.pendingBytes += text.length
         if this.pendingBytes >= this.flushThreshold {
             this.flush()
         }
     }
 
-    writeLine(line: string): void {
+    writeLine(line: string) {
         this.write(line)
         this.write("\n")
     }
 
-    flush(): void {
+    flush() {
         if this.pending.length == 0 {
             return
         }
@@ -196,7 +196,7 @@ class StdioTextSink implements TextSink {
         os.write_stdout(chunk)
     }
 
-    close(): void {
+    close() {
         this.flush()
         this.closed = true
     }

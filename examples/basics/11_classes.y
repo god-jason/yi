@@ -8,15 +8,15 @@ class Counter {
         this.name = name
     }
 
-    inc(): void {
+    inc() {
         this.value += this.step
     }
 
-    addBy(n: int): void {
+    addBy(n: int) {
         this.value += n
     }
 
-    reset(): void {
+    reset() {
         this.value = 0
     }
 
@@ -34,7 +34,7 @@ class Point {
         this.y = y
     }
 
-    move(dx: int, dy: int): void {
+    move(dx: int, dy: int) {
         this.x += dx
         this.y += dy
     }
@@ -49,7 +49,7 @@ class Point {
     }
 }
 
-function main(): void {
+function main() {
     var c = new Counter("点击")
     c.inc()
     c.inc()

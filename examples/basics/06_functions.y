@@ -14,7 +14,7 @@ function maxOf3(a: int, b: int, c: int): int {
     return m
 }
 
-function greet(name: string): void {
+function greet(name: string) {
     print("你好，" + name)
 }
 
@@ -36,7 +36,7 @@ function isEven(n: int): bool {
     return n % 2 == 0
 }
 
-function main(): void {
+function main() {
     print("add=" + (string)add(3, 4))
     print("maxOf3=" + (string)maxOf3(9, 2, 7))
     greet("YI")

@@ -3,7 +3,7 @@
 //
 // tar（ustar）归档读写，纯 YI 实现：
 //   var tw = new TarWriter()
-//   tw.add("dir/a.txt", from_string("hello"))
+//   tw.push("dir/a.txt", from_string("hello"))
 //   var bytes = tw.bytes()
 //
 //   tar_entries(bytes)        条目名列表
@@ -16,7 +16,7 @@
 
 import "strconv"
 /* 把 v 写成 width 字节的八进制字段（前导 0，末字节 NUL） */
-function tar_put_octal(h: Buffer, off: int, width: int, v: int): void {
+function tar_put_octal(h: Buffer, off: int, width: int, v: int) {
     var digits = strconv.itoa_base(v, 8)
     var need = width - 1
     while digits.length < need {
@@ -79,7 +79,7 @@ export class TarWriter {
         this.out = new Buffer()
     }
 
-    add(name: string, data: byte[]): void {
+    push(name: string, data: byte[]) {
         var n = 0
         if data != nil {
             n = data.length
@@ -166,7 +166,7 @@ export function tar_entries(b: byte[]): Vector<string> {
         var name = tar_read_name(b, i)
         var size = tar_read_octal(b, i + 124, 12)
         if name.length > 0 {
-            out.add(name)
+            out.push(name)
         }
         i += 512 + (size + 511) / 512 * 512
     }

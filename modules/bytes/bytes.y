@@ -285,7 +285,7 @@ export function ends_with(b: byte[], suf: byte[]): bool {
 }
 
 /* 原地填充 */
-export function fill(b: byte[], v: int): void {
+export function fill(b: byte[], v: int) {
     if b == nil {
         return
     }
@@ -297,7 +297,7 @@ export function fill(b: byte[], v: int): void {
 }
 
 /* 原地反转 */
-export function reverse(b: byte[]): void {
+export function reverse(b: byte[]) {
     if b == nil {
         return
     }

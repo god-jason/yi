@@ -77,10 +77,10 @@ export class NetStream {
         return -1
     }
 
-    flush(): void {
+    flush() {
     }
 
-    close(): void {
+    close() {
         if this.closed {
             return
         }

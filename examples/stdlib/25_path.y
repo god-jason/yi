@@ -3,7 +3,7 @@
 
 import "fs"
 
-function main(): void {
+function main() {
     var p = ""
     if fs.path_sep() == "\\" {
         p = "C:\\work\\yi\\examples\\hello.y"

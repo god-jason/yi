@@ -36,7 +36,7 @@ var RVS_SYMTAB: int
 var RVS_STRTAB: int
 var RVS_SHSTRTAB: int
 
-function init(): void {
+function init() {
     RVJ_BRANCH = 0
     RVJ_JAL = 1
     RVS_TEXT = 1
@@ -126,7 +126,7 @@ class RiscvCodeGenerator implements MirCodeGenerator {
     }
 
     /* 登记一个全局变量及其整数初值（同一符号只登记一次，与 x64 后端一致）。 */
-    declareGlobal(symbol_name: string, initial: int): void {
+    declareGlobal(symbol_name: string, initial: int) {
         if !this.globalInitials.has(symbol_name) {
             this.globalInitials.set(symbol_name, initial)
         }
@@ -136,7 +136,7 @@ class RiscvCodeGenerator implements MirCodeGenerator {
         return this.errors
     }
 
-    backendError(message: string): void {
+    backendError(message: string) {
         this.errors += 1
         this.context.bag.error(this.context.currentSource, 0, 0, "B0033", message)
     }
@@ -149,7 +149,7 @@ class RiscvCodeGenerator implements MirCodeGenerator {
     }
 
     /* vreg → 目标寄存器 */
-    loadReg(target_register: int, register: int): void {
+    loadReg(target_register: int, register: int) {
         var offset = this.slotOffset(register)
         if offset >= -2048 {
             this.encoder.loadDouble(target_register, RV_S0, offset)
@@ -162,7 +162,7 @@ class RiscvCodeGenerator implements MirCodeGenerator {
     }
 
     /* 源寄存器 → vreg */
-    storeReg(register: int, source_register: int): void {
+    storeReg(register: int, source_register: int) {
         var offset = this.slotOffset(register)
         if offset >= -2048 {
             this.encoder.storeDouble(source_register, RV_S0, offset)
@@ -176,7 +176,7 @@ class RiscvCodeGenerator implements MirCodeGenerator {
     /* ---------------------------------------------------------------- 序言/尾声 */
 
     /* sp += amount（amount 可能超出 12 位立即数范围） */
-    adjustStack(amount: int): void {
+    adjustStack(amount: int) {
         if amount >= -2048 && amount <= 2047 {
             this.encoder.addiImm(RV_SP, RV_SP, amount)
             return
@@ -185,7 +185,7 @@ class RiscvCodeGenerator implements MirCodeGenerator {
         this.encoder.addRegs(RV_SP, RV_SP, RV_T0)
     }
 
-    emitPrologue(frame: int): void {
+    emitPrologue(frame: int) {
         this.adjustStack(-16)
         this.encoder.storeDouble(RV_RA, RV_SP, 8)
         this.encoder.storeDouble(RV_S0, RV_SP, 0)
@@ -195,7 +195,7 @@ class RiscvCodeGenerator implements MirCodeGenerator {
         }
     }
 
-    emitEpilogue(): void {
+    emitEpilogue() {
         this.encoder.addiImm(RV_SP, RV_S0, -16)
         this.encoder.loadDouble(RV_RA, RV_SP, 8)
         this.encoder.loadDouble(RV_S0, RV_SP, 0)
@@ -206,46 +206,46 @@ class RiscvCodeGenerator implements MirCodeGenerator {
     /* ---------------------------------------------------------------- 发射辅助 */
 
     /* B 型分支：先发偏移 0 的基字，函数体结束后回填 */
-    emitBranch(funct3: int, left_register: int, right_register: int, label: string): void {
+    emitBranch(funct3: int, left_register: int, right_register: int, label: string) {
         var position = this.emitter.position()
         var base_word = this.encoder.encodeB(0, right_register, left_register, funct3)
         this.encoder.word(base_word)
-        this.branchFixups.add(new RiscvBranchFixup(position, base_word, RVJ_BRANCH, label))
+        this.branchFixups.push(new RiscvBranchFixup(position, base_word, RVJ_BRANCH, label))
     }
 
     /* jal：函数内无条件跳转（±1MB 范围足够） */
-    emitJump(label: string): void {
+    emitJump(label: string) {
         var position = this.emitter.position()
         var base_word = this.encoder.encodeJ(0, RV_ZERO)
         this.encoder.word(base_word)
-        this.branchFixups.add(new RiscvBranchFixup(position, base_word, RVJ_JAL, label))
+        this.branchFixups.push(new RiscvBranchFixup(position, base_word, RVJ_JAL, label))
     }
 
     /* 调用外部/内部符号：auipc ra,%pcrel_hi / jalr ra,%pcrel_lo(ra) + R_RISCV_CALL */
-    emitCall(symbol: string): void {
+    emitCall(symbol: string) {
         var position = this.emitter.position()
         this.encoder.auipcImm(RV_RA, 0)
         this.encoder.jalrReg(RV_RA, RV_RA, 0)
-        this.relocations.add(new RiscvRelocation(position, RV_RELOC_CALL, symbol, 0))
+        this.relocations.push(new RiscvRelocation(position, RV_RELOC_CALL, symbol, 0))
     }
 
     /* 取数据标签地址：auipc + addi（%pcrel_hi + %pcrel_lo） */
-    emitAddressOf(label: string, target_register: int): void {
+    emitAddressOf(label: string, target_register: int) {
         var high_position = this.emitter.position()
         this.encoder.auipcImm(target_register, 0)
-        this.relocations.add(new RiscvRelocation(high_position, RV_RELOC_PCREL_HI20, label, 0))
+        this.relocations.push(new RiscvRelocation(high_position, RV_RELOC_PCREL_HI20, label, 0))
         /* %pcrel_lo12 引用的是 auipc 那条指令所在位置的局部符号 */
         this.internalCounter += 1
         var aux_label = ".Lpcrel_" + (string)this.internalCounter
         this.localSymbols.set(aux_label, high_position)
-        this.localSymbolOrder.add(aux_label)
+        this.localSymbolOrder.push(aux_label)
         var low_position = this.emitter.position()
         this.encoder.addiImm(target_register, target_register, 0)
-        this.relocations.add(new RiscvRelocation(low_position, RV_RELOC_PCREL_LO12_I, aux_label, 0))
+        this.relocations.push(new RiscvRelocation(low_position, RV_RELOC_PCREL_LO12_I, aux_label, 0))
     }
 
     /* 字段访问：offset 可能超出 12 位立即数范围 */
-    loadIndirect(target_register: int, base_register: int, offset: int): void {
+    loadIndirect(target_register: int, base_register: int, offset: int) {
         if offset >= -2048 && offset <= 2047 {
             this.encoder.loadDouble(target_register, base_register, offset)
             return
@@ -255,7 +255,7 @@ class RiscvCodeGenerator implements MirCodeGenerator {
         this.encoder.loadDouble(target_register, RV_T2, 0)
     }
 
-    storeIndirect(base_register: int, source_register: int, offset: int): void {
+    storeIndirect(base_register: int, source_register: int, offset: int) {
         if offset >= -2048 && offset <= 2047 {
             this.encoder.storeDouble(source_register, base_register, offset)
             return
@@ -267,7 +267,7 @@ class RiscvCodeGenerator implements MirCodeGenerator {
 
     /* ---------------------------------------------------------------- 函数 */
 
-    generateFunction(function_node: MirFunction): void {
+    generateFunction(function_node: MirFunction) {
         if function_node.isExtern {
             return
         }
@@ -306,7 +306,7 @@ class RiscvCodeGenerator implements MirCodeGenerator {
     }
 
     /* 函数体内分支/jal 的偏移回填（幂等：基字里不含旧偏移） */
-    resolveBranchFixups(): void {
+    resolveBranchFixups() {
         for fixup in this.branchFixups {
             var target = this.emitter.labelOffset(fixup.label)
             if target < 0 {
@@ -326,7 +326,7 @@ class RiscvCodeGenerator implements MirCodeGenerator {
 
     /* ---------------------------------------------------------------- 指令 */
 
-    emitInstruction(function_node: MirFunction, instr: MirInstr): void {
+    emitInstruction(function_node: MirFunction, instr: MirInstr) {
         var opcode = instr.opcode
         if opcode == MirOpcode.MoNop {
             return
@@ -500,13 +500,13 @@ class RiscvCodeGenerator implements MirCodeGenerator {
     }
 
     /* 二元运算的公共前奏：t0 = src1, t1 = src2 */
-    emitBinaryRegs(instr: MirInstr): void {
+    emitBinaryRegs(instr: MirInstr) {
         this.loadReg(RV_T0, instr.src1)
         this.loadReg(RV_T1, instr.src2)
     }
 
     /* 移位：src2 为 -1 时移位量是强度削弱折出来的立即数 */
-    emitShiftRegs(instr: MirInstr): void {
+    emitShiftRegs(instr: MirInstr) {
         this.loadReg(RV_T0, instr.src1)
         if instr.src2 >= 0 {
             this.loadReg(RV_T1, instr.src2)
@@ -516,7 +516,7 @@ class RiscvCodeGenerator implements MirCodeGenerator {
     }
 
     /* 比较：结果 0/1 */
-    emitCompare(instr: MirInstr): void {
+    emitCompare(instr: MirInstr) {
         this.loadReg(RV_T0, instr.src1)
         this.loadReg(RV_T1, instr.src2)
         var compare_code = instr.intValue
@@ -541,7 +541,7 @@ class RiscvCodeGenerator implements MirCodeGenerator {
         this.storeReg(instr.dest, RV_T0)
     }
 
-    emitCallInstruction(instr: MirInstr): void {
+    emitCallInstruction(instr: MirInstr) {
         if instr.symbol == "__builtin_print" || instr.symbol == "__builtin_println" {
             this.emitBuiltinPrint(instr)
             return
@@ -563,7 +563,7 @@ class RiscvCodeGenerator implements MirCodeGenerator {
 
     /* 内建输出：逐个字符串 puts，空格分隔；println 末尾补换行。
      * 字符串在 MIR 里就是 C 字符串指针（ConstString 生成的 .rodata 标签）。 */
-    emitBuiltinPrint(instr: MirInstr): void {
+    emitBuiltinPrint(instr: MirInstr) {
         var index = 0
         while index < instr.arguments.length {
             if index > 0 {
@@ -622,7 +622,7 @@ class RiscvCodeGenerator implements MirCodeGenerator {
         return 0
     }
 
-    resolveLocalLabels(): void {
+    resolveLocalLabels() {
         this.resolveBranchFixups()
     }
 }
@@ -660,10 +660,10 @@ class RiscvElfWriter {
          * 注意：ELF 要求符号表 0 号是 NULL 符号，所以真实符号从下标 1 开始。 */
         for name in this.code.localSymbolOrder {
             index_of.set(name, 1 + local_names.length)
-            local_names.add(name)
-            local_sections.add(RVS_TEXT)
-            local_values.add(this.code.localSymbols[name])
-            local_types.add(0)
+            local_names.push(name)
+            local_sections.push(RVS_TEXT)
+            local_values.push(this.code.localSymbols[name])
+            local_types.push(0)
         }
         /* 2) .rodata 字符串标签 */
         for label_name in this.code.dataEmitter.labels.keys() {
@@ -671,10 +671,10 @@ class RiscvElfWriter {
                 continue
             }
             index_of.set(label_name, 1 + local_names.length)
-            local_names.add(label_name)
-            local_sections.add(RVS_RODATA)
-            local_values.add(this.code.dataEmitter.labelOffset(label_name))
-            local_types.add(1)
+            local_names.push(label_name)
+            local_sections.push(RVS_RODATA)
+            local_values.push(this.code.dataEmitter.labelOffset(label_name))
+            local_types.push(1)
         }
         var local_count = local_names.length
         /* 3) 函数符号（全局） */
@@ -683,10 +683,10 @@ class RiscvElfWriter {
                 continue
             }
             index_of.set(function_name, 1 + local_count + global_names.length)
-            global_names.add(function_name)
-            global_sections.add(RVS_TEXT)
-            global_values.add(this.code.functionOffsets[function_name])
-            global_types.add(2)
+            global_names.push(function_name)
+            global_sections.push(RVS_TEXT)
+            global_values.push(this.code.functionOffsets[function_name])
+            global_types.push(2)
         }
         /* 4) 外部导入（未定义符号） */
         for relocation in this.code.relocations {
@@ -694,10 +694,10 @@ class RiscvElfWriter {
                 continue
             }
             index_of.set(relocation.symbol, 1 + local_count + global_names.length)
-            global_names.add(relocation.symbol)
-            global_sections.add(0)
-            global_values.add(0)
-            global_types.add(0)
+            global_names.push(relocation.symbol)
+            global_sections.push(0)
+            global_values.push(0)
+            global_types.push(0)
         }
         var symbol_count = local_count + global_names.length
 
@@ -707,12 +707,12 @@ class RiscvElfWriter {
         var name_offsets: Vector<int> = []
         var local_index = 0
         while local_index < local_count {
-            name_offsets.add(strtab.size())
+            name_offsets.push(strtab.size())
             strtab.writeAsciiZ(local_names[local_index])
             local_index += 1
         }
         while local_index < symbol_count {
-            name_offsets.add(strtab.size())
+            name_offsets.push(strtab.size())
             strtab.writeAsciiZ(global_names[local_index - local_count])
             local_index += 1
         }
@@ -724,7 +724,7 @@ class RiscvElfWriter {
         shstrtab.writeU8(0)
         var section_name_offsets: Vector<int> = []
         for section_name in section_names {
-            section_name_offsets.add(shstrtab.size())
+            section_name_offsets.push(shstrtab.size())
             shstrtab.writeAsciiZ(section_name)
         }
 
@@ -827,7 +827,7 @@ class RiscvElfWriter {
 
 /* 一个 24 字节的 ELF64 符号表项 */
 function write_elf_symbol(out: PeBuffer, name_offset: int, bind: int, symbol_type: int,
-                          section_index: int, value: int): void {
+                          section_index: int, value: int) {
     out.writeU32(name_offset)
     out.writeU8(((bind & 15) << 4) | (symbol_type & 15))
     out.writeU8(0)
@@ -839,7 +839,7 @@ function write_elf_symbol(out: PeBuffer, name_offset: int, bind: int, symbol_typ
 /* 一个 64 字节的 ELF64 节表项（可重定位目标文件不填 sh_addr） */
 function write_elf_section(out: PeBuffer, name_offset: int, section_type: int, flags: int,
                            offset: int, size: int, link: int, info: int,
-                           alignment: int, entry_size: int): void {
+                           alignment: int, entry_size: int) {
     out.writeU32(name_offset)
     out.writeU32(section_type)
     out.writeU64(flags)
@@ -884,7 +884,7 @@ class RiscvExecWriter {
         /* 1) .data 段的全局变量：按符号顺序每个 8 字节，初值取 codegen 的初值表 */
         var global_names: Vector<string> = []
         for global_name in this.code.globalInitials.keys() {
-            global_names.add(global_name)
+            global_names.push(global_name)
         }
         var data_size = global_names.length * 8
 
@@ -1054,18 +1054,18 @@ class RiscvExecWriter {
     }
 
     /* 改写 auipc 的 20 位高位立即数（保留 rd 与 opcode 字段） */
-    patchAuipc(at: int, high: int): void {
+    patchAuipc(at: int, high: int) {
         var word = this.code.emitter.buffer.getUint32(at)
         this.code.emitter.patchInt32(at, (word & 0xFFF) | ((high & 0xFFFFF) << 12))
     }
 
     /* 改写 I 型指令（addi / jalr）的 12 位立即数（保留低 20 位的 funct3/rd/opcode） */
-    patchImm12(at: int, low: int): void {
+    patchImm12(at: int, low: int) {
         var word = this.code.emitter.buffer.getUint32(at)
         this.code.emitter.patchInt32(at, (word & 0xFFFFF) | ((low & 4095) << 20))
     }
 
-    fail(message: string): void {
+    fail(message: string) {
         this.code.context.bag.error(this.code.context.currentSource, 0, 0, "B0034", message)
     }
 }

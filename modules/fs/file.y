@@ -109,13 +109,13 @@ export class File {
         return seek(this.h, offset, whence)
     }
 
-    flush(): void {
+    flush() {
         if this.isOpen() {
             flush(this.h)
         }
     }
 
-    close(): void {
+    close() {
         if this.closed {
             return
         }

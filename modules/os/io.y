@@ -11,14 +11,14 @@
 //     byte[]，writeString 收字符串，返回值是实际读写的字节数。
 // ============================================================================
 
-export function write_stdout(s: string): void {
+export function write_stdout(s: string) {
     if s == nil {
         return
     }
     write(-11, *((Ptr<int>)((int)s + 48)), *((Ptr<int>)((int)s + 32)))
 }
 
-export function write_stderr(s: string): void {
+export function write_stderr(s: string) {
     if s == nil {
         return
     }

@@ -35,7 +35,7 @@ function countWords(text: string): Map<string, int> {
     return counts
 }
 
-function main(): void {
+function main() {
     var text = "the quick brown fox jumps over the lazy dog. The DOG barks, the fox runs!"
     var counts = countWords(text)
 
@@ -45,7 +45,7 @@ function main(): void {
     var keys = counts.keys()
     var sorted: Vector<string> = []
     for k in keys {
-        sorted.add(k)
+        sorted.push(k)
     }
     var i = 0
     while i < sorted.length {

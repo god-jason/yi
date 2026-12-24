@@ -8,11 +8,11 @@ class Student {
         this.scores = new Map<string, int>()
     }
 
-    addScore(subject: string, score: int): void {
+    addScore(subject: string, score: int) {
         this.scores.set(subject, score)
     }
 
-    average(): float {
+    average(): float64 {
         if this.scores.size() == 0 {
             return 0.0
         }
@@ -20,7 +20,7 @@ class Student {
         for k in this.scores.keys() {
             total += this.scores[k]
         }
-        return (float)total / (float)this.scores.size()
+        return (float64)total / (float64)this.scores.size()
     }
 
     best(): string {
@@ -36,7 +36,7 @@ class Student {
     }
 }
 
-function main(): void {
+function main() {
     var s1 = new Student("甲")
     s1.addScore("数学", 95)
     s1.addScore("语文", 88)
@@ -59,7 +59,7 @@ function main(): void {
     }
     for s in all {
         for k in s.scores.keys() {
-            bySubject[k].add(s.scores[k])
+            bySubject[k].push(s.scores[k])
         }
     }
     for k in bySubject.keys() {
@@ -74,7 +74,7 @@ function main(): void {
     // 集合去重
     var words = new Set<string>()
     for w in ["红", "蓝", "红", "绿", "蓝"] {
-        words.add(w)
+        words.push(w)
     }
     print("去重后 " + (string)words.size() + " 种")
     var joined = ""

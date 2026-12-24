@@ -32,17 +32,17 @@ export class TestRun {
         this.failures = []
     }
 
-    ok(what: string): void {
+    ok(what: string) {
         this.passed += 1
     }
 
-    bad(what: string): void {
+    bad(what: string) {
         this.failed += 1
-        this.failures.add(what)
+        this.failures.push(what)
         print("  失败: " + what)
     }
 
-    expectTrue(cond: bool, what: string): void {
+    expectTrue(cond: bool, what: string) {
         if cond {
             this.ok(what)
         } else {
@@ -50,11 +50,11 @@ export class TestRun {
         }
     }
 
-    expectFalse(cond: bool, what: string): void {
+    expectFalse(cond: bool, what: string) {
         this.expectTrue(!cond, what)
     }
 
-    expectInt(actual: int, expected: int, what: string): void {
+    expectInt(actual: int, expected: int, what: string) {
         if actual == expected {
             this.ok(what)
         } else {
@@ -62,7 +62,7 @@ export class TestRun {
         }
     }
 
-    expectStr(actual: string, expected: string, what: string): void {
+    expectStr(actual: string, expected: string, what: string) {
         if actual == expected {
             this.ok(what)
         } else {
@@ -70,7 +70,7 @@ export class TestRun {
         }
     }
 
-    expectContains(text: string, needle: string, what: string): void {
+    expectContains(text: string, needle: string, what: string) {
         if text.contains(needle) {
             this.ok(what)
         } else {
@@ -78,7 +78,7 @@ export class TestRun {
         }
     }
 
-    expectFloat(actual: float, expected: float, eps: float, what: string): void {
+    expectFloat(actual: float64, expected: float64, eps: float64, what: string) {
         var d = actual - expected
         if d < 0.0 {
             d = -d
@@ -90,7 +90,7 @@ export class TestRun {
         }
     }
 
-    expectArrayInt(actual: Vector<int>, expected: Vector<int>, what: string): void {
+    expectArrayInt(actual: Vector<int>, expected: Vector<int>, what: string) {
         var same = actual.length == expected.length
         if same {
             var i = 0
@@ -110,7 +110,7 @@ export class TestRun {
         }
     }
 
-    section(title: string): void {
+    section(title: string) {
         print("== " + title + " ==")
     }
 
@@ -136,7 +136,7 @@ export class TestRun {
 export var g_test_total: int = 0
 export var g_test_done: int = 0
 
-export function test_begin(total: int): void {
+export function test_begin(total: int) {
     g_test_total = total
     g_test_done = 0
     os.write_stdout("运行测试 ")
@@ -145,12 +145,12 @@ export function test_begin(total: int): void {
     println()
 }
 
-export function test_step(): void {
+export function test_step() {
     g_test_done += 1
     os.write_stdout(".")
 }
 
-export function test_end(): void {
+export function test_end() {
     println()
     os.write_stdout("通过 ")
     os.write_stdout(strconv.itoa(g_test_done))

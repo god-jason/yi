@@ -56,26 +56,26 @@ function asm_strip_comment(line: string): string {
     while index < line.length {
         var code = line.charCodeAt(index)
         if in_string {
-            if code == 92 {
+            if code == '\\' {
                 /* 反斜杠：转义字符成对跳过 */
                 index += 2
                 continue
             }
-            if code == 34 {
+            if code == '"' {
                 in_string = false
             }
             index += 1
             continue
         }
-        if code == 34 {
+        if code == '"' {
             in_string = true
             index += 1
             continue
         }
-        if code == 59 || code == 35 {
+        if code == ';' || code == '#' {
             return line.substring(0, index)
         }
-        if code == 47 && index + 1 < line.length && line.charCodeAt(index + 1) == 47 {
+        if code == '/' && index + 1 < line.length && line.charCodeAt(index + 1) == '/' {
             return line.substring(0, index)
         }
         index += 1
@@ -92,7 +92,7 @@ function asm_trim(text: string): string {
     var end = text.length
     while start < end {
         var head = text.charCodeAt(start)
-        if head == 32 || head == 9 || head == 13 || head == 10 {
+        if head == ' ' || head == '\t' || head == '\r' || head == '\n' {
             start += 1
         } else {
             break
@@ -100,7 +100,7 @@ function asm_trim(text: string): string {
     }
     while end > start {
         var tail = text.charCodeAt(end - 1)
-        if tail == 32 || tail == 9 || tail == 13 || tail == 10 {
+        if tail == ' ' || tail == '\t' || tail == '\r' || tail == '\n' {
             end -= 1
         } else {
             break
@@ -114,7 +114,7 @@ function asm_word_end(text: string): int {
     var index = 0
     while index < text.length {
         var code = text.charCodeAt(index)
-        if code == 32 || code == 9 {
+        if code == ' ' || code == '\t' {
             return index
         }
         index += 1
@@ -129,15 +129,15 @@ function asm_is_number(text: string): bool {
     }
     var index = 0
     var first = text.charCodeAt(0)
-    if first == 45 || first == 43 {
+    if first == '-' || first == '+' {
         index = 1
     }
     if index >= text.length {
         return false
     }
     var hexadecimal = false
-    if text.length - index > 1 && text.charCodeAt(index) == 48 &&
-       (text.charCodeAt(index + 1) == 120 || text.charCodeAt(index + 1) == 88) {
+    if text.length - index > 1 && text.charCodeAt(index) == '0' &&
+       (text.charCodeAt(index + 1) == 'x' || text.charCodeAt(index + 1) == 'X') {
         hexadecimal = true
         index += 2
     }
@@ -147,13 +147,13 @@ function asm_is_number(text: string): bool {
     while index < text.length {
         var code = text.charCodeAt(index)
         if hexadecimal {
-            var hex_ok = (code >= 48 && code <= 57) || (code >= 97 && code <= 102) ||
-                         (code >= 65 && code <= 70)
+            var hex_ok = (code >= '0' && code <= '9') || (code >= 'a' && code <= 'f') ||
+                         (code >= 'A' && code <= 'F')
             if !hex_ok {
                 return false
             }
         } else {
-            if !(code >= 48 && code <= 57) {
+            if !(code >= '0' && code <= '9') {
                 return false
             }
         }
@@ -168,16 +168,16 @@ function asm_number(text: string): int {
     var negative = false
     if text.length > 0 {
         var first = text.charCodeAt(0)
-        if first == 45 {
+        if first == '-' {
             negative = true
             index = 1
-        } else if first == 43 {
+        } else if first == '+' {
             index = 1
         }
     }
     var base = 10
-    if text.length - index > 1 && text.charCodeAt(index) == 48 &&
-       (text.charCodeAt(index + 1) == 120 || text.charCodeAt(index + 1) == 88) {
+    if text.length - index > 1 && text.charCodeAt(index) == '0' &&
+       (text.charCodeAt(index + 1) == 'x' || text.charCodeAt(index + 1) == 'X') {
         base = 16
         index += 2
     }
@@ -185,11 +185,11 @@ function asm_number(text: string): int {
     while index < text.length {
         var code = text.charCodeAt(index)
         var digit = 0
-        if code >= 48 && code <= 57 {
+        if code >= '0' && code <= '9' {
             digit = code - 48
-        } else if code >= 97 && code <= 102 {
+        } else if code >= 'a' && code <= 'f' {
             digit = code - 87
-        } else if code >= 65 && code <= 70 {
+        } else if code >= 'A' && code <= 'F' {
             digit = code - 55
         } else {
             break
@@ -217,29 +217,29 @@ function asm_split_operands(text: string): Vector<string> {
     while index < trimmed.length {
         var code = trimmed.charCodeAt(index)
         if in_string {
-            if code == 92 {
+            if code == '\\' {
                 index += 2
                 continue
             }
-            if code == 34 {
+            if code == '"' {
                 in_string = false
             }
             index += 1
             continue
         }
-        if code == 34 {
+        if code == '"' {
             in_string = true
-        } else if code == 91 {
+        } else if code == '[' {
             depth += 1
-        } else if code == 93 {
+        } else if code == ']' {
             depth -= 1
-        } else if code == 44 && depth == 0 {
-            parts.add(asm_trim(trimmed.substring(start, index - start)))
+        } else if code == ',' && depth == 0 {
+            parts.push(asm_trim(trimmed.substring(start, index - start)))
             start = index + 1
         }
         index += 1
     }
-    parts.add(asm_trim(trimmed.substring(start, trimmed.length - start)))
+    parts.push(asm_trim(trimmed.substring(start, trimmed.length - start)))
     return parts
 }
 
@@ -377,7 +377,7 @@ class AsmMemory {
 function asm_parse_memory(text: string): AsmMemory {
     var memory = new AsmMemory()
     var inner = asm_trim(text)
-    if inner.length >= 2 && inner.charCodeAt(0) == 91 {
+    if inner.length >= 2 && inner.charCodeAt(0) == '[' {
         inner = asm_trim(inner.substring(1, inner.length - 2))
     }
     if inner.length == 0 {
@@ -388,7 +388,7 @@ function asm_parse_memory(text: string): AsmMemory {
     var index = 1
     while index < inner.length {
         var code = inner.charCodeAt(index)
-        if code == 43 || code == 45 {
+        if code == '+' || code == '-' {
             sign_index = index
             break
         }
@@ -406,14 +406,14 @@ function asm_parse_memory(text: string): AsmMemory {
         if offset_text.length > 0 {
             var sign_code = offset_text.charCodeAt(0)
             var magnitude_text = offset_text
-            if sign_code == 43 || sign_code == 45 {
+            if sign_code == '+' || sign_code == '-' {
                 magnitude_text = asm_trim(offset_text.substring(1, offset_text.length - 1))
             }
             if !asm_is_number(magnitude_text) {
                 return memory
             }
             var magnitude = asm_number(magnitude_text)
-            if sign_code == 45 {
+            if sign_code == '-' {
                 magnitude = 0 - magnitude
             }
             memory.disp = magnitude
@@ -428,7 +428,7 @@ function asm_parse_memory(text: string): AsmMemory {
     }
     if symbol_text.length > 0 {
         var head = symbol_text.charCodeAt(0)
-        if head == 43 || head == 45 {
+        if head == '+' || head == '-' {
             symbol_text = asm_trim(symbol_text.substring(1, symbol_text.length - 1))
         }
     }
@@ -449,6 +449,8 @@ class AssemblyAssembler {
     /* 代码镜像容器：复用 X64CodeGenerator 的字节缓冲 / 符号表 / 数据段 */
     var image: X64CodeGenerator
     var encoder: X64Encoder
+    /* SIMD 指令（MMX / SSE / AVX / FMA）的编码表，第一次遇到时才构建 */
+    var simd: SimdAssembler
     var errors: int = 0
     var currentSection: int = 0
     /* 符号 → 所在段（0=.text 1=.rodata 2=.data），用于重定位种类判定 */
@@ -463,6 +465,7 @@ class AssemblyAssembler {
         this.text = text
         this.image = image
         this.encoder = image.encoder
+        this.simd = nil
         this.errors = 0
         this.currentSection = 0
         this.symbolSections = new Map<string, int>()
@@ -493,7 +496,7 @@ class AssemblyAssembler {
                     continue
                 }
             }
-            if line.charCodeAt(0) == 46 {
+            if line.charCodeAt(0) == '.' {
                 this.directive(line, line_index)
             } else {
                 this.instruction(line, line_index)
@@ -508,17 +511,17 @@ class AssemblyAssembler {
 
     /* ------------------------------------------------ 错误与基础发射 */
 
-    fail(message: string, line_number: int): void {
+    fail(message: string, line_number: int) {
         this.errors += 1
         this.context.bag.error(this.sourcePath, line_number, 0, "A0001", message)
     }
 
-    emitTextByte(value: int): void {
+    emitTextByte(value: int) {
         this.image.emitter.emitByte(value & 255)
     }
 
     /* 往当前数据段写一个字节（.data 段不支持字节串）。 */
-    emitDataByte(value: int, line_number: int): void {
+    emitDataByte(value: int, line_number: int) {
         if this.currentSection == 1 {
             this.image.dataEmitter.emitByte(value & 255)
             return
@@ -532,7 +535,7 @@ class AssemblyAssembler {
 
     /* ------------------------------------------------ 符号与标签 */
 
-    defineLabel(name: string, line_number: int): void {
+    defineLabel(name: string, line_number: int) {
         if name.length == 0 {
             this.fail("汇编：空标签", line_number)
             return
@@ -560,7 +563,7 @@ class AssemblyAssembler {
     }
 
     /* 汇编结束后检查跳转标签是否都有定义（否则 rel32 会停在 0）。 */
-    verifyLabels(): void {
+    verifyLabels() {
         for fixup in this.image.emitter.fixups {
             if fixup.kind != FixupKind.FkLabel {
                 continue
@@ -589,7 +592,7 @@ class AssemblyAssembler {
     /* ------------------------------------------------ 指令与寻址 */
 
     /* mov 寄存器, [rip+符号] */
-    emitRipMemLoad(register: int, kind: int, name: string): void {
+    emitRipMemLoad(register: int, kind: int, name: string) {
         this.encoder.emitRex(1, register, 0)
         this.encoder.emitByte(0x8B)
         this.encoder.emitModRm(0, register, 5)
@@ -597,7 +600,7 @@ class AssemblyAssembler {
     }
 
     /* mov [rip+符号], 寄存器 */
-    emitRipMemStore(register: int, kind: int, name: string): void {
+    emitRipMemStore(register: int, kind: int, name: string) {
         this.encoder.emitRex(1, register, 0)
         this.encoder.emitByte(0x89)
         this.encoder.emitModRm(0, register, 5)
@@ -605,14 +608,14 @@ class AssemblyAssembler {
     }
 
     /* lea 寄存器, [rip+符号] */
-    emitRipLea(register: int, kind: int, name: string): void {
+    emitRipLea(register: int, kind: int, name: string) {
         this.encoder.emitRex(1, register, 0)
         this.encoder.emitByte(0x8D)
         this.encoder.emitModRm(0, register, 5)
         this.image.emitter.addFixup(kind, name)
     }
 
-    emitMemoryLoad(register: int, text: string, line_number: int): void {
+    emitMemoryLoad(register: int, text: string, line_number: int) {
         var memory = asm_parse_memory(text)
         if !memory.valid {
             this.fail("汇编：无法解析内存操作数 '" + text + "'", line_number)
@@ -629,7 +632,7 @@ class AssemblyAssembler {
         this.encoder.loadRegFromRegDisp(register, memory.baseReg, memory.disp)
     }
 
-    emitMemoryStore(register: int, text: string, line_number: int): void {
+    emitMemoryStore(register: int, text: string, line_number: int) {
         var memory = asm_parse_memory(text)
         if !memory.valid {
             this.fail("汇编：无法解析内存操作数 '" + text + "'", line_number)
@@ -648,7 +651,7 @@ class AssemblyAssembler {
 
     /* ------------------------------------------------ 指令分发 */
 
-    instruction(line: string, line_number: int): void {
+    instruction(line: string, line_number: int) {
         if this.currentSection != 0 {
             this.fail("汇编：指令只能出现在 .text 段", line_number)
             return
@@ -746,7 +749,7 @@ class AssemblyAssembler {
             this.emitArithImmediate(mnemonic, operands, line_number)
             return
         }
-        if mnemonic == "imul" || mnemonic == "or" || mnemonic == "xor" {
+        if mnemonic == "imul" {
             this.emitBinaryRegister(mnemonic, operands, line_number)
             return
         }
@@ -769,15 +772,301 @@ class AssemblyAssembler {
             }
             return
         }
-        if mnemonic == "shl" || mnemonic == "sar" {
+        if mnemonic == "shl" || mnemonic == "sar" || mnemonic == "shr" ||
+           mnemonic == "rol" || mnemonic == "ror" || mnemonic == "rcl" ||
+           mnemonic == "rcr" {
             this.emitShift(mnemonic, operands, line_number)
+            return
+        }
+        if this.emitExtended(mnemonic, operands, line_number) {
+            return
+        }
+        /* MMX / SSE / AVX / FMA：交给 SIMD 编码表 */
+        if this.simdInstruction(mnemonic, operands, line_number) {
             return
         }
         this.fail("汇编：暂不支持的指令 '" + mnemonic + "'", line_number)
     }
 
+    /* SIMD 指令分发（表在首次用到时才构建，纯整数汇编不付这个代价） */
+    simdInstruction(mnemonic: string, operands: Vector<string>, line_number: int): bool {
+        if this.simd == nil {
+            this.simd = new SimdAssembler(this)
+        }
+        return this.simd.assemble(mnemonic, operands, line_number)
+    }
+
+    /* 取 ALU 指令的 r/m,r 操作码与 /digit（只覆盖 64 位形式） */
+    aluOpcode(mnemonic: string): int {
+        if mnemonic == "add" {
+            return 0x01
+        }
+        if mnemonic == "or" {
+            return 0x09
+        }
+        if mnemonic == "adc" {
+            return 0x11
+        }
+        if mnemonic == "sbb" {
+            return 0x19
+        }
+        if mnemonic == "and" {
+            return 0x21
+        }
+        if mnemonic == "sub" {
+            return 0x29
+        }
+        if mnemonic == "xor" {
+            return 0x31
+        }
+        if mnemonic == "cmp" {
+            return 0x39
+        }
+        return -1
+    }
+
+    aluDigit(mnemonic: string): int {
+        if mnemonic == "add" {
+            return 0
+        }
+        if mnemonic == "or" {
+            return 1
+        }
+        if mnemonic == "adc" {
+            return 2
+        }
+        if mnemonic == "sbb" {
+            return 3
+        }
+        if mnemonic == "and" {
+            return 4
+        }
+        if mnemonic == "sub" {
+            return 5
+        }
+        if mnemonic == "xor" {
+            return 6
+        }
+        return 7
+    }
+
+    /* 补齐 x64 整数指令集里原来缺的那一批（拆成几个小方法，
+     * 避免单个函数太大触发 v1 的临时槽上限）。返回 true 表示已处理。 */
+    emitExtended(mnemonic: string, operands: Vector<string>, line_number: int): bool {
+        if this.aluOpcode(mnemonic) >= 0 {
+            return this.emitExtAlu(mnemonic, operands, line_number)
+        }
+        if this.emitExtUnary(mnemonic, operands, line_number) {
+            return true
+        }
+        if (mnemonic == "movsx" || mnemonic == "movsxd") {
+            return this.emitExtMovsx(mnemonic, operands, line_number)
+        }
+        if mnemonic.length > 4 && mnemonic.substring(0, 4) == "cmov" {
+            return this.emitExtCmov(mnemonic, operands, line_number)
+        }
+        return this.emitExtBit(mnemonic, operands, line_number)
+    }
+
+    /* 通用 ALU：reg,reg / reg,imm32 */
+    emitExtAlu(mnemonic: string, operands: Vector<string>, line_number: int): bool {
+        if operands.length != 2 {
+            this.fail("汇编：" + mnemonic + " 需要两个操作数", line_number)
+            return true
+        }
+        var left = asm_register_number(operands[0])
+        if left < 0 {
+            this.fail("汇编：" + mnemonic + " 的目标必须是寄存器", line_number)
+            return true
+        }
+        var right = asm_register_number(operands[1])
+        if right >= 0 {
+            this.encoder.emitRex(1, right, left)
+            this.encoder.emitByte(this.aluOpcode(mnemonic))
+            this.encoder.emitModRm(3, right, left)
+            return true
+        }
+        if !asm_is_number(operands[1]) {
+            this.fail("汇编：" + mnemonic + " 的源操作数无法解析", line_number)
+            return true
+        }
+        this.encoder.emitRex(1, 0, left)
+        this.encoder.emitByte(0x81)
+        this.encoder.emitModRm(3, this.aluDigit(mnemonic), left)
+        this.image.emitter.emitInt32(asm_number(operands[1]))
+        return true
+    }
+
+    /* 单操作数：inc dec mul imul div idiv neg not（imul 也支持两寄存器） */
+    emitExtUnary(mnemonic: string, operands: Vector<string>, line_number: int): bool {
+        var known = mnemonic == "inc" || mnemonic == "dec" || mnemonic == "mul" ||
+                    mnemonic == "imul" || mnemonic == "div" || mnemonic == "idiv" ||
+                    mnemonic == "neg" || mnemonic == "not"
+        if !known {
+            return false
+        }
+        if operands.length == 2 {
+            if mnemonic == "imul" {
+                var dst_pair = asm_register_number(operands[0])
+                var src_pair = asm_register_number(operands[1])
+                if dst_pair >= 0 && src_pair >= 0 {
+                    this.encoder.emitRex(1, dst_pair, src_pair)
+                    this.encoder.emitByte(0x0F)
+                    this.encoder.emitByte(0xAF)
+                    this.encoder.emitModRm(3, dst_pair, src_pair)
+                    return true
+                }
+            }
+            this.fail("汇编：" + mnemonic + " 的操作数格式错误", line_number)
+            return true
+        }
+        if operands.length != 1 {
+            this.fail("汇编：" + mnemonic + " 需要一个寄存器", line_number)
+            return true
+        }
+        var register = asm_register_number(operands[0])
+        if register < 0 {
+            this.fail("汇编：" + mnemonic + " 的操作数必须是寄存器", line_number)
+            return true
+        }
+        var digit = 2
+        var opcode = 0xF7
+        if mnemonic == "inc" {
+            opcode = 0xFF
+            digit = 0
+        } else if mnemonic == "dec" {
+            opcode = 0xFF
+            digit = 1
+        } else if mnemonic == "mul" {
+            digit = 4
+        } else if mnemonic == "imul" {
+            digit = 5
+        } else if mnemonic == "div" {
+            digit = 6
+        } else if mnemonic == "idiv" {
+            digit = 7
+        } else if mnemonic == "neg" {
+            digit = 3
+        }
+        this.encoder.emitRex(1, 0, register)
+        this.encoder.emitByte(opcode)
+        this.encoder.emitModRm(3, digit, register)
+        return true
+    }
+
+    /* movsx / movsxd */
+    emitExtMovsx(mnemonic: string, operands: Vector<string>, line_number: int): bool {
+        if operands.length != 2 {
+            this.fail("汇编：" + mnemonic + " 需要两个操作数", line_number)
+            return true
+        }
+        var dst = asm_register_number(operands[0])
+        var src = asm_register_number(operands[1])
+        if dst < 0 || src < 0 {
+            this.fail("汇编：" + mnemonic + " 的操作数必须是寄存器", line_number)
+            return true
+        }
+        this.encoder.emitRex(1, dst, src)
+        if mnemonic == "movsxd" {
+            this.encoder.emitByte(0x63)
+            this.encoder.emitModRm(3, dst, src)
+            return true
+        }
+        this.encoder.emitByte(0x0F)
+        this.encoder.emitByte(0xBF)
+        this.encoder.emitModRm(3, dst, src)
+        return true
+    }
+
+    /* cmovcc */
+    emitExtCmov(mnemonic: string, operands: Vector<string>, line_number: int): bool {
+        var condition_name = mnemonic.substring(4, mnemonic.length - 4)
+        var condition = asm_set_condition_code("set" + condition_name)
+        if condition < 0 {
+            this.fail("汇编：cmov 的条件码无效", line_number)
+            return true
+        }
+        if operands.length != 2 {
+            this.fail("汇编：" + mnemonic + " 需要两个操作数", line_number)
+            return true
+        }
+        var dst = asm_register_number(operands[0])
+        var src = asm_register_number(operands[1])
+        if dst < 0 || src < 0 {
+            this.fail("汇编：" + mnemonic + " 的操作数必须是寄存器", line_number)
+            return true
+        }
+        this.encoder.emitRex(1, dst, src)
+        this.encoder.emitByte(0x0F)
+        this.encoder.emitByte(0x40 | condition)
+        this.encoder.emitModRm(3, dst, src)
+        return true
+    }
+
+    /* bt 族 / bswap / xchg */
+    emitExtBit(mnemonic: string, operands: Vector<string>, line_number: int): bool {
+        if mnemonic == "bt" || mnemonic == "bts" || mnemonic == "btr" ||
+           mnemonic == "btc" {
+            if operands.length != 2 {
+                this.fail("汇编：" + mnemonic + " 需要两个寄存器操作数", line_number)
+                return true
+            }
+            var left = asm_register_number(operands[0])
+            var right = asm_register_number(operands[1])
+            if left < 0 || right < 0 {
+                this.fail("汇编：" + mnemonic + " 的操作数必须是寄存器", line_number)
+                return true
+            }
+            var opcode = 0xA3
+            if mnemonic == "bts" {
+                opcode = 0xAB
+            } else if mnemonic == "btr" {
+                opcode = 0xB3
+            } else if mnemonic == "btc" {
+                opcode = 0xBB
+            }
+            this.encoder.emitRex(1, right, left)
+            this.encoder.emitByte(0x0F)
+            this.encoder.emitByte(opcode)
+            this.encoder.emitModRm(3, right, left)
+            return true
+        }
+        if mnemonic == "bswap" {
+            if operands.length != 1 {
+                this.fail("汇编：bswap 需要一个寄存器", line_number)
+                return true
+            }
+            var register = asm_register_number(operands[0])
+            if register < 0 {
+                this.fail("汇编：bswap 的操作数必须是寄存器", line_number)
+                return true
+            }
+            this.encoder.emitRex(1, 0, register)
+            this.encoder.emitByte(0x0F)
+            this.encoder.emitByte(0xC8 + register)
+            return true
+        }
+        if mnemonic == "xchg" {
+            if operands.length != 2 {
+                this.fail("汇编：xchg 需要两个寄存器", line_number)
+                return true
+            }
+            var left = asm_register_number(operands[0])
+            var right = asm_register_number(operands[1])
+            if left < 0 || right < 0 {
+                this.fail("汇编：xchg 的操作数必须是寄存器", line_number)
+                return true
+            }
+            this.encoder.emitRex(1, right, left)
+            this.encoder.emitByte(0x87)
+            this.encoder.emitModRm(3, right, left)
+            return true
+        }
+        return false
+    }
+
     emitSingleRegister(mnemonic: string, operands: Vector<string>, line_number: int,
-                       is_push: bool): void {
+                       is_push: bool) {
         if operands.length != 1 {
             this.fail("汇编：" + mnemonic + " 需要一个寄存器", line_number)
             return
@@ -794,7 +1083,7 @@ class AssemblyAssembler {
         }
     }
 
-    emitCall(operands: Vector<string>, line_number: int): void {
+    emitCall(operands: Vector<string>, line_number: int) {
         if operands.length != 1 {
             this.fail("汇编：call 需要一个操作数", line_number)
             return
@@ -805,7 +1094,7 @@ class AssemblyAssembler {
             this.encoder.callReg(register)
             return
         }
-        if target.charCodeAt(0) == 91 {
+        if target.charCodeAt(0) == '[' {
             var memory = asm_parse_memory(target)
             if !memory.valid || memory.symbol.length == 0 {
                 this.fail("汇编：call 的内存操作数只支持 [rip+符号] / [寄存器]", line_number)
@@ -826,7 +1115,7 @@ class AssemblyAssembler {
         this.image.emitter.addFixup(kind, target)
     }
 
-    emitMov(operands: Vector<string>, line_number: int): void {
+    emitMov(operands: Vector<string>, line_number: int) {
         if operands.length != 2 {
             this.fail("汇编：mov 需要两个操作数", line_number)
             return
@@ -840,7 +1129,7 @@ class AssemblyAssembler {
                 this.encoder.movRegReg(destination_register, source_register)
                 return
             }
-            if source.charCodeAt(0) == 91 {
+            if source.charCodeAt(0) == '[' {
                 this.emitMemoryLoad(destination_register, source, line_number)
                 return
             }
@@ -852,7 +1141,7 @@ class AssemblyAssembler {
                       "'（取符号地址请用 lea）", line_number)
             return
         }
-        if destination.charCodeAt(0) == 91 {
+        if destination.charCodeAt(0) == '[' {
             var source_register2 = asm_register_number(source)
             if source_register2 < 0 {
                 this.fail("汇编：mov 的目标是内存时，源必须是寄存器", line_number)
@@ -864,7 +1153,7 @@ class AssemblyAssembler {
         this.fail("汇编：mov 的目标操作数无法解析 '" + destination + "'", line_number)
     }
 
-    emitLea(operands: Vector<string>, line_number: int): void {
+    emitLea(operands: Vector<string>, line_number: int) {
         if operands.length != 2 {
             this.fail("汇编：lea 需要两个操作数", line_number)
             return
@@ -875,7 +1164,7 @@ class AssemblyAssembler {
             return
         }
         var source = operands[1]
-        if source.charCodeAt(0) == 91 {
+        if source.charCodeAt(0) == '[' {
             var memory = asm_parse_memory(source)
             if !memory.valid {
                 this.fail("汇编：无法解析地址 '" + source + "'", line_number)
@@ -896,7 +1185,7 @@ class AssemblyAssembler {
         this.emitRipLea(register, this.fixupKindOf(source), source)
     }
 
-    emitMovzx(operands: Vector<string>, line_number: int): void {
+    emitMovzx(operands: Vector<string>, line_number: int) {
         if operands.length != 2 {
             this.fail("汇编：movzx 需要两个操作数", line_number)
             return
@@ -910,7 +1199,7 @@ class AssemblyAssembler {
         this.encoder.movzxReg8(destination)
     }
 
-    emitArithImmediate(mnemonic: string, operands: Vector<string>, line_number: int): void {
+    emitArithImmediate(mnemonic: string, operands: Vector<string>, line_number: int) {
         if operands.length != 2 {
             this.fail("汇编：" + mnemonic + " 需要两个操作数", line_number)
             return
@@ -954,7 +1243,7 @@ class AssemblyAssembler {
         }
     }
 
-    emitBinaryRegister(mnemonic: string, operands: Vector<string>, line_number: int): void {
+    emitBinaryRegister(mnemonic: string, operands: Vector<string>, line_number: int) {
         if operands.length != 2 {
             this.fail("汇编：" + mnemonic + " 需要两个寄存器操作数", line_number)
             return
@@ -976,7 +1265,7 @@ class AssemblyAssembler {
         }
     }
 
-    emitTest(operands: Vector<string>, line_number: int): void {
+    emitTest(operands: Vector<string>, line_number: int) {
         if operands.length == 1 {
             var only = asm_register_number(operands[0])
             if only < 0 {
@@ -999,7 +1288,9 @@ class AssemblyAssembler {
         this.encoder.testRegReg(left)
     }
 
-    emitShift(mnemonic: string, operands: Vector<string>, line_number: int): void {
+
+    /* shl/shr/sar/rol/ror/rcl/rcr：移位量可以是立即数或 cl */
+    emitShift(mnemonic: string, operands: Vector<string>, line_number: int) {
         if operands.length != 2 {
             this.fail("汇编：" + mnemonic + " 需要两个操作数", line_number)
             return
@@ -1009,29 +1300,37 @@ class AssemblyAssembler {
             this.fail("汇编：" + mnemonic + " 的目标必须是寄存器", line_number)
             return
         }
+        var digit = 4
+        if mnemonic == "rol" {
+            digit = 0
+        } else if mnemonic == "ror" {
+            digit = 1
+        } else if mnemonic == "rcl" {
+            digit = 2
+        } else if mnemonic == "rcr" {
+            digit = 3
+        } else if mnemonic == "shr" {
+            digit = 5
+        } else if mnemonic == "sar" {
+            digit = 7
+        }
         var amount = operands[1]
+        this.encoder.emitRex(1, 0, register)
         if amount == "cl" {
-            if mnemonic == "shl" {
-                this.encoder.shlRegCl(register)
-            } else {
-                this.encoder.sarRegCl(register)
-            }
+            this.encoder.emitByte(0xD3)
+            this.encoder.emitModRm(3, digit, register)
             return
         }
         if !asm_is_number(amount) {
             this.fail("汇编：" + mnemonic + " 的移位量必须是立即数或 cl", line_number)
             return
         }
-        if mnemonic != "shl" {
-            this.fail("汇编：sar 目前只支持移位量 cl", line_number)
-            return
-        }
-        this.encoder.shlRegImm(register, asm_number(amount))
+        this.encoder.emitByte(0xC1)
+        this.encoder.emitModRm(3, digit, register)
+        this.encoder.emitByte(asm_number(amount) & 0xFF)
     }
 
-    /* ------------------------------------------------ 伪指令 */
-
-    directive(line: string, line_number: int): void {
+    directive(line: string, line_number: int) {
         var end = asm_word_end(line)
         var name = line
         var rest = ""
@@ -1104,7 +1403,7 @@ class AssemblyAssembler {
     }
 
     /* 当前段补齐到 alignment 的倍数。 */
-    emitAlignment(rest: string, line_number: int): void {
+    emitAlignment(rest: string, line_number: int) {
         if !asm_is_number(rest) {
             this.fail("汇编：.align 需要对齐字节数", line_number)
             return
@@ -1128,7 +1427,7 @@ class AssemblyAssembler {
         /* .data 的布局由目标文件写出器按 8 字节槽分配，不需要手工对齐 */
     }
 
-    emitDataValues(rest: string, width: int, line_number: int): void {
+    emitDataValues(rest: string, width: int, line_number: int) {
         var values = asm_split_operands(rest)
         if values.length == 0 {
             this.fail("汇编：数据伪指令缺少操作数", line_number)
@@ -1162,27 +1461,27 @@ class AssemblyAssembler {
         }
     }
 
-    emitStringLiteral(rest: string, zero_terminated: bool, line_number: int): void {
+    emitStringLiteral(rest: string, zero_terminated: bool, line_number: int) {
         var literal = asm_trim(rest)
-        if literal.length < 2 || literal.charCodeAt(0) != 34 {
+        if literal.length < 2 || literal.charCodeAt(0) != '"' {
             this.fail("汇编：字符串伪指令需要双引号字符串", line_number)
             return
         }
         var index = 1
         while index < literal.length {
             var code = literal.charCodeAt(index)
-            if code == 34 {
+            if code == '"' {
                 break
             }
-            if code == 92 && index + 1 < literal.length {
+            if code == '\\' && index + 1 < literal.length {
                 var escaped = literal.charCodeAt(index + 1)
-                if escaped == 110 {
+                if escaped == 'n' {
                     this.emitDataByte(10, line_number)        /* \n */
-                } else if escaped == 116 {
+                } else if escaped == 't' {
                     this.emitDataByte(9, line_number)         /* \t */
-                } else if escaped == 114 {
+                } else if escaped == 'r' {
                     this.emitDataByte(13, line_number)        /* \r */
-                } else if escaped == 48 {
+                } else if escaped == '0' {
                     this.emitDataByte(0, line_number)         /* \0 */
                 } else {
                     this.emitDataByte(escaped, line_number)   /* \" \\ 等 */
@@ -1207,20 +1506,20 @@ function asm_find_colon(line: string): int {
     while index < line.length {
         var code = line.charCodeAt(index)
         if in_string {
-            if code == 92 {
+            if code == '\\' {
                 index += 2
                 continue
             }
-            if code == 34 {
+            if code == '"' {
                 in_string = false
             }
-        } else if code == 34 {
+        } else if code == '"' {
             in_string = true
-        } else if code == 91 {
+        } else if code == '[' {
             depth += 1
-        } else if code == 93 {
+        } else if code == ']' {
             depth -= 1
-        } else if code == 58 && depth == 0 {
+        } else if code == ':' && depth == 0 {
             /* 冒号前必须是非空名字；伪指令（.byte 等）不会带冒号 */
             if index > 0 {
                 return index

@@ -18,7 +18,7 @@ class LayoutPlanner {
         this.context = context
     }
 
-    planAll(): void {
+    planAll() {
         for class_info in this.context.allClasses {
             if class_info.isInterface() {
                 class_info.objectSize = 0
@@ -35,7 +35,7 @@ class LayoutPlanner {
         }
     }
 
-    planClass(class_info: ClassInfo): void {
+    planClass(class_info: ClassInfo) {
         if class_info.isResolved {
             return
         }
@@ -88,7 +88,7 @@ class LayoutPlanner {
 
     /* POD 结构体布局：与 C 一致 —— 无对象头，字段按声明顺序、各自自然对齐，
      * 总大小补齐到最大对齐值。定长数组字段占 N * sizeof(T) 字节。 */
-    planPodStruct(class_info: ClassInfo): void {
+    planPodStruct(class_info: ClassInfo) {
         var offset = 0
         var max_alignment = 1
         for field in class_info.fields {
@@ -110,7 +110,7 @@ class LayoutPlanner {
     }
 
     /* 虚表槽位：父类已有同名方法就复用槽位（override），否则追加新槽。 */
-    assignVtableSlots(class_info: ClassInfo): void {
+    assignVtableSlots(class_info: ClassInfo) {
         var inherited: Vector<MethodInfo> = []
         var next_slot = 0
         if class_info.baseClass != nil {
@@ -142,14 +142,14 @@ class LayoutPlanner {
     }
 
     /* 接口方法 → 实现方法。父接口的方法也合并进来。 */
-    fillInterfaceMethods(class_info: ClassInfo): void {
+    fillInterfaceMethods(class_info: ClassInfo) {
         class_info.interfaceMethods = []
         for interface_info in class_info.interfaces {
             this.collectInterfaceMethods(class_info, interface_info)
         }
     }
 
-    collectInterfaceMethods(class_info: ClassInfo, interface_info: ClassInfo): void {
+    collectInterfaceMethods(class_info: ClassInfo, interface_info: ClassInfo) {
         if interface_info == nil {
             return
         }
@@ -168,7 +168,7 @@ class LayoutPlanner {
                                        interface_info.name + "' 的方法 '" + signature.name + "'")
                 continue
             }
-            class_info.interfaceMethods.add(implementation)
+            class_info.interfaceMethods.push(implementation)
         }
     }
 }

@@ -47,7 +47,7 @@ export function pid(): int {
     return rt_sys_call(39, 0, 0, 0, 0, 0, 0)
 }
 
-export function sleep(ms: int): void {
+export function sleep(ms: int) {
     var ts = rt_alloc(16)
     *((Ptr<int>)((int)ts + 0)) = ms / 1000
     *((Ptr<int>)((int)ts + 8)) = (ms - (ms / 1000) * 1000) * 1000000
@@ -133,7 +133,7 @@ export function localtime(t: int): int {
 
 export var g_rand_state: int = 1
 
-export function rand_seed(s: int): void {
+export function rand_seed(s: int) {
     g_rand_state = (s * 6364136223846793005 + 1442695040888963407) | 1
 }
 

@@ -43,7 +43,7 @@ class CreditAccount extends Account {
     }
 }
 
-function main(): void {
+function main() {
     var uid: UserId = 1001
     var scores: Scores = new Map<string, int>()
     scores.set("数学", 90)
@@ -55,9 +55,9 @@ function main(): void {
     }
 
     var accounts: Vector<Account> = []
-    accounts.add(new Account(1, "甲"))
-    accounts.add(new SavingsAccount(2, "乙", 4))
-    accounts.add(new CreditAccount(3, "丙", 50000))
+    accounts.push(new Account(1, "甲"))
+    accounts.push(new SavingsAccount(2, "乙", 4))
+    accounts.push(new CreditAccount(3, "丙", 50000))
     for a in accounts {
         print(a.describe())
     }

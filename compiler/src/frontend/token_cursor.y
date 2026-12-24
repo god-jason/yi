@@ -65,7 +65,7 @@ class TokenCursor {
         return this.position
     }
 
-    restore(mark: int): void {
+    restore(mark: int) {
         if mark >= 0 && mark < this.tokens.length {
             this.position = mark
         }
@@ -178,7 +178,7 @@ class TokenCursor {
         return token.line > previous.line
     }
 
-    error(code: string, message: string): void {
+    error(code: string, message: string) {
         var token = this.current()
         var line = 1
         var column = 1
@@ -189,7 +189,7 @@ class TokenCursor {
         this.bag.error(this.filePath, line, column, code, message)
     }
 
-    errorAt(token: Token, code: string, message: string): void {
+    errorAt(token: Token, code: string, message: string) {
         var line = 1
         var column = 1
         if token != nil {
@@ -199,7 +199,7 @@ class TokenCursor {
         this.bag.error(this.filePath, line, column, code, message)
     }
 
-    errorExpected(what: string): void {
+    errorExpected(what: string) {
         var token = this.current()
         var actual = "<文件结尾>"
         if token != nil {
@@ -209,7 +209,7 @@ class TokenCursor {
     }
 
     /* 跳到行尾或分号（语句级恢复的最小单位）。 */
-    skipToLineEnd(): void {
+    skipToLineEnd() {
         if this.atEnd() {
             return
         }
@@ -227,7 +227,7 @@ class TokenCursor {
     }
 
     /* 跳过一个平衡的 open/close 对（open 是当前 token）。 */
-    skipBalanced(open: string, close: string): void {
+    skipBalanced(open: string, close: string) {
         var depth = 0
         while !this.atEnd() {
             var token = this.current()
@@ -245,7 +245,7 @@ class TokenCursor {
     }
 
     /* 语句级同步：跳到下一个 ';' 之后，或跳到 '}' 之前（不消费 '}'）。 */
-    synchronizeStatement(): void {
+    synchronizeStatement() {
         while !this.atEnd() {
             var token = this.current()
             if token.isOperator(";") {
@@ -264,7 +264,7 @@ class TokenCursor {
     }
 
     /* 声明级同步：跳到下一个可能开启顶层声明的 token。 */
-    synchronizeDeclaration(): void {
+    synchronizeDeclaration() {
         while !this.atEnd() {
             var token = this.current()
             if token.tag == TokenTag.TtKeyword {

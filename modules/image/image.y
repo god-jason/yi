@@ -51,7 +51,7 @@ export class Image {
         return ((this.pix[o] & 255) << 16) | ((this.pix[o + 1] & 255) << 8) | (this.pix[o + 2] & 255)
     }
 
-    setPixel(x: int, y: int, rgb: int): void {
+    setPixel(x: int, y: int, rgb: int) {
         if x < 0 || y < 0 || x >= this.w || y >= this.h {
             return
         }
@@ -73,11 +73,11 @@ export class Image {
         return this.getPixel(x, y) & 255
     }
 
-    setRGB(x: int, y: int, r: int, g: int, b: int): void {
+    setRGB(x: int, y: int, r: int, g: int, b: int) {
         this.setPixel(x, y, img_rgb(r, g, b))
     }
 
-    fill(rgb: int): void {
+    fill(rgb: int) {
         var y = 0
         while y < this.h {
             var x = 0
@@ -110,19 +110,19 @@ export function img_new(w: int, h: int): Image {
 
 /* ---------------------------------------------------------------- 字节工具 */
 
-function img_writeU16LE(buf: Buffer, v: int): void {
+function img_writeU16LE(buf: Buffer, v: int) {
     buf.writeUint8(v & 255)
     buf.writeUint8((v >> 8) & 255)
 }
 
-function img_writeU32LE(buf: Buffer, v: int): void {
+function img_writeU32LE(buf: Buffer, v: int) {
     buf.writeUint8(v & 255)
     buf.writeUint8((v >> 8) & 255)
     buf.writeUint8((v >> 16) & 255)
     buf.writeUint8((v >> 24) & 255)
 }
 
-function img_writeU32BE(buf: Buffer, v: int): void {
+function img_writeU32BE(buf: Buffer, v: int) {
     buf.writeUint8((v >> 24) & 255)
     buf.writeUint8((v >> 16) & 255)
     buf.writeUint8((v >> 8) & 255)
@@ -151,11 +151,11 @@ function img_readU32BE(b: byte[], off: int): int {
            (b[off + 2] & 255) * 256 + (b[off + 3] & 255)
 }
 
-function img_appendByte(buf: Buffer, v: int): void {
+function img_appendByte(buf: Buffer, v: int) {
     buf.writeUint8(v & 255)
 }
 
-function img_appendBytes(buf: Buffer, b: byte[], off: int, cnt: int): void {
+function img_appendBytes(buf: Buffer, b: byte[], off: int, cnt: int) {
     var i = 0
     while i < cnt && off + i < b.length {
         buf.writeUint8(b[off + i] & 255)
@@ -211,7 +211,7 @@ function img_ppmInt(b: byte[], i: int, out: Vector<int>): int {
         v = v * 10 + (c - 48)
         k += 1
     }
-    out.add(v)
+    out.push(v)
     return k
 }
 
@@ -348,7 +348,7 @@ export function img_decode_bmp(b: byte[]): Image {
 
 /* ---------------------------------------------------------------- PNG */
 
-function img_pngChunk(buf: Buffer, type: string, data: byte[]): void {
+function img_pngChunk(buf: Buffer, type: string, data: byte[]) {
     img_writeU32BE(buf, data.length)
     var t = bytes.from(type)
     var crcBuf = new Buffer()

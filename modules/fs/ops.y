@@ -77,7 +77,7 @@ export function read_lines(path: string): Vector<string> {
 }
 
 /* 按行写出（用缓冲流，减少系统调用） */
-export function write_lines(path: string, lines: Vector<string>): void {
+export function write_lines(path: string, lines: Vector<string>) {
     var fs = File.create(path)
     if !fs.isOpen() {
         return
@@ -143,7 +143,7 @@ export function ensure_dir(path: string): bool {
 }
 
 /* 追加一行（自动补换行；走追加流） */
-export function append_line(path: string, line: string): void {
+export function append_line(path: string, line: string) {
     var fs = File.append(path)
     if !fs.isOpen() {
         return
@@ -183,7 +183,7 @@ export function head(path: string, n: int): int {
                     if line.endsWith("\r") {
                         line = line.substring(0, line.length - 1)
                     }
-                    lines.add(line)
+                    lines.push(line)
                 }
                 cur.clear()
                 if lines.length >= n {
@@ -205,7 +205,7 @@ export function head(path: string, n: int): int {
         if tail.endsWith("\r") {
             tail = tail.substring(0, tail.length - 1)
         }
-        lines.add(tail)
+        lines.push(tail)
     }
     fs.close()
     write_lines(path, lines)

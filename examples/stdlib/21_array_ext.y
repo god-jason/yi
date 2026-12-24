@@ -3,7 +3,7 @@
 
 import "core"
 
-function main(): void {
+function main() {
     var xs: Vector<int> = [5, 3, 9, 3, 1, 7]
     print("sum " + (string)core.arr_sum(xs))
     print("max " + (string)core.arr_max(xs) + " min " + (string)core.arr_min(xs))
@@ -26,7 +26,7 @@ function main(): void {
     print("containsStr " + (string)core.arr_contains_str(names, "apple"))
     print("indexOfStr " + (string)core.arr_index_of_str(names, "orange"))
 
-    var fs: Vector<float> = [1.5, 2.25, 3.75]
+    var fs: Vector<float64> = [1.5, 2.25, 3.75]
     print("sumFloat " + (string)core.arr_sum_float(fs))
     print("maxFloat " + (string)core.arr_max_float(fs) + " minFloat " + (string)core.arr_min_float(fs))
 

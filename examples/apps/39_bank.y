@@ -1,7 +1,7 @@
 // 39 银行账户：继承 + 接口 + switch 分派 + 错误对象
 interface Transferable {
     function withdraw(amount: int): bool
-    function deposit(amount: int): void
+    function deposit(amount: int)
 }
 
 class Account {
@@ -15,7 +15,7 @@ class Account {
         this.balance = balance
     }
 
-    function deposit(amount: int): void {
+    function deposit(amount: int) {
         if amount <= 0 {
             print("  拒绝：金额必须为正")
             return
@@ -53,7 +53,7 @@ class Savings extends Account {
         return "储蓄"
     }
 
-    function addInterest(): void {
+    function addInterest() {
         this.balance += this.balance * this.rate / 100
     }
 }
@@ -80,7 +80,7 @@ class Credit extends Account {
     }
 }
 
-function operate(a: Account, op: string, amount: int): void {
+function operate(a: Account, op: string, amount: int) {
     print(op + " " + (string)amount + " 于 " + a.owner + "（" + a.kind() + "）")
     switch op {
         case "deposit":
@@ -93,11 +93,11 @@ function operate(a: Account, op: string, amount: int): void {
     print("  -> " + a.describe())
 }
 
-function main(): void {
+function main() {
     var accounts: Vector<Account> = []
-    accounts.add(new Account(1, "甲", 1000))
-    accounts.add(new Savings(2, "乙", 5000, 4))
-    accounts.add(new Credit(3, "丙", 200, 3000))
+    accounts.push(new Account(1, "甲", 1000))
+    accounts.push(new Savings(2, "乙", 5000, 4))
+    accounts.push(new Credit(3, "丙", 200, 3000))
 
     operate(accounts[0], "deposit", 500)
     operate(accounts[0], "withdraw", 2000)

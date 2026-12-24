@@ -17,9 +17,9 @@ export class HttpHeaders {
         this.values = []
     }
 
-    add(name: string, value: string): void {
-        this.names.add(name)
-        this.values.add(value)
+    push(name: string, value: string) {
+        this.names.push(name)
+        this.values.push(value)
     }
 
     /* 大小写不敏感取名，缺省返回 "" */
@@ -73,7 +73,7 @@ export class HttpHeaders {
             if nm.length == 0 {
                 continue
             }
-            h.add(nm, vv)
+            h.push(nm, vv)
         }
         return h
     }

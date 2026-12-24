@@ -26,29 +26,29 @@ class PeBuffer {
         this.position = 0
     }
 
-    writeU8(value: int): void {
+    writeU8(value: int) {
         this.data.writeUint8(value & 255)
         this.position += 1
     }
 
-    writeU16(value: int): void {
+    writeU16(value: int) {
         this.writeU8(value & 255)
         this.writeU8((value >> 8) & 255)
     }
 
-    writeU32(value: int): void {
+    writeU32(value: int) {
         this.writeU8(value & 255)
         this.writeU8((value >> 8) & 255)
         this.writeU8((value >> 16) & 255)
         this.writeU8((value >> 24) & 255)
     }
 
-    writeU64(value: int): void {
+    writeU64(value: int) {
         this.writeU32(value & 0xFFFFFFFF)
         this.writeU32((value >> 32) & 0xFFFFFFFF)
     }
 
-    writeZeros(count: int): void {
+    writeZeros(count: int) {
         var index = 0
         while index < count {
             this.writeU8(0)
@@ -56,7 +56,7 @@ class PeBuffer {
         }
     }
 
-    writeBytesSequence(bytes: byte[]): void {
+    writeBytesSequence(bytes: byte[]) {
         var index = 0
         while index < bytes.length {
             this.writeU8(bytes[index])
@@ -64,7 +64,7 @@ class PeBuffer {
         }
     }
 
-    writeAscii(text: string): void {
+    writeAscii(text: string) {
         var index = 0
         while index < text.length {
             this.writeU8(text.charCodeAt(index))
@@ -72,12 +72,12 @@ class PeBuffer {
         }
     }
 
-    writeAsciiZ(text: string): void {
+    writeAsciiZ(text: string) {
         this.writeAscii(text)
         this.writeU8(0)
     }
 
-    alignTo(alignment: int): void {
+    alignTo(alignment: int) {
         while this.position % alignment != 0 {
             this.writeU8(0)
         }
@@ -85,7 +85,7 @@ class PeBuffer {
 
     /* 补齐到绝对位置：各节的文件偏移必须与节表声明严格一致，
      * 否则（例如空 .rdata）后续节的数据会写到错误的偏移上，加载器直接拒绝。 */
-    fillTo(target: int): void {
+    fillTo(target: int) {
         while this.position < target {
             this.writeU8(0)
         }
@@ -120,7 +120,7 @@ class PeWriter {
             }
             if !seen.has(fixup.name) {
                 seen.set(fixup.name, true)
-                names.add(fixup.name)
+                names.push(fixup.name)
             }
         }
         return names
@@ -133,7 +133,7 @@ class PeWriter {
             var dll = ImportTable.dllOf(name)
             if dll.length > 0 && !seen.has(dll) {
                 seen.set(dll, true)
-                dlls.add(dll)
+                dlls.push(dll)
             }
         }
         return dlls
@@ -165,9 +165,9 @@ class PeWriter {
         while dll_index < dlls.length {
             var dll = dlls[dll_index]
             var count = this.countImportsOfDll(import_names, dll)
-            ilt_offsets.add(cursor)
+            ilt_offsets.push(cursor)
             cursor += (count + 1) * 8
-            iat_offsets.add(cursor)
+            iat_offsets.push(cursor)
             var iat_base = cursor
             cursor += (count + 1) * 8
             var index_in_dll = 0
@@ -185,7 +185,7 @@ class PeWriter {
         var dll_name_offsets: Vector<int> = []
         dll_index = 0
         while dll_index < dlls.length {
-            dll_name_offsets.add(cursor)
+            dll_name_offsets.push(cursor)
             cursor += dlls[dll_index].length + 1
             dll_index += 1
         }
@@ -195,7 +195,7 @@ class PeWriter {
         /* 按名字排序分配偏移，保证产物可复现；每个全局占 8 字节。 */
         var global_names: Vector<string> = []
         for global_name in this.code.globalInitials.keys() {
-            global_names.add(global_name)
+            global_names.push(global_name)
         }
         ModuleLoader.sortStrings(global_names)
         var global_offsets: Map<string, int> = new Map<string, int>()
@@ -426,7 +426,7 @@ class PeWriter {
 
 function write_section_header(out: PeBuffer, name: string, virtual_size: int,
                              virtual_address: int, raw_size: int, raw_offset: int,
-                             characteristics: int): void {
+                             characteristics: int) {
     var index = 0
     while index < 8 {
         if index < name.length {
@@ -447,24 +447,24 @@ function write_section_header(out: PeBuffer, name: string, virtual_size: int,
     out.writeU32(characteristics)
 }
 
-function write_u16le(buffer: Buffer, offset: int, value: int): void {
+function write_u16le(buffer: Buffer, offset: int, value: int) {
     buffer.setUint8(offset, value & 255)
     buffer.setUint8(offset + 1, (value >> 8) & 255)
 }
 
-function write_u32le(buffer: Buffer, offset: int, value: int): void {
+function write_u32le(buffer: Buffer, offset: int, value: int) {
     buffer.setUint8(offset, value & 255)
     buffer.setUint8(offset + 1, (value >> 8) & 255)
     buffer.setUint8(offset + 2, (value >> 16) & 255)
     buffer.setUint8(offset + 3, (value >> 24) & 255)
 }
 
-function write_u64le(buffer: Buffer, offset: int, value: int): void {
+function write_u64le(buffer: Buffer, offset: int, value: int) {
     write_u32le(buffer, offset, value & 0xFFFFFFFF)
     write_u32le(buffer, offset + 4, (value >> 32) & 0xFFFFFFFF)
 }
 
-function write_ascii_into(buffer: Buffer, offset: int, text: string): void {
+function write_ascii_into(buffer: Buffer, offset: int, text: string) {
     var index = 0
     while index < text.length {
         buffer.setUint8(offset + index, text.charCodeAt(index))

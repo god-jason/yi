@@ -1,19 +1,25 @@
 工作开始
+打开 tmp.log
+写入 tmp.log：第一阶段
+关闭 tmp.log
 工作中
-收尾 B
-收尾 A（最后执行）
+写入失败：已关闭
 ---
+加锁 守卫
 进入 guarded
 提前返回
---- using 自动释放 ---
+解锁 守卫
+---
 打开 config.txt
 写入 config.txt：端口=8080
 写入 config.txt：主机=localhost
+作用域即将结束
 关闭 config.txt
+--- ARC 自动释放 ---
 加锁 全局
 临界区代码
 打开 inner.log
 写入 inner.log：嵌套资源
-关闭 inner.log
-内层已释放
 全部结束
+关闭 inner.log
+解锁 全局

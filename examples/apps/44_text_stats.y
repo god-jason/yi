@@ -14,7 +14,7 @@ function longestLine(lines: Vector<string>): string {
     return best
 }
 
-function main(): void {
+function main() {
     var dir = "examples/build/tmp"
     fs.ensure_dir(dir)
     var path = fs.path_join(dir, "notes.txt")
