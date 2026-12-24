@@ -2,7 +2,8 @@
   "name": "yi-language",
   "displayName": "YI Language",
   "description": "YI 语言支持：语法高亮、编码提示、语法分析",
-  "version": "0.2.0",
+  "version": "0.2.1",
+  "icon": "icon.png",
   "publisher": "benyi",
   "license": "GPL-3.0-only",
   "repository": {
