@@ -367,15 +367,24 @@ export class YiReferenceProvider implements vscode.ReferenceProvider {
 // ---------------------------------------------------------------- 代码片段
 
 export const SNIPPETS: vscode.CompletionItem[] = [
-    snippet("function", "function ${1:name}(${2:args}): ${3:void} {\n\t$0\n}", "函数"),
-    snippet("async function", "async function ${1:name}(${2:args}): ${3:void} {\n\t$0\n}", "异步函数"),
+    snippet("function", "function ${1:name}(${2:args}): ${3:int} {\n\t$0\n}", "函数（省略返回类型即无返回值）"),
+    snippet("variadic function", "function ${1:name}(...${2:args}: ${3:int}): ${4:int} {\n\t$0\n}", "可变参数函数"),
+    snippet("override function", "override function ${1:name}(${2:args}): ${3:int} {\n\t$0\n}", "重写父类方法"),
+    snippet("lambda", "function(${1:v}: ${2:int}): ${3:int} {\n\treturn $0\n}", "闭包 / 函数值"),
+    snippet("async function", "async function ${1:name}(${2:args}): ${3:int} {\n\t$0\n}", "异步函数（保留关键字）"),
     snippet("class", "class ${1:Name} {\n\t$0\n}", "类"),
+    snippet("class implements", "class ${1:Name} implements ${2:Interface} {\n\t$0\n}", "实现接口的类"),
+    snippet("interface", "interface ${1:Name} {\n\t$0\n}", "接口"),
+    snippet("interface extends", "interface ${1:Name} extends ${2:Base} {\n\t$0\n}", "接口聚合"),
     snippet("for", "for ${1:i} in ${2:0..10} {\n\t$0\n}", "for 循环"),
     snippet("while", "while ${1:cond} {\n\t$0\n}", "while 循环"),
     snippet("if", "if ${1:cond} {\n\t$0\n}", "if 语句"),
     snippet("test", "test \"${1:描述}\" {\n\t$0\n}", "测试块"),
-    snippet("try", "try {\n\t$1\n} catch (e: ${2:Error}) {\n\t$0\n}", "异常处理"),
-    snippet("main", "function main(): void {\n\t$0\n}", "main 函数")
+    snippet("try", "try {\n\t$1\n} catch (e: ${2:Error}) {\n\t$3\n} finally {\n\t$0\n}", "异常处理"),
+    snippet("init", "function init() {\n\t$0\n}", "模块初始化函数"),
+    snippet("deinit", "deinit() {\n\t$0\n}", "析构方法"),
+    snippet("sizeof", "sizeof(${1:int})", "类型字节宽度"),
+    snippet("main", "function main() {\n\t$0\n}", "main 函数")
 ];
 
 function snippet(label: string, body: string, detail: string): vscode.CompletionItem {

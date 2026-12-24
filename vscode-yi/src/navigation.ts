@@ -125,9 +125,9 @@ export function collectDeclarations(tokens: Token[]): Declaration[] {
                                 if (pt.kind === TokenKind.Identifier) {
                                     const after = list[p + 1];
                                     const before = list[p - 1];
-                                    // 参数名形如 " ident : type "，位于 ( 或 , 之后、: 之前
+                                    // 参数名形如 " ident : type "，位于 ( / , / ... 之后、: 之前
                                     if (isOp(after, ":") &&
-                                        (isOp(before, "(") || isOp(before, ","))) {
+                                        (isOp(before, "(") || isOp(before, ",") || isOp(before, "..."))) {
                                         result.push({
                                             name: pt.text, kind: "parameter",
                                             nameStart: pt.start, nameEnd: pt.end,

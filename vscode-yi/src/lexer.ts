@@ -4,6 +4,7 @@ export enum TokenKind {
     Identifier,
     Number,
     String,
+    Character,
     Keyword,
     Operator,
     Comment,
@@ -27,14 +28,17 @@ export interface LexIssue {
     code: string;
 }
 
+// 与 compiler/src/frontend/token.y 的 KeywordTable 保持一致（46 个关键字）。
+// implements / get / set / init / deinit / sizeof 是上下文关键字，按语法位置识别，
+// 因此仍作为普通标识符参与词法分析。
 const KEYWORDS = new Set([
     "var", "let", "const", "function", "return", "alias", "extern",
     "if", "else", "switch", "case", "default", "for", "while",
     "break", "continue", "in", "class", "extends", "interface", "this",
     "super", "new", "public", "private", "protected", "static", "override",
-    "weak", "struct", "enum", "async", "inline", "await", "run",
-    "try", "catch", "finally", "throw", "defer", "using", "import",
-    "export", "is", "as", "unsafe", "where", "test", "true", "false", "nil", "void"
+    "weak", "struct", "enum", "async", "inline", "await",
+    "try", "catch", "finally", "throw", "import",
+    "export", "is", "as", "test", "true", "false", "nil"
 ]);
 
 const OPS3 = ["...", "..="];
@@ -100,6 +104,37 @@ export class Lexer {
         this.issues.push({ start, end: Math.max(start + 1, this.pos), code, message });
     }
 
+    // 跳过空白、换行与注释，停在第一个非平凡字符上（不消费它），
+    // 用于判断相邻字符串字面量是否要拼接。
+    private skipTriviaForConcat(): number {
+        while (this.pos < this.src.length) {
+            const c = this.codeAt(this.pos);
+            if (c === 32 || c === 9 || c === 13 || c === 10) {
+                this.advance();
+                continue;
+            }
+            if (c === 47 && this.codeAt(this.pos + 1) === 47) {
+                while (this.pos < this.src.length && this.codeAt(this.pos) !== 10) {
+                    this.advance();
+                }
+                continue;
+            }
+            if (c === 47 && this.codeAt(this.pos + 1) === 42) {
+                // 只有确实闭合的块注释才作为连接符跳过；未闭合的留给主循环报 L0003
+                const end = this.src.indexOf("*/", this.pos + 2);
+                if (end < 0) {
+                    return c;
+                }
+                while (this.pos < end + 2) {
+                    this.advance();
+                }
+                continue;
+            }
+            return c;
+        }
+        return -1;
+    }
+
     scan(): { tokens: Token[]; issues: LexIssue[] } {
         while (this.pos < this.src.length) {
             const c = this.codeAt(this.pos);
@@ -147,8 +182,53 @@ export class Lexer {
                 continue;
             }
 
-            if (c === 34 || c === 39) {
-                const quote = c;
+            // 字符串字面量："..." 或 `...`
+            // 新语法：允许字面换行（换行不进入值），相邻的多个字符串字面量
+            //（中间只允许空白、换行与注释）自动拼成一个字符串 token。
+            if (c === 34 || c === 96) {
+                let continued = true;
+                let closed = false;
+                let literalEnd = this.pos;
+                while (continued) {
+                    const delimiter = this.codeAt(this.pos);
+                    this.advance();
+                    closed = false;
+                    while (this.pos < this.src.length) {
+                        const s = this.codeAt(this.pos);
+                        if (s === delimiter) {
+                            this.advance();
+                            closed = true;
+                            break;
+                        }
+                        if (s === 92) {
+                            this.advance();
+                            if (this.pos < this.src.length && this.codeAt(this.pos) !== 10) {
+                                this.advance();
+                            }
+                            continue;
+                        }
+                        this.advance();
+                    }
+                    if (!closed) {
+                        break;
+                    }
+                    literalEnd = this.pos;
+                    const next = this.skipTriviaForConcat();
+                    continued = next === 34 || next === 96;
+                }
+                if (!closed) {
+                    this.issue(start, "L0002", "字符串未闭合");
+                }
+                // token 只覆盖字面量本身，跳过用于判断拼接的尾随空白/注释
+                const afterTrivia = this.pos;
+                this.pos = literalEnd;
+                this.emit(TokenKind.String, start, line, ch);
+                this.pos = afterTrivia;
+                continue;
+            }
+
+            // 字符字面量：'a' / '\n' / '\'' 等，单引号内不允许字面换行
+            if (c === 39) {
                 this.advance();
                 let closed = false;
                 while (this.pos < this.src.length) {
@@ -163,7 +243,7 @@ export class Lexer {
                         }
                         continue;
                     }
-                    if (s === quote) {
+                    if (s === 39) {
                         this.advance();
                         closed = true;
                         break;
@@ -171,9 +251,9 @@ export class Lexer {
                     this.advance();
                 }
                 if (!closed) {
-                    this.issue(start, "L0002", "字符串未闭合");
+                    this.issue(start, "L0002", "字符字面量未闭合");
                 }
-                this.emit(TokenKind.String, start, line, ch);
+                this.emit(TokenKind.Character, start, line, ch);
                 continue;
             }
 
@@ -190,21 +270,21 @@ export class Lexer {
                         continue;
                     }
                 }
-                let floaty = false;
                 while (this.pos < this.src.length) {
                     const n = this.codeAt(this.pos);
                     if (isWord(n)) {
                         this.advance();
                         continue;
                     }
+                    // 小数点：".." 是区间运算符，不能当作小数点
                     if (n === 46 && this.codeAt(this.pos + 1) !== 46) {
-                        floaty = true;
                         this.advance();
                         continue;
                     }
-                    if ((n === 43 || n === 45) && this.pos > start) {
+                    // 十进制浮点指数：1.0e-9 / 1e+9
+                    if (n === 43 || n === 45) {
                         const prev = this.src.charCodeAt(this.pos - 1);
-                        if (prev === 101 || prev === 69 || (floaty && (prev === 120 || prev === 88))) {
+                        if (prev === 101 || prev === 69) {
                             this.advance();
                             continue;
                         }

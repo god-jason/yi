@@ -1,4 +1,5 @@
-// YI 语言的静态 API 数据，来源：compiler/lexer.y、compiler/sema.y、modules/runtime/、modules/
+// YI 语言的静态 API 数据，来源：compiler/src/frontend/token.y、compiler/src/semantic/、modules/runtime/、modules/
+// 与 YI 语言设计文档 v1.0（46 个关键字 + 上下文关键字）保持一致。
 
 export interface ApiEntry {
     label: string;
@@ -29,23 +30,25 @@ export const KEYWORDS: ApiEntry[] = names([
     "break", "continue", "in", "class", "extends", "interface",
     "this", "super", "new", "public", "private", "protected", "static",
     "override", "weak", "struct", "enum", "async", "inline", "await",
-    "run", "try", "catch", "finally", "throw", "defer", "using",
-    "import", "export", "is", "as", "unsafe", "where", "test",
-    "true", "false", "nil", "void"
-], K).concat(names(["implements"], "软关键字（类声明）"));
+    "try", "catch", "finally", "throw", "import", "export",
+    "is", "as", "test", "true", "false", "nil"
+], K).concat(names(
+    ["implements", "get", "set", "init", "deinit", "sizeof"],
+    "上下文关键字（按语法位置识别）"
+));
 
 export const TYPES: ApiEntry[] = names([
-    "void", "int", "uint", "bool", "float", "string", "any", "nil",
-    "int8", "int16", "int32", "int64", "isize",
-    "uint8", "uint16", "uint32", "uint64", "size_t",
-    "float32", "float64", "double", "bytes", "Object",
-    "Vector", "Array", "List", "Set", "Map", "Buffer", "Bytes", "Event", "Error", "Task", "Ptr", "byte"
+    "bool", "byte", "int8", "uint8", "int16", "uint16",
+    "int32", "uint32", "int64", "uint64", "int", "uint",
+    "float32", "float64", "string", "nil", "any", "Object", "String",
+    "Ptr", "Array", "Vector", "List", "Set", "Map", "Buffer",
+    "Event", "Error", "Task", "File", "Bytes"
 ], "类型");
 
 export const GLOBALS: ApiEntry[] = sigs([
-    ["print(...): void", "打印任意值到标准输出"],
-    ["assert(cond: bool, msg?: string): void", "断言失败时输出错误并退出"],
-    ["panic(msg: string): void", "打印 panic 信息并退出"]
+    ["print(...)", "打印任意值到标准输出"],
+    ["assert(cond: bool, msg?: string)", "断言失败时输出错误并退出"],
+    ["panic(msg: string)", "打印 panic 信息并退出"]
 ]);
 
 export const TYPE_METHODS: Record<string, ApiEntry[]> = {
@@ -71,17 +74,18 @@ export const TYPE_METHODS: Record<string, ApiEntry[]> = {
     Vector: sigs([
         ["length(): int", "元素个数"],
         ["isEmpty(): bool", "是否为空"],
-        ["reserve(need: int): void", "预留容量"],
-        ["add(v: T): void", "追加元素"],
+        ["reserve(need: int)", "预留容量"],
+        ["push(v: T)", "追加元素"],
+        ["add(v: T)", "追加元素（push 的别名）"],
         ["get(i: int): T", "取第 i 个元素"],
-        ["set(i: int, v: T): void", "设置第 i 个元素"],
-        ["insert(i: int, v: T): void", "在指定位置插入"],
-        ["remove(i: int): void", "删除指定位置元素"],
+        ["set(i: int, v: T)", "设置第 i 个元素"],
+        ["insert(i: int, v: T)", "在指定位置插入"],
+        ["remove(i: int)", "删除指定位置元素"],
         ["removeValue(v: T): bool", "删除首个等值元素"],
-        ["clear(): void", "清空"],
+        ["clear()", "清空"],
         ["indexOf(v: T): int", "查找元素位置"],
         ["contains(v: T): bool", "是否包含元素"],
-        ["reverse(): void", "原地反转"],
+        ["reverse()", "原地反转"],
         ["last(): T", "最后一个元素"],
         ["pop(): T", "弹出尾部元素"],
         ["copy(): Vector<T>", "复制数组"],
@@ -91,22 +95,23 @@ export const TYPE_METHODS: Record<string, ApiEntry[]> = {
         ["size(): int", "键值对数"],
         ["isEmpty(): bool", "是否为空"],
         ["get(k: K): V", "取键对应值"],
-        ["set(k: K, v: V): void", "设置键值"],
+        ["set(k: K, v: V)", "设置键值"],
         ["has(k: K): bool", "是否包含键"],
-        ["delete(k: K): void", "删除键"],
-        ["clear(): void", "清空"],
+        ["delete(k: K)", "删除键"],
+        ["clear()", "清空"],
         ["keys(): Vector<K>", "所有键"],
         ["values(): Vector<V>", "所有值"]
     ]),
     List: sigs([
         ["length(): int", "元素个数"],
-        ["reserve(need: int): void", "预留容量"],
-        ["add(v: T): void", "追加元素"],
+        ["reserve(need: int)", "预留容量"],
+        ["push(v: T)", "追加元素"],
+        ["add(v: T)", "追加元素（push 的别名）"],
         ["get(i: int): T", "取第 i 个元素"],
-        ["set(i: int, v: T): void", "设置第 i 个元素"],
-        ["insert(i: int, v: T): void", "插入元素"],
-        ["remove(i: int): void", "删除元素"],
-        ["clear(): void", "清空"],
+        ["set(i: int, v: T)", "设置第 i 个元素"],
+        ["insert(i: int, v: T)", "插入元素"],
+        ["remove(i: int)", "删除元素"],
+        ["clear()", "清空"],
         ["indexOf(v: T): int", "查找位置"],
         ["contains(v: T): bool", "是否包含"],
         ["from(src: Vector<any>): List<T>", "从数组构造"]
@@ -114,34 +119,35 @@ export const TYPE_METHODS: Record<string, ApiEntry[]> = {
     Set: sigs([
         ["size(): int", "元素个数"],
         ["isEmpty(): bool", "是否为空"],
-        ["add(v: T): void", "添加元素"],
-        ["remove(v: T): void", "删除元素"],
+        ["push(v: T)", "添加元素"],
+        ["add(v: T)", "添加元素（push 的别名）"],
+        ["remove(v: T)", "删除元素"],
         ["has(v: T): bool", "是否包含"],
-        ["clear(): void", "清空"],
+        ["clear()", "清空"],
         ["values(): Vector<T>", "所有元素"],
         ["from(src: Vector<any>): Set<T>", "从数组构造"]
     ]),
     Buffer: sigs([
         ["length(): int", "字节长度"],
         ["isEmpty(): bool", "是否为空"],
-        ["reserve(need: int): void", "预留容量"],
-        ["writeUint8(v: int): void", "写 8 位无符号整数"],
-        ["writeUint16(v: int): void", "写 16 位无符号整数"],
-        ["writeUint32(v: int): void", "写 32 位无符号整数"],
-        ["writeUint64(v: int): void", "写 64 位无符号整数"],
+        ["reserve(need: int)", "预留容量"],
+        ["writeUint8(v: int)", "写 8 位无符号整数"],
+        ["writeUint16(v: int)", "写 16 位无符号整数"],
+        ["writeUint32(v: int)", "写 32 位无符号整数"],
+        ["writeUint64(v: int)", "写 64 位无符号整数"],
         ["getUint8(off: int): int", "读 8 位无符号整数"],
         ["getUint16(off: int): int", "读 16 位无符号整数"],
         ["getUint32(off: int): int", "读 32 位无符号整数"],
         ["getUint64(off: int): int", "读 64 位无符号整数"],
-        ["setUint8(off: int, v: int): void", "设置 8 位无符号整数"],
-        ["setUint16(off: int, v: int): void", "设置 16 位无符号整数"],
-        ["setUint32(off: int, v: int): void", "设置 32 位无符号整数"],
-        ["setUint64(off: int, v: int): void", "设置 64 位无符号整数"],
-        ["clear(): void", "清空"],
-        ["resize(n: int): void", "调整长度"],
-        ["appendBytes(src: Buffer, off: int, cnt: int): void", "追加字节"],
-        ["writeBytes(p: int, cnt: int): void", "写入原始内存"],
-        ["writeString(s: string): void", "写入字符串"],
+        ["setUint8(off: int, v: int)", "设置 8 位无符号整数"],
+        ["setUint16(off: int, v: int)", "设置 16 位无符号整数"],
+        ["setUint32(off: int, v: int)", "设置 32 位无符号整数"],
+        ["setUint64(off: int, v: int)", "设置 64 位无符号整数"],
+        ["clear()", "清空"],
+        ["resize(n: int)", "调整长度"],
+        ["appendBytes(src: Buffer, off: int, cnt: int)", "追加字节"],
+        ["writeBytes(p: int, cnt: int)", "写入原始内存"],
+        ["writeString(s: string)", "写入字符串"],
         ["textAt(off: int, cnt: int): string", "读取指定区间文本"],
         ["text(): string", "转为文本"]
     ]),
@@ -149,43 +155,46 @@ export const TYPE_METHODS: Record<string, ApiEntry[]> = {
         ["length: int", "长度（只读字段，new 时确定）"],
         ["cap: int", "容量（只读字段，等长）"],
         ["concat(other: Array<T>): Array<T>", "拼接（产生新数组）"],
-        ["foreach(f: function(int): void): void", "遍历"],
+        ["foreach(f: function(int): void)", "遍历"],
         ["map(f: function(int): int): Array<T>", "映射"],
         ["filter(f: function(int): bool): Array<T>", "过滤"],
         ["reduce(init: int, f: function(int, int): int): int", "归约"],
         ["slice(begin: int, cnt: int): Array<T>", "切片"],
         ["join(sep: string): string", "按文本拼接"],
-        ["resize(n: int): void", "调整长度"],
-        ["writeUint8(v: int): void", "追加一个字节"]
+        ["resize(n: int)", "调整长度"],
+        ["writeUint8(v: int)", "追加一个字节"]
     ]),
     Bytes: sigs([
         ["init(n: int)", "创建定长字节块"],
         ["length(): int", "字节长度"],
         ["get(i: int): int", "取字节"],
-        ["set(i: int, v: int): void", "设置字节"],
+        ["set(i: int, v: int)", "设置字节"],
         ["fromString(s: string): Bytes", "从字符串构造"]
     ]),
     Event: sigs([
-        ["set(): void", "置位"],
-        ["reset(): void", "复位"],
+        ["set()", "置位"],
+        ["reset()", "复位"],
         ["isSet(): bool", "是否已置位"],
-        ["wait(): void", "阻塞等待置位"],
+        ["wait()", "阻塞等待置位"],
         ["waitTimeout(ms: int): bool", "带超时等待"]
     ]),
     Error: sigs([
         ["message(): string", "错误消息"],
-        ["capture(): void", "采集调用栈"],
+        ["capture()", "采集调用栈"],
         ["stack(): string", "调用栈文本"],
         ["of(text: string): Error", "创建错误"]
     ]),
     Task: sigs([
-        ["start(): void", "启动任务"],
-        ["cancel(): void", "取消任务"],
-        ["wait(): void", "等待任务结束"],
+        ["start()", "启动任务"],
+        ["cancel()", "取消任务"],
+        ["wait()", "等待任务结束"],
         ["isDone(): bool", "是否结束"],
         ["status(): string", "任务状态"]
     ])
 };
+
+// string 与运行时类 String等价，共享同一组方法补全
+TYPE_METHODS["String"] = TYPE_METHODS["string"];
 
 // 编译器内建命名空间（无需 import）
 export const MODULES: Record<string, ApiEntry[]> = {
@@ -231,7 +240,7 @@ export const MODULES: Record<string, ApiEntry[]> = {
         ["setenv(name: string, value: string): bool", "设置环境变量"],
         ["getcwd(): string", "当前工作目录"],
         ["getpid(): int", "进程 ID"],
-        ["exit(code: int): void", "退出进程"],
+        ["exit(code: int)", "退出进程"],
         ["exec(cmd: string): int", "执行命令"],
         ["mkdir(path: string): bool", "创建目录"],
         ["platform(): string", "平台名称"],
@@ -245,10 +254,10 @@ export const MODULES: Record<string, ApiEntry[]> = {
         ["exists(path: string): bool", "文件是否存在"],
         ["readAll(path: string): string", "读取全部文本"],
         ["readBytes(path: string): Buffer", "读取全部字节"],
-        ["writeText(path: string, text: string): void", "写入文本"],
-        ["appendText(path: string, text: string): void", "追加文本"],
-        ["writeBytes(path: string, buf: Buffer): void", "写入字节"],
-        ["appendBytes(path: string, buf: Buffer): void", "追加字节"],
+        ["writeText(path: string, text: string)", "写入文本"],
+        ["appendText(path: string, text: string)", "追加文本"],
+        ["writeBytes(path: string, buf: Buffer)", "写入字节"],
+        ["appendBytes(path: string, buf: Buffer)", "追加字节"],
         ["remove(path: string): bool", "删除文件"],
         ["listDir(path: string): string", "列出目录"],
         ["size(path: string): int", "文件长度"],
@@ -256,14 +265,14 @@ export const MODULES: Record<string, ApiEntry[]> = {
         ["read(h: int, buf: byte[], n: int): int", "读取文件"],
         ["write(h: int, buf: Buffer, n: int): int", "写入文件"],
         ["seek(h: int, off: int, whence: int): int", "移动读写位置"],
-        ["close(h: int): void", "关闭文件"],
-        ["flush(h: int): void", "刷新缓冲"]
+        ["close(h: int)", "关闭文件"],
+        ["flush(h: int)", "刷新缓冲"]
     ]),
     Memory: sigs([
         ["load(p: int, off: int): int", "读取 64 位整数"],
         ["load8(p: int, off: int): int", "读取 8 位整数"],
-        ["store(p: int, off: int, v: int): void", "写入 64 位整数"],
-        ["store8(p: int, off: int, v: int): void", "写入 8 位整数"],
+        ["store(p: int, off: int, v: int)", "写入 64 位整数"],
+        ["store8(p: int, off: int, v: int)", "写入 8 位整数"],
         ["ptr(v: int): int", "取地址"],
         ["frame(): int", "当前栈帧地址"]
     ]),
@@ -323,10 +332,10 @@ export const MODULES: Record<string, ApiEntry[]> = {
         ["path_parent(p: string): string", "父目录"],
         ["path_isRooted(p: string): bool", "是否绝对路径"],
         ["readTextSync(p: string): string", "同步读取文本"],
-        ["writeTextSync(p: string, text: string): void", "同步写入文本"],
+        ["writeTextSync(p: string, text: string)", "同步写入文本"],
         ["readLinesSync(p: string): Vector<string>", "同步读取所有行"],
-        ["writeLinesSync(p: string, lines: Vector<string>): void", "同步写入所有行"],
-        ["copySync(src: string, dst: string): void", "同步复制文件"],
+        ["writeLinesSync(p: string, lines: Vector<string>)", "同步写入所有行"],
+        ["copySync(src: string, dst: string)", "同步复制文件"],
         ["sizeSync(p: string): int", "文件长度"],
         ["exists(p: string): bool", "文件是否存在"],
         ["readText(p: string): Task<string>", "异步读取文本"],
@@ -348,21 +357,21 @@ export const MODULES: Record<string, ApiEntry[]> = {
         ["decoder(name: string): Decoder", "取解码器"]
     ]),
     log: sigs([
-        ["log_debug(msg: string): void", "调试日志"],
-        ["log_info(msg: string): void", "信息日志"],
-        ["log_warn(msg: string): void", "警告日志"],
-        ["log_error(msg: string): void", "错误日志"],
-        ["log_setLevel(level: int): void", "设置日志级别"],
+        ["log_debug(msg: string)", "调试日志"],
+        ["log_info(msg: string)", "信息日志"],
+        ["log_warn(msg: string)", "警告日志"],
+        ["log_error(msg: string)", "错误日志"],
+        ["log_setLevel(level: int)", "设置日志级别"],
         ["log_default(): Logger", "默认日志器"]
     ]),
     net: sigs([
-        ["net_startup(): void", "初始化网络"],
+        ["net_startup()", "初始化网络"],
         ["connect(host: string, port: int): int", "建立 TCP 连接"],
         ["listen(port: int, backlog: int): int", "监听端口"],
         ["accept(s: int): int", "接受连接"],
         ["send(s: int, text: string): int", "发送文本"],
         ["recv(s: int, maxBytes: int): string", "接收文本"],
-        ["close(s: int): void", "关闭套接字"],
+        ["close(s: int)", "关闭套接字"],
         ["tcp_listen(port: int, backlog: int): TcpListener", "创建 TCP 监听器"],
         ["tcp_connect(host: string, port: int): Task<NetStream>", "异步连接"],
         ["http_get(url: string): Task<HttpResponse>", "异步 HTTP GET"],
@@ -381,27 +390,27 @@ export const MODULES: Record<string, ApiEntry[]> = {
     ]),
     sync: sigs([
         ["sync_mutex_new(): int", "创建互斥锁"],
-        ["mutex_lock(m: int): void", "加锁"],
-        ["mutex_unlock(m: int): void", "解锁"],
+        ["mutex_lock(m: int)", "加锁"],
+        ["mutex_unlock(m: int)", "解锁"],
         ["sem_new(initial: int, max: int): int", "创建信号量"],
-        ["sem_wait(s: int): void", "等待信号量"],
-        ["sem_post(s: int, n: int): void", "释放信号量"],
+        ["sem_wait(s: int)", "等待信号量"],
+        ["sem_post(s: int, n: int)", "释放信号量"],
         ["event_new(manual: bool, initial: bool): int", "创建事件"],
-        ["event_set(e: int): void", "置位事件"],
+        ["event_set(e: int)", "置位事件"],
         ["event_wait(e: int, ms: int): int", "等待事件"]
     ]),
     thread: sigs([
         ["thread_start(body: function): int", "启动线程"],
-        ["thread_join(h: int): void", "等待线程"],
-        ["thread_sleep(ms: int): void", "线程休眠"],
+        ["thread_join(h: int)", "等待线程"],
+        ["thread_sleep(ms: int)", "线程休眠"],
         ["thread_current_id(): int", "当前线程 ID"],
-        ["thread_exit(code: int): void", "退出线程"]
+        ["thread_exit(code: int)", "退出线程"]
     ]),
     time: sigs([
         ["time_nowMs(): int", "当前毫秒时间戳"],
         ["elapsedMs(start: int): int", "经过的毫秒数"],
         ["formatNow(): string", "格式化当前时间"],
-        ["sleepMs(ms: int): void", "休眠"],
+        ["sleepMs(ms: int)", "休眠"],
         ["durationText(ms: int): string", "时长文本"],
         ["isLeapYear(y: int): bool", "是否闰年"],
         ["daysInMonth(y: int, m: int): int", "当月天数"]
