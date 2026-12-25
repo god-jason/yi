@@ -25,6 +25,7 @@
 
 /* 子包只带自己目录的文件：TCP 连接（NetStream）在父包 net 里，整包引入 */
 import "net"
+import "strconv"
 
 /* HTTP 请求处理器：实现 handle 即可 */
 export interface HttpHandler {

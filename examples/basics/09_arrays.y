@@ -28,9 +28,9 @@ function main() {
 
     // 二维：数组的数组
     var grid: Vector<Vector<int>> = []
-    for r in 0..3 {
+    for var r = 0; r < 3; r += 1 {
         var row: Vector<int> = []
-        for c in 0..3 {
+        for var c = 0; c < 3; c += 1 {
             row.push(r * 4 + c)
         }
         grid.push(row)

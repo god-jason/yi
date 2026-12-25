@@ -82,7 +82,7 @@ export function write_lines(path: string, lines: Vector<string>) {
     if !fs.isOpen() {
         return
     }
-    var w = new BufferedWriter(fs, chunk())
+    var w = new io.BufferedWriter(fs, chunk())
     var i = 0
     while i < lines.length {
         io.write_text(w, lines[i])
@@ -148,7 +148,7 @@ export function append_line(path: string, line: string) {
     if !fs.isOpen() {
         return
     }
-    var w = new BufferedWriter(fs, chunk())
+    var w = new io.BufferedWriter(fs, chunk())
     io.write_text(w, line + "\n")
     w.flush()
     w.close()

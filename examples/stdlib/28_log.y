@@ -42,7 +42,7 @@ class MemoryLogger {
 
 function main() {
     /* --- 1) DefaultLogger：分级过滤 + 历史 */
-    var logger = new DefaultLogger("演示", log.LogLevel.DEBUG)
+    var logger = new log.DefaultLogger("演示", log.LogLevel.DEBUG)
     logger.debug("调试信息")
     logger.info("普通信息")
     logger.warn("警告信息")

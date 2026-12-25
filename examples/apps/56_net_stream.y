@@ -45,7 +45,7 @@ function serverThread() {
 function main() {
     net.Net.startup()
     g_ready = new sync.SyncEvent(false, false)
-    var sh = thread.Thread.start(function() { serverThread() })
+    var sh = thread.Thread.start(() => { serverThread() })
     if sh == 0 {
         print("server thread failed")
         return
@@ -84,7 +84,7 @@ function main() {
     /* --- 便捷接口（内部同样是流）：net.Net.send / net.Net.recv + 读流 */
     g_ready = new sync.SyncEvent(false, false)
     g_srvErr = ""
-    var sh2 = thread.Thread.start(function() { serverThread() })
+    var sh2 = thread.Thread.start(() => { serverThread() })
     if sh2 == 0 {
         print("server thread2 failed")
         return

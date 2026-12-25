@@ -5,9 +5,9 @@ import "core"
 
 function main() {
     print("九九乘法表（下三角）")
-    for i in 1..=9 {
+    for var i = 1; i <= 9; i += 1 {
         var line = ""
-        for j in 1..=i {
+        for var j = 1; j <= i; j += 1 {
             line = line + (string)j + "x" + (string)i + "=" + (string)(i * j) + "\t"
         }
         print(line)
@@ -15,7 +15,7 @@ function main() {
 
     print("星号金字塔")
     var n = 5
-    for row in 1..=n {
+    for var row = 1; row <= n; row += 1 {
         var pad = ""
         var k = 0
         while k < n - row {
@@ -27,10 +27,10 @@ function main() {
     }
 
     print("菱形")
-    for row in 1..=n {
+    for var row = 1; row <= n; row += 1 {
         print(core.str_repeat(" ", n - row) + core.str_repeat("#", row * 2 - 1))
     }
-    for row in 1..n {
+    for var row = 1; row < n; row += 1 {
         var r = n - row
         print(core.str_repeat(" ", n - r) + core.str_repeat("#", r * 2 - 1))
     }
@@ -54,7 +54,7 @@ function main() {
 
     print("计数型循环累加 1..100")
     var total = 0
-    for v in 1..=100 {
+    for var v = 1; v <= 100; v += 1 {
         total += v
     }
     print("sum=" + (string)total)

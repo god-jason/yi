@@ -4,7 +4,7 @@ function main() {
     print("hello, YI!")
 
     var total = 0
-    for i in 1..=10 {
+    for var i = 1; i <= 10; i += 1 {
         total += i
     }
     print("1..10 =", total)

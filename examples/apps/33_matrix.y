@@ -105,8 +105,8 @@ class Matrix {
 function main() {
     var a = new Matrix(2, 3)
     var v = 1
-    for r in 0..2 {
-        for c in 0..3 {
+    for var r = 0; r < 2; r += 1 {
+        for var c = 0; c < 3; c += 1 {
             a.set(r, c, v)
             v += 1
         }

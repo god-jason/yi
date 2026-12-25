@@ -83,6 +83,10 @@ function addOne(x: int): int {
     return x + 1
 }
 
+function runWith(v: int, f: function(int): int): int {
+    return f(v)
+}
+
 function main(): int {
     /* 重载 */
     print(show(42))
@@ -118,13 +122,10 @@ function main(): int {
 第二行"
     print(joined + "|" + multiline)
 
-    /* 闭包 + 捕获 */
+    /* 闭包 + 捕获（lambda 只能作为调用实参传递） */
     var base = 100
-    var f = function(v: int): int {
-        return v + base
-    }
-    print(f(5))
-    print(f(23))
+    print(runWith(5, (v) => v + base))
+    print(runWith(23, (v) => v + base))
 
     /* 函数值（闭包）作为参数传递 */
     print(addOne(41))

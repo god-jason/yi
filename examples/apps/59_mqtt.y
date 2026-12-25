@@ -2,6 +2,7 @@
 
 
 import "net"
+import "net/mqtt"
 import "thread"
 
 var g_broker: net.TcpListener
@@ -36,9 +37,9 @@ function main() {
     g_broker = new net.TcpListener(0, 4)
     print("broker listen " + (string)g_broker.isOpen())
     var port = g_broker.port()
-    var th = thread.Thread.start(function() { brokerLoop() })
+    var th = thread.Thread.start(() => { brokerLoop() })
 
-    var c = new MqttClient("yi-demo")
+    var c = new net.MqttClient("yi-demo")
     print("connect " + (string)c.connect("127.0.0.1", port))
     print("subscribe " + (string)c.subscribe("demo/topic"))
     print("publish " + (string)c.publish("demo/topic", "hello mqtt"))

@@ -55,17 +55,17 @@ function zipToMap<K, V>(keys: Vector<K>, vals: Vector<V>): Map<K, V> {
 
 function main(): int {
     var xs = [1, 2, 3, 4]
-    var ys = gmap(xs, function(v: int): int { return v * 10 })
+    var ys = gmap(xs, (v) => v * 10)
     print(core.arr_join_ints(ys, ","))
-    var ev = gfilter(xs, function(v: int): bool { return v % 2 == 0 })
+    var ev = gfilter(xs, (v) => v % 2 == 0)
     print(core.arr_join_ints(ev, ","))
-    print(greduce(xs, 0, function(a: int, v: int): int { return a + v }))
+    print(greduce(xs, 0, (a, v) => a + v))
 
     var ws = ["a", "bb", "ccc"]
-    var lens = gmap(ws, function(s: string): int { return s.length })
+    var lens = gmap(ws, (s) => s.length)
     print(core.arr_join_ints(lens, "-"))
-    var upper = gmap(ws, function(s: string): string { return s + "!" })
-    print(core.arr_reduce_str(upper, "", function(a: string, v: string): string { return a + v }))
+    var upper = gmap(ws, (s) => s + "!")
+    print(core.arr_reduce_str(upper, "", (a, v) => a + v))
 
     var grid: Vector<Vector<int>> = [[1, 2], [3], [4, 5, 6]]
     print(core.arr_join_ints(flatten(grid), ","))

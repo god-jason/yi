@@ -9,7 +9,7 @@
 //   Thread.exit(code: int)                结束当前线程
 //
 // 用法：
-//   var h = Thread.start(function() {
+//   var h = Thread.start(() => {
 //       print("在线程里")
 //   })
 //   Thread.join(h)

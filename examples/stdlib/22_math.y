@@ -33,7 +33,7 @@ function main() {
           " pow " + (string)math.pow(2.0, 8.0) + " round " + (string)math.round(2.5))
 
     var primes: Vector<int> = []
-    for n in 2..=30 {
+    for var n = 2; n <= 30; n += 1 {
         if math.is_prime(n) {
             primes.push(n)
         }

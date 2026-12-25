@@ -2,6 +2,7 @@
 
 
 import "core"
+import "testing"
 
 class Calculator {
     var memory: int = 0
@@ -23,7 +24,7 @@ class Calculator {
 }
 
 function main() {
-    var t = new TestRun("calculator")
+    var t = new testing.TestRun("calculator")
     var c = new Calculator()
 
     t.section("基本运算")

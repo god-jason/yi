@@ -29,7 +29,7 @@ function main() {
           core.str_join(core.arr_sort_strings_desc(ss), ",") + " find " +
           (string)core.arr_binary_search_str(core.arr_sort_strings(ss), "fig"))
     var bys: Vector<int> = [3, 1, 2]
-    core.arr_sort_by(bys, function(a: int, b: int): bool { return a > b })
+    core.arr_sort_by(bys, (a, b) => a > b)
     print("byDesc " + core.arr_join_ints(bys, ","))
 
     // ---- crypto
@@ -54,7 +54,7 @@ function main() {
     print("zlib " + (string)z.length + " is " + (string)compress.is_zlib(z) + " rt " +
           bytes.to_string(compress.inflate(z)) + " ratio " + compress.ratio_text(20, 7))
 
-    var zw = new ZipWriter()
+    var zw = new compress.ZipWriter()
     zw.push("a.txt", bytes.from_string("hello"))
     zw.push("b.txt", bytes.from_string("world"))
     var zb = zw.bytes()
@@ -63,7 +63,7 @@ function main() {
     var gz = compress.gzip_encode(bytes.from_string("gzip body"))
     print("gzip " + (string)compress.is_gzip(gz) + " rt " + bytes.to_string(compress.gzip_decode(gz)) + " size " +
           (string)compress.gzip_size(gz))
-    var tw = new TarWriter()
+    var tw = new compress.TarWriter()
     tw.push("x/y.txt", bytes.from_string("tar body"))
     var tb = tw.bytes()
     print("tar " + core.str_join(compress.tar_entries(tb), ",") + " rt " +

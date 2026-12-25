@@ -54,7 +54,7 @@ function main() {
           (string)MAX_SECONDS + " 秒")
 
     /* 看门狗：到点直接退出进程（主线程此刻可能正阻塞在 accept 上） */
-    thread.Thread.start(function() {
+    thread.Thread.start(() => {
         os.sleep(MAX_SECONDS * 1000)
         print("echo-server: 已到 " + (string)MAX_SECONDS + " 秒上限，退出")
         os.exit(0)

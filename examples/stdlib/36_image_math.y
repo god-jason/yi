@@ -9,7 +9,7 @@ import "fmt"
 
 function main() {
     // ---- image：内存位图 + 三种编码互转
-    var img = new Image(4, 3)
+    var img = new image.Image(4, 3)
     img.fill(image.img_rgb(10, 20, 30))
     img.setPixel(1, 0, image.img_rgb(255, 0, 0))
     img.setPixel(3, 2, image.img_rgb(0, 255, 128))

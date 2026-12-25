@@ -47,7 +47,7 @@ function main() {
     var hs: Vector<int> = []
     var t = 0
     while t < 4 {
-        var h = thread.Thread.start(function() { workerAdd() })
+        var h = thread.Thread.start(() => { workerAdd() })
         if h == 0 {
             print("thread start failed")
             return
@@ -81,7 +81,7 @@ function main() {
     // --- 3) 线程 + TCP 回环：服务端线程 accept，主线程收发
     net.Net.startup()
     g_server_ready = new sync.SyncEvent(false, false)
-    var sh = thread.Thread.start(function() { serverThread() })
+    var sh = thread.Thread.start(() => { serverThread() })
     if sh == 0 {
         print("server thread failed")
         return

@@ -93,12 +93,12 @@ class Maze {
 function main() {
     var m = new Maze(6, 8)
     // 竖墙与横墙，留出通道
-    for r in 0..6 {
+    for var r = 0; r < 6; r += 1 {
         if r != 4 {
             m.setWall(r, 3)
         }
     }
-    for c in 4..8 {
+    for var c = 4; c < 8; c += 1 {
         m.setWall(2, c)
     }
     m.setWall(3, 6)

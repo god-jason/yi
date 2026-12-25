@@ -121,7 +121,7 @@ function main() {
     print("反转后 " + list.toText())
 
     var big = new LinkedList()
-    for i in 1..=6 {
+    for var i = 1; i <= 6; i += 1 {
         big.append(i * 10)
     }
     print("批量 " + big.toText())

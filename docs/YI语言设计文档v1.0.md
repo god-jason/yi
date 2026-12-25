@@ -133,7 +133,7 @@ function main() {
 ### 1.4 字面量
 
 **整数**：十进制、`0x` 十六进制、`0b` 二进制，允许 `_` 分隔（`0x1F`、`0b1010`、`1_000_000`）。
-**浮点**：带小数点且不是 `..` 的形式（`3.14`、`1.0e9`）。
+**浮点**：带小数点的形式（`3.14`、`1.0e9`）。
 
 **字符**：单引号包裹**一个字节**，产出 ASCII 码（类型 `int`）：`'a'`、`'\n'`、`'\\'`、`'\''`。
 
@@ -178,8 +178,8 @@ print("要换行请写 \\n：a\nb")
 
 | 长度 | 符号 |
 | --- | --- |
-| 3 | `..=` `...` |
-| 2 | `==` `!=` `<=` `>=` `&&` `\|\|` `++` `--` `+=` `-=` `*=` `/=` `%=` `&=` `\|=` `^=` `=>` `..` `->` `::` |
+| 3 | `...` |
+| 2 | `==` `!=` `<=` `>=` `&&` `\|\|` `++` `--` `+=` `-=` `*=` `/=` `%=` `&=` `\|=` `^=` `=>` `->` `::` |
 | 1 | `+` `-` `*` `/` `%` `=` `<` `>` `!` `&` `\|` `^` `~` `?` `:` `;` `,` `.` `(` `)` `[` `]` `{` `}` `@` `#` |
 
 - **`<<` / `>>` 不合并成单个 token**：词法拆成两个 `<` / `>`，这样 `Vector<Vector<int>>`
@@ -420,7 +420,6 @@ single-var      ::= identifier [ ":" type ]
 | 8 | `<<` `>>`（相邻 `<<`/`>>` 组合） | 左 |
 | 9 | `+` `-` | 左 |
 | 10（最高） | `*` `/` `%` | 左 |
-| — | 区间 `..` `..=` | 非结合（比二元低一级） |
 | — | 三元 `? :` | 右 |
 | — | 赋值 `=` `+=` `-=` `*=` `/=` `%=` `&=` `\|=` `^=` | 右 |
 
@@ -432,7 +431,7 @@ single-var      ::= identifier [ ":" type ]
 ```bnf
 expression     ::= ternary [ assign-op expression ]
 assign-op      ::= "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^="
-ternary        ::= binary [ ".." binary | "..=" binary ]
+ternary        ::= binary
                  | binary "?" expression ":" expression
 binary         ::= unary { binary-operator unary }
                  (* 优先级：|| 1, && 2, | 3, ^ 4, & 5, == != is as 6,
@@ -451,8 +450,7 @@ primary        ::= integer-literal | float-literal | string-literal | char-liter
                  | "true" | "false" | "nil" | "this" | "super"
                  | "new" type [ "(" [ arguments ] ")" ]
                  | "sizeof" "(" type ")"
-                 | "function" "(" [ lambda-parameters ] ")" [ ":" type ]
-                       ( "=>" expression | block )
+                 | lambda
                  | "(" type ")" unary                     (* 强转，类型名限白名单 *)
                  | "(" expression ")"
                  | array-literal | map-literal | struct-literal
@@ -462,8 +460,9 @@ map-literal    ::= "{" [ expression ":" expression
                          { "," expression ":" expression } ] "}"
 struct-literal ::= identifier "{" identifier ":" expression
                          { "," identifier ":" expression } "}"
-lambda-params  ::= lambda-param { "," lambda-param }
-lambda-param   ::= identifier ":" type                    (* lambda 形参必须标注类型 *)
+lambda         ::= "(" [ lambda-param { "," lambda-param } ] ")"
+                       "=>" ( expression | block )
+lambda-param   ::= identifier                     (* 类型由调用上下文自动推导 *)
 ```
 
 ### 4.3 字面量与构造
@@ -580,20 +579,13 @@ while i < 10 {
     i += 1
 }
 
-for i in 0..10 {          // 区间：左闭右开
-    print(i)
-}
-for i in 1..=3 {          // 闭区间
-    print(i)
-}
-
 var xs: Vector<int> = [1, 2, 3]
 for v in xs { print(v) }          // 遍历容器
 
 var m: Map<string, int> = {"a": 1}
 for k, v in m { print(k, v) }     // 遍历映射（键, 值）
 
-for var j = 0; j < 3; j += 1 {    // C 风格
+for var j = 0; j < 3; j += 1 {    // 计数循环（区间 a..b 已删除）
     print(j)
 }
 ```
@@ -608,7 +600,8 @@ for-stmt   ::= "for" identifier "in" expression block
 ```
 
 可遍历类型：`Vector<T>`、`List<T>`、`Array<T>`、`T[N]`、`Map<K,V>`（两变量形式）、
-`Set<T>`、区间 `a..b` / `a..=b`。**字符串不支持 `for-in`**，请用 `s.charCodeAt(i)`。
+`Set<T>`。**字符串不支持 `for-in`**，请用 `s.charCodeAt(i)`；计数循环用 C 风格
+`for var i = 0; i < n; i += 1`（区间表达式 `a..b` / `a..=b` 已删除）。
 
 ### 5.3 `switch`
 
@@ -628,7 +621,8 @@ default-clause ::= "default" [ ":" ] { statement }
 ```
 
 语义：按书写顺序对每个 `case` 值做相等比较，命中即执行并**结束整个 switch**
-（没有穿透，也不需要 `break`）；`case` 后可列多个值。
+（**明确不贯穿**：没有 fallthrough，也不需要 `break`；`case` 后可列多个值；
+`break` 只用于循环，switch 分支里不需要也不能写 `break` 来跳转到下一个分支）。
 
 ### 5.4 `try` / `catch` / `finally` / `throw`
 
@@ -716,6 +710,8 @@ return-type   ::= ":" ( type | "(" type { "," type } ")" )
 - **无返回值不写返回类型**；`void` 已删除，也不能出现在类型位置。
 - 参数可省略类型（按 `any` 处理，不推荐）。
 - 默认值只在调用点未给出该实参时求值。
+- 方法的默认参数与可变参数和顶层函数完全一致：实例方法、静态方法、`init` 构造都支持；
+  `...xs: T` 在方法体内同样是 `Vector<T>`，调用点把多余实参打包传入。
 - 顶层函数可以重载（同名不同参数列表），调用点按实参打分选最匹配的一个。
 - 泛型约束（`where`）语法已删除：类型参数不携带约束。
 
@@ -746,34 +742,41 @@ function main() { print(g_ready) }   // true
 
 ### 6.4 Lambda 与闭包（已实现）
 
+lambda 只能作为调用实参传递（如 `map` / `filter` / `reduce` / 接收函数类型形参的接口）。
+
 ```yi
-var inc = function(v: int): int { return v + 1 }
-var twice = function(v: int): int => v * 2      // 单表达式形式
-
-var xs: Vector<int> = [1, 2, 3]
-var ys = xs.map(function(v: int): int { return v * 10 })
-
-// 捕获外层局部变量
-function makeAdder(base: int): function(int): int {
-    return function(v: int): int { return v + base }   // base 被闭包捕获
+function apply(v: int, f: function(int): int): int {
+    return f(v)
 }
 
 function main() {
-    var add10 = makeAdder(10)
-    print((string)add10(5))    // 15
+    var xs: Vector<int> = [1, 2, 3]
+    var ys = xs.map((v) => v * 10)              // 表达式体
+    var plus1 = xs.map((v) => v + 1)            // 参数与返回类型自动推导
+    var block = xs.map((v) => { return v + 1 }) // 块体同样必须使用 =>
+
+    // 捕获外层局部变量：lambda 作为实参传入
+    var base = 100
+    print((string)apply(5, (v) => v + base))    // 105
 }
 ```
 
 ```bnf
-lambda         ::= "function" "(" [ lambda-parameters ] ")" [ return-type ]
-                   ( "=>" expression | block )
-lambda-param   ::= identifier ":" type
+lambda         ::= "(" [ lambda-param { "," lambda-param } ] ")"
+                   "=>" ( expression | block )
+lambda-param   ::= identifier
 ```
 
 实现与约束：
 
-- lambda 形参**必须标注类型**（报 `P0005`）。
-- 返回值类型可省略；`=>` 形式直接取表达式类型。
+- lambda **不使用 `function` 关键字**（`function` 只用于函数声明和函数类型）。
+- lambda **必须使用 `=>`**：形如 `(x) => x + 1`、`(x) => { ... }`、`() => { ... }`；
+  不接受省略 `=>` 的裸块体 `(x) { ... }`。
+- lambda **只能作为调用实参**传递（`map` / `filter` / `reduce` / 回调 / `Thread.start` 等）；
+  不能赋值给变量或字段、不能作为返回值、不能单独出现在其它表达式中，否则报 `S0096`。
+- lambda **参数和返回值都不声明类型**（全自动推导）：参数类型来自调用上下文的函数类型，
+  返回类型来自表达式体或 `return` 语句；写 `(x: int)` 或 `(x): int` 会报 `P0006`。
+- 块体 lambda 没有 `return` 值时推导为无返回值。
 - 闭包对象 16 字节：`[0]` 代码地址、`[8]` 外层栈帧指针；调用时作为隐含第 0 个实参。
 - 闭包**可以读取**外层函数的局部变量（按"外层栈帧 + 槽偏移"读）。
   **不要修改**外层变量：捕获是只读快照语义，写回不保证生效。
@@ -1139,7 +1142,7 @@ function gmap<T, U>(xs: Vector<T>, f: function(T): U): Vector<U> {
 
 function main() {
     var xs: Vector<int> = [1, 2, 3]
-    var ys = gmap(xs, function(v: int): int { return v * 10 })   // → Vector<int>
+    var ys = gmap(xs, (v) => v * 10)   // → Vector<int>
     print((string)ys[0])                                         // 10
 }
 ```
@@ -1211,8 +1214,10 @@ import-item ::= member-name [ "as" identifier ]
 - 模块归属只由源文件所在目录决定：无论文件通过 `entry`、`sources`、通配符、
   `deps`/`modules`、伴随文件还是 `import` 展开加入，都归属其目录对应的模块。
 - 相对文件导入（`import "sub/util.y"`）只把文件加入编译单元，**不构成跨模块可见性**。
-- 尚未迁移的旧工程可以在 `y.mod` 里写 `isolate: none` 退回单一命名空间
-  （`compiler/y.mod` 目前就是这种情况，见附录 C.3）。
+- 分组导入同样支持类型成员：`import "semantic" { SemanticContext, Symbol }` 之后
+  可直接裸用 `SemanticContext` 作为类型、`new` 目标或静态成员接收者（`S0088` 已取消）。
+- 尚未迁移的旧工程可以在 `y.mod` 里写 `isolate: none` 退回单一命名空间；
+  `compiler/y.mod` 已迁移为 `isolate: subdirs`（每个目录是一个子模块）。
 
 ### 11.2 工程文件 `y.mod`
 
@@ -1259,8 +1264,8 @@ ylibs:                        # YI 静态库（.yar 编译单元包）
   解析），`ylibs` 提供已编译的 YI 模块（等价于把对应源码加入 `sources`）。
   `ylibs` 与同名源码同时出现时以 `.yar` 为准。
 - 找不到库文件报 `C0009`；`ylibs` 版本不兼容报 `C0012`。
-- `isolate: none` 只给尚未迁移的工程用（`compiler/y.mod` 目前就是这种情况），
-  新工程不要写它。
+- `isolate: none` 只给尚未迁移的旧工程用；`compiler/y.mod` 已使用 `isolate: subdirs`，
+  新工程也不应写它。
 - 平台后缀过滤同样适用于 `sources`：`_windows.y` / `_linux.y` / `_darwin.y` /
   `_unix.y` / `_none.y` / `_test.y` 只在与目标匹配时参与编译。
 
@@ -1592,7 +1597,7 @@ function main() {
     var j = 0
     while j < 10 { nums.push(j * j); j += 1 }
 
-    var squares = nums.map(function(v: int): int { return v * 2 })
+    var squares = nums.map((v) => v * 2)
 
     var p = Pair { a: 1, b: 2 }
     var table: Map<string, int> = {"only": 1}
@@ -1761,8 +1766,7 @@ primary         ::= integer-literal | float-literal | string-literal
                   | "this" | "super"
                   | "new" type [ "(" [ arguments ] ")" ]
                   | "sizeof" "(" type ")"
-                  | "function" "(" [ lambda-parameters ] ")" [ return-type ]
-                        ( "=>" expression | block )
+                  | lambda
                   | "(" type ")" unary
                   | "(" expression ")"
                   | array-literal | map-literal | struct-literal | identifier
@@ -1770,8 +1774,9 @@ primary         ::= integer-literal | float-literal | string-literal
 arguments       ::= argument { "," argument }
 argument        ::= [ member-name ":" ] expression
 
-lambda-parameters ::= lambda-parameter { "," lambda-parameter }
-lambda-parameter  ::= identifier ":" type
+lambda            ::= "(" [ lambda-parameter { "," lambda-parameter } ] ")"
+                      "=>" ( expression | block )
+lambda-parameter  ::= identifier
 
 array-literal   ::= "[" [ expression { "," expression } ] "]"
 map-literal     ::= "{" [ entry { "," entry } ] "}"
@@ -1812,7 +1817,7 @@ true false nil
 | 比较 | `==` `!=` `<` `<=` `>` `>=` |
 | 逻辑 | `&&` `\|\|` `!` |
 | 类型 | `is` `as` `(T)x` `sizeof(T)` |
-| 其它 | `? :` `..` `..=` |
+| 其它 | `? :` |
 | 自增自减 | `++` `--`（前缀与后缀） |
 | 赋值 | `=` `+=` `-=` `*=` `/=` `%=` `&=` `\|=` `^=` |
 | 指针 | `&x` `*p` `p[i]` `p.f` `p ± n` |
@@ -1884,13 +1889,13 @@ kind：`1` String、`2` Vector/List、`3` Map、`4` Set、`5` Buffer、`7` File�
 | 删除 `defer` / `using` / `unsafe` | 关键字表移除，语句解析分支删除；资源释放改由 ARC + `deinit` |
 | 删除解构 | `var (` 起手报 `P0029`，提示改写 `var a, b = f()` |
 | 多返回值 `: (T1, T2)` | `return a, b` + `var a, b = f()`；调用方提供隐藏返回缓冲（每槽 8 字节），被调方逐值写入，引用值在 `return` 时转移计数。限制：返回值不能是 POD 结构体/定长数组（报 `S0087`） |
-| 分组导入 `import "pkg" { a, b as c }` | 成员在签名解析后按别名登记到该文件的文件作用域；函数与全局变量可用，类型成员报 `S0088` |
+| 分组导入 `import "pkg" { a, b as c }` | 类型成员在签名解析前登记，函数与全局变量在签名解析后按别名登记到该文件的文件作用域；函数、全局、class/struct/interface/enum 均可用；跨包成员必须 `export` |
 | 删除 `where` | 关键字表移除，`where` 约束不再解析 |
 | 严格访问控制 | 默认 `public`；`protected` 限同包；`private` 限当前文件；越界报 `S0080`（成员访问、静态成员、跨包导入都会检查） |
 | 字符串跨行 + 相邻自动拼接 | 词法层：字面换行不进入字符串值，相邻字符串字面量（中间只允许空白/注释）拼成一个 token |
 | `y.mod` 的 `clibs` | 真实链接：程序先产出 COFF 目标文件，再由 `CoffLinker` 与 C 目标文件/归档一起按 AMD64 规则应用重定位（REL32/ADDR64/ADDR32/ADDR32NB/SECREL/SECTION）并写 PE；归档成员"按需拉起"，系统 DLL 导入生成跳转桩 |
 | `y.mod` 的 `ylibs` | `y2 build --lib` 把工程源码打成 `.yar` 编译单元包；使用方登记后展开到 `compiler/build/ylib/<库名>/` 并入 `sources`（与规范"等价于加入 sources"一致） |
-| 严格子目录模块隔离 | `isolate: subdirs`（默认）：工程每个子目录是独立子模块，跨子模块必须 `import "<目录>"` + 前缀调用；`modules/` 下的基础库仍按首段取包名 |
+| 严格子目录模块隔离 | `isolate: subdirs`（默认）：工程每个子目录是独立子模块，跨子模块必须先用 `import` 引入（整包/别名/分组），取消隐式模块访问与跨包短名类回退，跨模块使用未 `export` 的顶层符号报 `S0060`；`modules/` 下的基础库仍按首段取包名；compiler 自身已迁移为每层一个子模块 |
 | 不导出 YI 函数给 C | 一致（y2 只有 PE 导出表符号，无 C ABI 包装） |
 
 ### C.3 尚未在 y2 落地
@@ -1899,7 +1904,6 @@ kind：`1` String、`2` Vector/List、`3` Map、`4` Set、`5` Buffer、`7` File�
 | --- | --- |
 | `clibs` 的目标范围 | 只支持 x64/windows 的 COFF 目标文件与归档（`.o`/`.a`）；MSVC 导入库（`.lib` 里的 `xxx.dll` 成员）与 32 位目标报 `C0009` |
 | `ylibs` 的形态 | `.yar` 存的是源码包而不是机器码归档，跨目标可直接复用，但不会跳过前端 |
-| 编译器自身的子目录隔离 | `compiler/y.mod` 写了 `isolate: none`：`src/frontend`、`src/semantic`、`src/mir` 等层之间仍是裸名互访，迁移成"每层一个子模块 + 限定名"后才能打开 |
 
 ### C.4 其它限制（两个版本一致）
 
@@ -1992,7 +1996,7 @@ MIPS 的 MSA、LoongArch 的 LSX/LASX 仍不在汇编覆盖范围内，
 
 ### D.3 后端源码组织
 
-`compiler/src/backend/` 按架构分目录，公共设施留在根下：
+`compiler/backend/` 按架构分目录，公共设施留在根下（`compiler/` 下不再有 `src/`，`main.y` 直接与 `y.mod` 同级；每个目录是一个子模块，通过 `export` + `import` 互相引用）：
 
 | 目录 | 内容 |
 | --- | --- |

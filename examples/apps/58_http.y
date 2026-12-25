@@ -2,6 +2,7 @@
 
 
 import "net"
+import "net/http"
 import "thread"
 
 var g_srv: net.HttpServer
@@ -30,7 +31,7 @@ function main() {
     g_srv = new net.HttpServer(0, 4)
     print("server open " + (string)g_srv.isOpen())
     var base = "http://127.0.0.1:" + (string)g_srv.port()
-    var th = thread.Thread.start(function() { serverLoop() })
+    var th = thread.Thread.start(() => { serverLoop() })
 
     var r1 = net.http_get(base + "/hello?name=yi")
     print("GET " + (string)r1.status + " " + r1.reason)
@@ -51,7 +52,7 @@ function main() {
     g_srv.close()
     print("server closed " + (string)!g_srv.isOpen())
 
-    var u = new HttpUrl("http://127.0.0.1:8080/a/b?x=1")
+    var u = new net.HttpUrl("http://127.0.0.1:8080/a/b?x=1")
     print("url " + u.host + ":" + (string)u.port + " " + u.target())
     print("query " + net.http_query_get(u.query, "x"))
     print("encode " + net.http_url_encode("a b&c") + " decode " + net.http_url_decode("a%20b%26c"))

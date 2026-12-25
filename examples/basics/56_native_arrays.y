@@ -41,10 +41,10 @@ function main() {
     print("concat " + a.concat(b).join("-"))
 
     // 高阶方法（回调按数值处理）
-    print("map " + a.map(function(v: int): int { return v * v }).join(","))
-    print("filter " + c.filter(function(v: int): bool { return v > 2 }).join(","))
-    print("reduce " + (string)c.reduce(0, function(x: int, y: int): int { return x + y }))
-    c.foreach(function(v: int) { print("  each " + (string)v) })
+    print("map " + a.map((v) => v * v).join(","))
+    print("filter " + c.filter((v) => v > 2).join(","))
+    print("reduce " + (string)c.reduce(0, (x, y) => x + y))
+    c.foreach((v) => print("  each " + (string)v))
     print("slice " + c.slice(1, 3).join(",") + " has4 " + (string)c.contains(4))
 
     // 字符串元素（8 字节引用）

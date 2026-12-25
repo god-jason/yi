@@ -24,7 +24,7 @@ function main() {
     print("for 合计 " + (string)sum2)
 
     var sum3 = 0
-    for n in 1..=5 {
+    for var n = 1; n <= 5; n += 1 {
         sum3 += n
     }
     print("区间合计 " + (string)sum3)
@@ -45,8 +45,8 @@ function main() {
 
     // 嵌套循环与标记式跳出
     var found = ""
-    for x in 1..=3 {
-        for y in 1..=3 {
+    for var x = 1; x <= 3; x += 1 {
+        for var y = 1; y <= 3; y += 1 {
             if x * y == 6 {
                 found = (string)x + "x" + (string)y
                 break
