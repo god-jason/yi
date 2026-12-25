@@ -16,12 +16,12 @@ import "backend/loongarch" { La64AsmAssembler, La64CodeGenerator }
 import "backend/mips" { MipsAsmAssembler, MipsCodeGenerator }
 import "backend/riscv" { RiscvAsmAssembler, RiscvCodeGenerator }
 import "backend/x86" { AssemblyAssembler, X64CodeGenerator, X86CodeGenerator }
-import "common" { CountingDiagnosticSink, DiagnosticBag, SourceFile, StdioTextSink, StringPool, TextSink }
-import "frontend" { AstPrinter, BoolLiteralExpr, FunctionDeclNode, GlobalVarDeclNode, IntLiteralExpr, Lexer, Parser, ProgramDeclNode }
+import "common" { CountingDiagnosticSink, DiagnosticBag, MemoryTextSink, SourceFile, StdioTextSink, StringPool, TextSink }
+import "frontend" { AstPrinter, BoolLiteralExpr, FunctionDeclNode, GlobalVarDeclNode, IntLiteralExpr, Lexer, ParameterNode, Parser, ProgramDeclNode }
 import "linker" { CoffLinker, Elf64ExecWriter }
-import "mir" { MirBuilder, MirFunction, MirInstr, MirOpcode, mir_accessor_method_name, mir_function_symbol, mir_function_symbol_of, mir_init_symbol_of }
+import "mir" { MirBuilder, MirDecl, MirFunction, MirInstr, MirOpcode, MirParsedModule, MirTextParser, mir_accessor_method_name, mir_function_symbol, mir_function_symbol_of, mir_init_symbol_of, mir_method_symbol, mir_quote_string }
 import "optimize" { BranchSimplifyPass, ConstantFoldingPass, CopyPropagationPass, DeadCodePass, MirPassManager, StrengthReducePass }
-import "semantic" { MethodInfo, ModuleLoader, SemanticAnalyzer, SemanticContext, Symbol, SymbolKind, TargetInfo, qualify_name }
+import "semantic" { MethodInfo, ModuleLoader, SemanticAnalyzer, SemanticContext, Symbol, SymbolKind, TargetInfo, g_isolate_root, qualify_name }
 
 import "fs"
 import "os"
@@ -174,6 +174,19 @@ export class CompilerDriver {
     var programHasExceptions: bool = false
     /* y.mod 的 clibs：参与链接的 C 静态库/目标文件 */
     var clibs: Vector<string> = []
+    /* 本次编译的入口源文件（用于 --lib 判断哪些函数属于库导出） */
+    var entryPaths: Vector<string> = []
+    /* --lib 模式：只产出 .yar（MIR ZIP），不要求 main */
+    var libraryMode: bool = false
+    var libraryPath: string = ""
+    /* y.mod 的 ylibs：.yar（ZIP 内含 .mir）路径 */
+    var ylibPaths: Vector<string> = []
+    /* 从 ylibs 读入的接口声明与 MIR 函数 */
+    var ylibDecls: Vector<MirDecl> = []
+    var ylibFunctions: Vector<MirFunction> = []
+    var ylibProvided: Map<string, bool> = new Map<string, bool>()
+    var ylibStubPrograms: Vector<ProgramDeclNode> = []
+    var ylibCounter: int = 0
 
     init(emit_mode: string, verbose: bool, output_path: string, opt_level: int) {
         this.bag = new DiagnosticBag()
@@ -186,12 +199,25 @@ export class CompilerDriver {
         this.archName = "x64"
         this.platformName = "windows"
         this.clibs = []
+        this.entryPaths = []
+        this.libraryMode = false
+        this.libraryPath = ""
+        this.ylibPaths = []
+        this.ylibDecls = []
+        this.ylibFunctions = []
+        this.ylibProvided = new Map<string, bool>()
+        this.ylibStubPrograms = []
+        this.ylibCounter = 0
     }
 
     /* 多入口文件（工程级）：第一个文件作为"主文件"，其余一起参与编译。 */
     compileFiles(paths: Vector<string>): int {
         if paths.length == 0 {
             return 0
+        }
+        this.entryPaths = []
+        for entry_item in paths {
+            this.entryPaths.push(entry_item)
         }
         if paths.length == 1 {
             return this.compileFile(paths[0])
@@ -211,8 +237,22 @@ export class CompilerDriver {
         return this.compileCollected(loader, files, path, target)
     }
 
+    /* --lib：把库源码编译成 MIR 并打成 .yar（ZIP 内含 <库名>.mir）。 */
+    buildLibrary(paths: Vector<string>, out_path: string): int {
+        this.libraryMode = true
+        this.libraryPath = out_path
+        if paths.length == 0 {
+            this.bag.error("<lib>", 1, 1, "C0009", "库工程没有 sources")
+            return this.bag.errorCount()
+        }
+        return this.compileFiles(paths)
+    }
+
     /* 返回错误数；0 表示成功。 */
     compileFile(path: string): int {
+        if this.entryPaths.length == 0 {
+            this.entryPaths.push(path)
+        }
         /* 手写汇编输入：.s / .asm 走内置汇编器，直接产出目标文件 */
         if is_assembly_path(path) {
             return this.assembleFile(path)
@@ -229,6 +269,113 @@ export class CompilerDriver {
         return this.compileCollected(loader, files, path, target)
     }
 
+    /* 读取 ylibs（.yar=ZIP 内含 .mir）：解析接口声明与 MIR 函数。
+     * 接口声明会合成桩函数源码（空函数体），参与后续语义检查；
+     * MIR 函数在代码生成前并入函数表，桩符号不会被重新降级。 */
+    loadYlibs(target: TargetInfo) {
+        if this.ylibPaths.length == 0 {
+            return
+        }
+        var lib_index = 0
+        while lib_index < this.ylibPaths.length {
+            var lib_path = this.ylibPaths[lib_index]
+            var archive = ylib_archive_read(lib_path)
+            if !archive.ok {
+                this.bag.error(lib_path, 1, 1, "C0009",
+                               "无法读取 YI 静态库: " + archive.error)
+                lib_index += 1
+                continue
+            }
+            var found_mir = 0
+            var entry_index = 0
+            while entry_index < archive.names.length {
+                var entry_name = archive.names[entry_index]
+                if entry_name.endsWith(".mir") {
+                    var parser = new MirTextParser()
+                    var parsed = parser.parse(archive.texts[entry_index])
+                    if !parsed.ok {
+                        this.bag.error(lib_path, 1, 1, "C0012",
+                                       "YI 静态库 MIR 格式不兼容: " + parsed.error)
+                    } else if parsed.version != 1 {
+                        this.bag.error(lib_path, 1, 1, "C0012",
+                                       "YI 静态库 MIR 版本 " + (string)parsed.version + " 不受支持")
+                    } else {
+                        found_mir += 1
+                        this.ingestMirModule(parsed, target)
+                    }
+                }
+                entry_index += 1
+            }
+            if found_mir == 0 {
+                this.bag.error(lib_path, 1, 1, "C0009",
+                               "YI 静态库内没有可用的 .mir 编译单元")
+            }
+            lib_index += 1
+        }
+    }
+
+    /* 接收一个 .mir 模块：登记接口声明对应的符号（合成空体函数）与 MIR 函数。 */
+    ingestMirModule(parsed: MirParsedModule, target: TargetInfo) {
+        var decl_index = 0
+        var stub_packages: Vector<string> = []
+        var stub_texts: Vector<string> = []
+        while decl_index < parsed.declarations.length {
+            var declaration = parsed.declarations[decl_index]
+            this.ylibDecls.push(declaration)
+            if declaration.kind == "function" && declaration.name != "init" {
+                var slot = -1
+                var check = 0
+                while check < stub_packages.length {
+                    if stub_packages[check] == declaration.packageName {
+                        slot = check
+                    }
+                    check += 1
+                }
+                if slot < 0 {
+                    slot = stub_packages.length
+                    stub_packages.push(declaration.packageName)
+                    stub_texts.push("")
+                }
+                var line = "export function " + declaration.name + "(" + declaration.params + ")"
+                if declaration.returnType.length > 0 {
+                    line = line + ": " + declaration.returnType
+                }
+                line = line + " {\n}\n"
+                stub_texts[slot] = stub_texts[slot] + line
+            }
+            decl_index += 1
+        }
+        var group = 0
+        while group < stub_packages.length {
+            var package_name = stub_packages[group]
+            this.ylibCounter += 1
+            var stub_path = "__ylib_" + (string)this.ylibCounter + ".y"
+            if package_name.length > 0 {
+                stub_path = package_name + "/" + stub_path
+                if g_isolate_root.length > 0 {
+                    var isolate_prefix = g_isolate_root
+                    if !isolate_prefix.endsWith("/") && !isolate_prefix.endsWith("\\") {
+                        isolate_prefix = isolate_prefix + "/"
+                    }
+                    stub_path = isolate_prefix + stub_path
+                }
+            }
+            var stub_source = SourceFile.fromText(stub_path, stub_texts[group])
+            var stub_program = Parser.parseSource(stub_source, this.bag, this.pool)
+            if stub_program != nil {
+                this.ylibStubPrograms.push(stub_program)
+            }
+            group += 1
+        }
+        var fn_index = 0
+        while fn_index < parsed.functions.length {
+            var lib_function = parsed.functions[fn_index]
+            this.ylibFunctions.push(lib_function)
+            this.ylibProvided.set(lib_function.symbolName, true)
+            fn_index += 1
+        }
+    }
+
     /* 解析 → 语义 → 后端：被单文件/多文件入口共用。 */
     compileCollected(loader: ModuleLoader, files: Vector<string>, path: string,
                      target: TargetInfo): int {
@@ -236,6 +383,7 @@ export class CompilerDriver {
         /* 先判定整个程序是否用到 throw / try：只有在用到的程序里才在每个调用点
          * 插入"异常展开"检查（否则会给所有程序加上无谓的开销）。 */
         this.programHasExceptions = Driver_hasExceptionSyntax(files)
+        this.loadYlibs(target)
         if this.verbose {
             os.write_stdout("[mem] 装载后 存活 " + (string)rt_mem_live_kb() + " KB / 块 " +
                             (string)rt_mem_chunk_mb() + " MB\n")
@@ -264,6 +412,12 @@ export class CompilerDriver {
             }
         }
         loader.release()
+        /* ylibs 合成出来的接口桩：并入程序一起做语义检查（不写盘、不占 sources） */
+        var stub_index = 0
+        while stub_index < this.ylibStubPrograms.length {
+            programs.push(this.ylibStubPrograms[stub_index])
+            stub_index += 1
+        }
         this.pool.clear()
         if this.verbose {
             print("[mem] 解析完（源码已释放）存活 " + (string)rt_mem_live_kb() + " KB")
@@ -282,6 +436,11 @@ export class CompilerDriver {
             analyzer.release()
             return this.bag.errorCount()
         }
+        if this.libraryMode {
+            var library_errors = this.buildLibraryArtifact(analyzer, path)
+            analyzer.release()
+            return library_errors
+        }
         if this.emitMode == "check" {
             print("check ok: " + path + " files=" + (string)unit_count +
                   " classes=" + (string)analyzer.context.allClasses.length +
@@ -293,6 +452,224 @@ export class CompilerDriver {
         var errors = this.buildExecutable(analyzer, path)
         analyzer.release()
         return errors
+    }
+
+    /* ---------------- 静态库（--lib）：源码 → MIR → .yar(ZIP) ---------------- */
+
+    mirKeyFor(symbol: Symbol): string {
+        if symbol.kind == SymbolKind.SkMethod && symbol.ownerClass != nil {
+            return mir_method_symbol(symbol.ownerClass.packageName, symbol.ownerClass.name,
+                                     mir_accessor_method_name(symbol))
+        }
+        if symbol.kind == SymbolKind.SkFunction {
+            if symbol.name == "init" {
+                return mir_init_symbol_of(symbol)
+            }
+            return mir_function_symbol_of(symbol)
+        }
+        return symbol.packageName + "." + symbol.name
+    }
+
+    isLibrarySource(source_path: string): bool {
+        var index = 0
+        while index < this.entryPaths.length {
+            if normalize_library_path(source_path) == normalize_library_path(this.entryPaths[index]) {
+                return true
+            }
+            index += 1
+        }
+        return false
+    }
+
+    libraryParamText(declaration: FunctionDeclNode): string {
+        var out = ""
+        var index = 0
+        while index < declaration.parameters.length {
+            var parameter = declaration.parameters[index]
+            if index > 0 {
+                out = out + ", "
+            }
+            if parameter.isVariadic {
+                out = out + "..."
+            }
+            out = out + parameter.name
+            if parameter.declaredType != nil {
+                out = out + ": " + parameter.declaredType.text()
+            }
+            index += 1
+        }
+        return out
+    }
+
+    libraryReturnText(declaration: FunctionDeclNode): string {
+        if declaration.returnType == nil {
+            return ""
+        }
+        var out = declaration.returnType.text()
+        if declaration.extraReturnTypes.length > 0 {
+            out = "(" + out
+            var index = 0
+            while index < declaration.extraReturnTypes.length {
+                out = out + ", " + declaration.extraReturnTypes[index].text()
+                index += 1
+            }
+            out = out + ")"
+        }
+        return out
+    }
+
+    /* 编译库源码：导出非 private 顶层函数及其依赖闭包，写成 ZIP 内的 .mir */
+    buildLibraryArtifact(analyzer: SemanticAnalyzer, path: string): int {
+        var context = analyzer.context
+        var builder = new MirBuilder(context)
+        builder.usesExceptions = this.programHasExceptions
+        var exported: Vector<Symbol> = []
+        var queue: Vector<Symbol> = []
+        var symbol_index = 0
+        while symbol_index < context.allFunctions.length {
+            var candidate = context.allFunctions[symbol_index]
+            symbol_index += 1
+            if candidate.kind != SymbolKind.SkFunction {
+                continue
+            }
+            if candidate.isPrivate {
+                continue
+            }
+            if !this.isLibrarySource(candidate.sourcePath) {
+                continue
+            }
+            var declaration = candidate.declaration
+            if declaration == nil || !(declaration is FunctionDeclNode) {
+                continue
+            }
+            var function_decl = declaration as FunctionDeclNode
+            if function_decl.isExtern || function_decl.typeParameters.length > 0 {
+                continue
+            }
+            if candidate.name == "init" {
+                continue
+            }
+            exported.push(candidate)
+            queue.push(candidate)
+        }
+        if exported.length == 0 {
+            this.bag.error(path, 1, 1, "C0009", "库工程里没有可导出的顶层函数")
+            return this.bag.errorCount()
+        }
+        var functions: Vector<MirFunction> = []
+        var built: Map<string, bool> = new Map<string, bool>()
+        var guard = 0
+        while queue.length > 0 && guard < 100000 {
+            var symbol = queue[0]
+            queue.remove(0)
+            var key = this.mirKeyFor(symbol)
+            guard += 1
+            if built.has(key) {
+                continue
+            }
+            built.set(key, true)
+            /* 依赖的 ylib 已提供该函数：不重新降级，稍后并入 MIR */
+            if symbol.kind == SymbolKind.SkFunction {
+                var provided_name = mir_function_symbol_of(symbol)
+                if this.ylibProvided.has(provided_name) {
+                    guard += 1
+                    continue
+                }
+            }
+            var mir: MirFunction = nil
+            var errors_before = builder.errors
+            if symbol.kind == SymbolKind.SkMethod {
+                var method_info = find_method_info(symbol)
+                if method_info != nil {
+                    context.currentSource = symbol.sourcePath
+                    mir = builder.buildMethod(symbol.ownerClass, method_info)
+                }
+            } else {
+                var declaration = symbol.declaration
+                if declaration != nil && declaration is FunctionDeclNode &&
+                   !(declaration as FunctionDeclNode).isExtern {
+                    context.currentSource = symbol.sourcePath
+                    mir = builder.buildFunction(symbol, declaration as FunctionDeclNode)
+                }
+            }
+            if builder.errors > errors_before {
+                builder.requestedSymbols = []
+                guard += 1
+                continue
+            }
+            if mir != nil && !mir.isExtern {
+                functions.push(mir)
+            }
+            var requested_index = 0
+            while requested_index < builder.requestedSymbols.length {
+                queue.push(builder.requestedSymbols[requested_index])
+                requested_index += 1
+            }
+            builder.requestedSymbols = []
+        }
+        if this.bag.hasErrors() {
+            return this.bag.errorCount()
+        }
+        var lambda_index = 0
+        while lambda_index < builder.lambdaFunctions.length {
+            functions.push(builder.lambdaFunctions[lambda_index])
+            lambda_index += 1
+        }
+        if builder.usesPrint {
+            functions.push(make_runtime_print_function("__runtime_print_str", false))
+        }
+        if builder.usesPrintln {
+            functions.push(make_runtime_print_function("__runtime_println_str", true))
+        }
+        if builder.usesMap {
+            functions.push(make_runtime_str_hash_function())
+        }
+        /* 依赖 ylib 的 MIR 并入本库产物（自包含），避免使用方还要登记传递依赖 */
+        if this.ylibFunctions.length > 0 {
+            var present_names: Map<string, bool> = new Map<string, bool>()
+            for existing_function in functions {
+                present_names.set(existing_function.symbolName, true)
+            }
+            for library_function in this.ylibFunctions {
+                if !present_names.has(library_function.symbolName) {
+                    present_names.set(library_function.symbolName, true)
+                    functions.push(library_function)
+                }
+            }
+            present_names.releaseAll()
+        }
+        var sink = new MemoryTextSink()
+        sink.writeLine("mir 1")
+        sink.writeLine("target " + mir_quote_string(this.archName + "-" + this.platformName))
+        sink.writeLine("package " + mir_quote_string(""))
+        var export_index = 0
+        while export_index < exported.length {
+            var export_symbol = exported[export_index]
+            var export_decl = export_symbol.declaration as FunctionDeclNode
+            sink.writeLine("decl function " + mir_quote_string(export_symbol.name) + " " +
+                           mir_quote_string(this.libraryParamText(export_decl)) + " " +
+                           mir_quote_string(this.libraryReturnText(export_decl)) + " " +
+                           mir_quote_string(export_symbol.packageName))
+            export_index += 1
+        }
+        var fn_index = 0
+        while fn_index < functions.length {
+            functions[fn_index].writeText(sink)
+            fn_index += 1
+        }
+        var mir_text = sink.text()
+        var entry_name = mir_stem_of_path(this.libraryPath) + ".mir"
+        if !ylib_archive_write(this.libraryPath, entry_name, mir_text) {
+            this.bag.error(this.libraryPath, 1, 1, "C0009",
+                           "无法写出 YI 静态库 " + this.libraryPath)
+            return this.bag.errorCount()
+        }
+        if this.verbose {
+            print("[lib] " + this.libraryPath + " entry=" + entry_name +
+                  " exports=" + (string)exported.length +
+                  " functions=" + (string)functions.length)
+        }
+        return this.bag.errorCount()
     }
 
     /* ---------------- 后端 */
@@ -401,6 +778,14 @@ export class CompilerDriver {
                 continue
             }
             built.set(key, true)
+            /* ylib 提供的函数：MIR 已从 .yar 读入，桩声明不重新降级 */
+            if symbol.kind == SymbolKind.SkFunction {
+                var provided_name = mir_function_symbol_of(symbol)
+                if this.ylibProvided.has(provided_name) {
+                    guard += 1
+                    continue
+                }
+            }
             if this.verbose {
                 print("[lower] " + key)
             }
@@ -462,6 +847,20 @@ export class CompilerDriver {
         /* Map 的字符串键哈希由运行时函数提供（同样以 MIR 注入） */
         if builder.usesMap {
             functions.push(make_runtime_str_hash_function())
+        }
+        /* 并入 ylibs 提供的 MIR 函数（符号已存在时保留本工程生成的那份） */
+        if this.ylibFunctions.length > 0 {
+            var present_names: Map<string, bool> = new Map<string, bool>()
+            for existing_function in functions {
+                present_names.set(existing_function.symbolName, true)
+            }
+            for library_function in this.ylibFunctions {
+                if !present_names.has(library_function.symbolName) {
+                    present_names.set(library_function.symbolName, true)
+                    functions.push(library_function)
+                }
+            }
+            present_names.releaseAll()
         }
         if this.verbose {
             print("[MIR] 函数 " + (string)functions.length + " 个")
@@ -1091,4 +1490,40 @@ export function replace_extension(path: string, extension: string): string {    
         index -= 1
     }
     return path + extension
+}
+
+/* 路径规范化（--lib 判定函数是否属于库源文件）：去掉前导 "./"，统一分隔符。 */
+export function normalize_library_path(path: string): string {
+    var out = ""
+    var index = 0
+    while index < path.length {
+        var code = path.charCodeAt(index)
+        if code == '\\' {
+            out = out + "/"
+        } else {
+            out = out + path.substring(index, 1)
+        }
+        index += 1
+    }
+    while out.startsWith("./") {
+        out = out.substring(2, out.length - 2)
+    }
+    return out
+}
+
+/* 库路径 → 库名（去掉目录与扩展名，用于 ZIP 内 .mir 条目名）。 */
+export function mir_stem_of_path(path: string): string {
+    var name = path
+    var slash = last_path_sep(name)
+    if slash >= 0 {
+        name = name.substring(slash + 1, name.length - slash - 1)
+    }
+    var dot = last_char_index(name, 46)
+    if dot > 0 {
+        name = name.substring(0, dot)
+    }
+    if name.length == 0 {
+        name = "library"
+    }
+    return name
 }

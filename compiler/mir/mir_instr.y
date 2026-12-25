@@ -15,6 +15,7 @@
 // ============================================================================
 
 import "common" { TextSink }
+import "strconv" { bits_f64, f64_bits, parse_int }
 
 export enum MirOpcode: int {
     MoNop = 0,
@@ -191,29 +192,26 @@ export class MirInstr {
     }
 
     describe(): string {
-        if this.opcode == MirOpcode.MoLabel {
-            return this.target + ":"
+        var float_flag = "0"
+        if this.isFloatField {
+            float_flag = "1"
         }
-        if this.opcode == MirOpcode.MoJump {
-            return "  jmp " + this.target
-        }
-        if this.opcode == MirOpcode.MoReturn {
-            return "  ret v" + (string)this.src1
-        }
-        if this.opcode == MirOpcode.MoCall {
-            var out = "  v" + (string)this.dest + " = call " + this.symbol + "("
-            var index = 0
-            while index < this.arguments.length {
-                if index > 0 {
-                    out = out + ", "
-                }
-                out = out + "v" + (string)this.arguments[index]
-                index += 1
-            }
-            return out + ")"
-        }
-        return "  op" + (string)this.opcode + " v" + (string)this.dest +
-               ", v" + (string)this.src1 + ", v" + (string)this.src2
+        return "  ins op=" + (string)this.opcode +
+               " dest=" + (string)this.dest +
+               " src1=" + (string)this.src1 +
+               " src2=" + (string)this.src2 +
+               " iv=" + (string)this.intValue +
+               " fv=" + mir_float_bits_text(this.floatValue) +
+               " type=" + mir_quote_string(this.typeName) +
+               " cls=" + mir_quote_string(this.className) +
+               " sym=" + mir_quote_string(this.symbol) +
+               " tgt=" + mir_quote_string(this.target) +
+               " txt=" + mir_quote_string(this.textValue) +
+               " data=" + mir_quote_string(this.dataLabel) +
+               " line=" + (string)this.sourceLine +
+               " width=" + (string)this.elementWidth +
+               " float=" + float_flag +
+               " args=" + mir_int_list_text(this.arguments)
     }
 }
 
@@ -273,19 +271,126 @@ export class MirFunction {
         return this.instructions.length
     }
 
-    /* 序列化为 .mir 文本（阶段之间落盘、并发编译、问题复现都用它） */
+    /* 序列化为 .mir 文本（阶段之间落盘、并发编译、问题复现都用它）。
+     * 字段完整覆盖，可与 mir_text.y 的解析器无损往返。 */
     writeText(sink: TextSink) {
-        var header = "func " + this.symbolName
-        if this.isExtern {
-            header = header + " extern \"" + this.externalName + "\""
+        sink.writeLine("func " + mir_quote_string(this.symbolName))
+        sink.writeLine("  orig " + mir_quote_string(this.name))
+        sink.writeLine("  ret " + mir_quote_string(this.returnTypeName))
+        sink.writeLine("  regs " + (string)this.registerCount)
+        sink.writeLine("  params" + mir_int_tokens(this.parameters))
+        sink.writeLine("  forced" + mir_int_tokens(this.forcedSpills))
+        sink.writeLine("  captured" + mir_int_tokens(this.capturedRegisters))
+        sink.writeLine("  wide" + mir_wide_tokens(this.wideRegisters, this.wideSizes))
+        var method_flag = "0"
+        if this.isMethod {
+            method_flag = "1"
         }
-        sink.writeLine(header)
-        sink.writeLine("  params " + (string)this.parameters.length +
-                       " regs " + (string)this.registerCount +
-                       " ret " + this.returnTypeName)
+        sink.writeLine("  method " + method_flag)
+        sink.writeLine("  owner " + mir_quote_string(this.ownerClassName))
+        sink.writeLine("  this " + (string)this.thisRegister)
+        sink.writeLine("  package " + mir_quote_string(this.packageName))
+        sink.writeLine("  source " + mir_quote_string(this.sourcePath))
+        var extern_flag = "0"
+        if this.isExtern {
+            extern_flag = "1"
+        }
+        sink.writeLine("  extern " + extern_flag + " " + mir_quote_string(this.externalName))
         for instr in this.instructions {
             sink.writeLine(instr.describe())
         }
         sink.writeLine("end")
     }
+}
+
+/* ------------------------------------------------------------ 文本编码工具 */
+
+export function mir_quote_string(text: string): string {
+    var out = "\""
+    var index = 0
+    while index < text.length {
+        var code = text.charCodeAt(index)
+        if code == 34 {
+            out = out + "\\\""
+        } else if code == 92 {
+            out = out + "\\\\"
+        } else if code == 10 {
+            out = out + "\\n"
+        } else if code == 13 {
+            out = out + "\\r"
+        } else if code == 9 {
+            out = out + "\\t"
+        } else if code < 32 || code == 127 {
+            out = out + "\\x" + mir_hex_byte(code)
+        } else {
+            out = out + text.substring(index, 1)
+        }
+        index += 1
+    }
+    return out + "\""
+}
+
+function mir_hex_byte(code: int): string {
+    var digits = "0123456789abcdef"
+    var high = (code >> 4) & 15
+    var low = code & 15
+    return digits.substring(high, 1) + digits.substring(low, 1)
+}
+
+/* 浮点按 64 位位模式写成 "有符号高32:无符号低32"，避免十进制精度损失。 */
+export function mir_float_bits_text(value: float64): string {
+    var bits = f64_bits(value)
+    var high = (bits >> 32) & 4294967295
+    if high >= 2147483648 {
+        high = high - 4294967296
+    }
+    var low = bits & 4294967295
+    return (string)high + ":" + (string)low
+}
+
+export function mir_float_from_bits_text(text: string): float64 {
+    var colon = text.indexOf(":")
+    if colon < 0 {
+        return bits_f64(parse_int(text, 10))
+    }
+    var high = parse_int(text.substring(0, colon), 10)
+    var low = parse_int(text.substring(colon + 1, text.length - colon - 1), 10)
+    return bits_f64(high * 4294967296 + low)
+}
+
+function mir_int_tokens(items: Vector<int>): string {
+    var out = ""
+    var index = 0
+    while index < items.length {
+        out = out + " " + (string)items[index]
+        index += 1
+    }
+    return out
+}
+
+function mir_wide_tokens(registers: Vector<int>, sizes: Vector<int>): string {
+    var out = ""
+    var index = 0
+    while index < registers.length {
+        var size = 0
+        if index < sizes.length {
+            size = sizes[index]
+        }
+        out = out + " " + (string)registers[index] + ":" + (string)size
+        index += 1
+    }
+    return out
+}
+
+export function mir_int_list_text(items: Vector<int>): string {
+    var out = ""
+    var index = 0
+    while index < items.length {
+        if index > 0 {
+            out = out + ","
+        }
+        out = out + (string)items[index]
+        index += 1
+    }
+    return out
 }

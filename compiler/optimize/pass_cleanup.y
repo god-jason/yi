@@ -63,13 +63,14 @@ export class CopyPropagationPass extends MirPassBase {
                 argument_index += 1
             }
             /* 记录/清除别名。清除用"置 -1"而不是 Map.delete：阶段 0 的引导编译器
-             * 把 delete 的参数按原始值传（与装箱约定不一致），用 delete 会踩空指针。 */
+             * 把 delete 的参数按原始值传（与装箱约定不一致），用 delete 会踩空指针。
+             * 写入 dest 时，凡是别名指向 dest 的寄存器（dest 的值已变）都要失效；
+             * 否则 `var b = a` 之后修改 a，后续读 b 会被错误替换成新 a。 */
             if opcode == MirOpcode.MoMove && instr.src1 >= 0 {
+                invalidate_alias_target(aliases, instr.dest)
                 aliases.set(instr.dest, instr.src1)
             } else if mir_writes_dest(instr) {
-                if aliases.has(instr.dest) {
-                    aliases.set(instr.dest, -1)
-                }
+                invalidate_alias_target(aliases, instr.dest)
             }
             index += 1
         }
@@ -164,4 +165,23 @@ export function resolve_alias(aliases: Map<int, int>, register: int): int {
         steps += 1
     }
     return current
+}
+
+/* 某个寄存器被重新赋值：使"别名指向它"以及"它自身作为别名"的记录全部失效。 */
+function invalidate_alias_target(aliases: Map<int, int>, register: int): int {
+    if aliases.has(register) {
+        aliases.set(register, -1)
+    }
+    var stale: Vector<int> = []
+    for key in aliases.keys() {
+        if key != register && resolve_alias(aliases, key) == register {
+            stale.push(key)
+        }
+    }
+    var index = 0
+    while index < stale.length {
+        aliases.set(stale[index], -1)
+        index += 1
+    }
+    return 0
 }

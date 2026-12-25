@@ -15,7 +15,7 @@
 //       --  之后的参数交给被编译出来的程序（仅 run）
 // ============================================================================
 
-import "driver" { CompilerDriver, find_root_prefix, last_char_index, last_path_sep, replace_extension, ylib_extract, ylib_write }
+import "driver" { CompilerDriver, find_root_prefix, last_char_index, last_path_sep, replace_extension }
 import "semantic" { set_modules_prefix, set_package_isolation }
 
 import "os"
@@ -50,7 +50,7 @@ export function print_usage() {
     print("  --parallel         打开函数级并行代码生成")
     print("  --leak-check       结束前打印内存分配统计")
     print("  --memleak          跟踪存活块，退出时打印泄漏报告（慢）")
-    print("  --lib              build 模式下产出 YI 静态库（.yar 编译单元包）")
+    print("  --lib              build 模式下产出 YI 静态库（.yar：ZIP 内含 MIR）")
     print("  --noabi / --test / --keep / --no-cache / --cache-dir")
     print("                     兼容 v1 命令行：y2 无对应实现，接受但忽略")
     print("  -v, --verbose      显示过程")
@@ -82,7 +82,7 @@ export class Options {
     var modPath: string = ""
     /* 工程登记的 C 静态库/目标文件（y.mod 的 clibs） */
     var clibs: Vector<string> = []
-    /* --lib：产出 YI 静态库（.yar）而不是可执行文件 */
+    /* --lib：产出 YI 静态库（.yar：ZIP 内含 MIR）而不是可执行文件 */
     var buildLib: bool = false
 
     init() {
@@ -195,7 +195,7 @@ export function parse_args(o: Options) {
         } else if argument == "-v" || argument == "--verbose" {
             o.verbose = true
         } else if argument == "--lib" {
-            /* --lib：把工程的 sources 打成 YI 静态库（.yar 编译单元包） */
+            /* --lib：把工程的 sources 编译成 MIR 并打成 YI 静态库（.yar：ZIP 内含 MIR） */
             o.buildLib = true
         } else if argument == "--parallel" {
             o.parallel = true
@@ -509,29 +509,18 @@ export function build_project(o: Options): int {
     }
     set_modules_prefix(find_root_prefix() + "modules/")
     set_package_isolation(isolate_root, spec.isolate != "none")
-    /* --lib：只产出 YI 静态库（.yar 编译单元包） */
+    /* --lib：只产出 YI 静态库（.yar：ZIP 内含 MIR） */
     if o.buildLib {
         return build_library_project(o, spec)
     }
     /* 工程登记的 C 静态库随本次构建参与链接 */
     o.clibs = spec.clibs
-    /* ylibs：把包内源码展开到 compiler/build/ylib/<库名>/ 后并入 sources */
+    /* ylibs：编译产物包（.yar=ZIP 内含 .mir），由驱动读取 MIR 并入代码生成 */
     var sources: Vector<string> = []
     for source in spec.sources {
         sources.push(source)
     }
-    for library in spec.ylibs {
-        var base_dir = "compiler/build/ylib/" + library_stem(library)
-        var expanded = ylib_extract(library, base_dir)
-        if expanded.length == 0 {
-            os.write_stderr("y2: error[C0009]: 无法读取 YI 静态库 " + library + "\n")
-            return 1
-        }
-        for expanded_file in expanded {
-            sources.push(expanded_file)
-        }
-    }
-    return compile_inputs(o, sources)
+    return compile_inputs(o, sources, spec.ylibs)
 }
 
 /* 库文件名 → 展开目录名（去掉目录与扩展名） */
@@ -548,7 +537,7 @@ export function library_stem(path: string): string {
     return name
 }
 
-/* --lib：把工程 sources 打成 .yar；产物路径取 output（缺省 <name>.yar） */
+/* --lib：编译库源码为 MIR 并打成 .yar（ZIP 内含 <name>.mir）；产物路径取 output */
 export function build_library_project(o: Options, spec: ProjectSpec): int {
     var out_path = o.output
     if out_path.length == 0 {
@@ -559,17 +548,28 @@ export function build_library_project(o: Options, spec: ProjectSpec): int {
     } else if !out_path.endsWith(".yar") {
         out_path = replace_extension(out_path, ".yar")
     }
-    var target = o.archName + "-" + o.platformName
-    if !ylib_write(out_path, target, spec.dir, spec.sources) {
-        os.write_stderr("y2: error[C0009]: 无法写出 YI 静态库 " + out_path + "\n")
-        return 1
+    var driver = new CompilerDriver("lib", o.verbose, out_path, o.optLevel)
+    driver.enableRegisters = !o.noRegalloc
+    driver.enableParallel = o.parallel
+    driver.archName = o.archName
+    driver.platformName = o.platformName
+    driver.clibs = o.clibs
+    driver.ylibPaths = spec.ylibs
+    var errors = driver.buildLibrary(spec.sources, out_path)
+    driver.report()
+    driver.dispose()
+    if o.leakCheck {
+        rt_mem_report()
     }
-    print("lib: " + out_path + " sources=" + (string)spec.sources.length +
-          " target=" + target)
-    return 0
+    if errors == 0 {
+        print("lib: " + out_path + " sources=" + (string)spec.sources.length +
+              " target=" + o.archName + "-" + o.platformName)
+    }
+    return errors
 }
 
-export function compile_inputs(o: Options, paths: Vector<string>): int {
+export function compile_inputs(o: Options, paths: Vector<string>,
+                               ylibs: Vector<string>): int {
     if paths.length == 0 {
         print_usage()
         return 1
@@ -580,6 +580,7 @@ export function compile_inputs(o: Options, paths: Vector<string>): int {
     driver.archName = o.archName
     driver.platformName = o.platformName
     driver.clibs = o.clibs
+    driver.ylibPaths = ylibs
     var errors = driver.compileFiles(paths)
     driver.report()
     driver.dispose()
@@ -591,7 +592,8 @@ export function compile_inputs(o: Options, paths: Vector<string>): int {
 
 /* run：编译后执行产物（把 -- 之后的参数原样传给它） */
 export function run_built(o: Options): int {
-    var errors = compile_inputs(o, o.inputs)
+    var no_ylibs: Vector<string> = []
+    var errors = compile_inputs(o, o.inputs, no_ylibs)
     if errors > 0 {
         return errors
     }
@@ -622,7 +624,8 @@ export function main() {
     } else if options.cmd == "run" {
         errors = run_built(options)
     } else {
-        errors = compile_inputs(options, options.inputs)
+        var no_ylibs: Vector<string> = []
+        errors = compile_inputs(options, options.inputs, no_ylibs)
     }
     if errors > 0 {
         os.exit(1)

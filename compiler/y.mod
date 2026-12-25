@@ -75,6 +75,7 @@ sources:
   - semantic/semantic_analyzer.y
   # ---- 中端（MIR） ----
   - mir/mir_instr.y
+  - mir/mir_text.y
   - mir/mir_builder.y
   # ---- 优化 ----
   - optimize/mir_pass.y

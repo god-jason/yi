@@ -67,9 +67,11 @@ modules/crypto/tls.y \
 modules/compress/rle.y \
 modules/compress/util.y \
 modules/compress/deflate.y \
-modules/compress/gzip.y \
-modules/compress/zip.y \
-modules/compress/tar.y \
+modules/compress/gzip/gzip.y \
+modules/compress/zip/zip.y \
+modules/compress/tar/tar.y \
+modules/compress/zstd/zstd.y \
+modules/compress/xz/xz.y \
 modules/html/html.y \
 modules/image/image.y \
 modules/net/net.y \

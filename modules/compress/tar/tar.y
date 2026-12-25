@@ -6,9 +6,12 @@
 //   tw.push("dir/a.txt", from_string("hello"))
 //   var bytes = tw.bytes()
 //
-//   tar_entries(bytes)        条目名列表
-//   tar_read(bytes, name)     读出条目字节
-//   tar_has(bytes, name)      是否存在
+//   var tr = new TarReader(bytes)
+//   tr.entries()              条目名列表
+//   tr.read("dir/a.txt")      读出条目字节
+//   tr.has("dir/a.txt")       是否存在
+//
+//   tar_entries / tar_read / tar_has 为兼容函数。
 //
 // 每个成员 = 512 字节头（名字/权限/大小/校验和）+ 数据（补齐到 512 的倍数），
 // 结尾是两个全零块。生成的归档可被 tar 命令直接解开。
@@ -106,6 +109,29 @@ export class TarWriter {
             k += 1
         }
         return out.bytes()
+    }
+}
+
+export class TarReader {
+    var data: byte[]
+
+    init(bytes: byte[]) {
+        this.data = bytes
+    }
+
+    /* 条目名列表 */
+    entries(): Vector<string> {
+        return tar_entries(this.data)
+    }
+
+    /* 读出条目；不存在返回空数组 */
+    read(name: string): byte[] {
+        return tar_read(this.data, name)
+    }
+
+    /* 是否存在 */
+    has(name: string): bool {
+        return tar_has(this.data, name)
     }
 }
 

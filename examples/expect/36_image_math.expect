@@ -1,5 +1,5 @@
 img 4x3 px ff0000 rgb 0,255,128
-sizes ppm 47 bmp 90 png 107
+sizes ppm 47 bmp 90 png 91
 ppm magic [P6]
 roundtrip bmp true png true ppm true
 png header 4x3 sig 504e47

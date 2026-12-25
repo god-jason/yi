@@ -1242,7 +1242,7 @@ clibs:                        # C 静态库 / 导入库 / 目标文件
   - ../lib/libminiutf8.a
   - ../lib/libz.a
 
-ylibs:                        # YI 静态库（.yar 编译单元包）
+ylibs:                        # YI 静态库（.yar：ZIP 归档，内含 MIR 编译产物）
   - ../build/libutil.yar
 ```
 
@@ -1257,13 +1257,15 @@ ylibs:                        # YI 静态库（.yar 编译单元包）
 | `deps` / `modules` | 依赖目录列表（行为相同） |
 | **`isolate`** | 子目录隔离：`subdirs`（默认，每个子目录是子模块）/ `none`（工程内同一命名空间） |
 | **`clibs`** | **C 静态库/目标文件**（`.a`、`.o`；x64 COFF），按顺序交给链接器 |
-| **`ylibs`** | **YI 静态库**（`.yar`，由 `y2 build --lib` 产出的编译单元包） |
+| **`ylibs`** | **YI 静态库**（`.yar`：ZIP 归档，内含 `y2 build --lib` 编译出的 `.mir`） |
 
 - 所有路径相对**所用 mod 文件**所在目录解析。
 - `clibs`/`ylibs` 里的库按声明顺序参与链接：`clibs` 提供 C 符号（`extern` 声明由此
-  解析），`ylibs` 提供已编译的 YI 模块（等价于把对应源码加入 `sources`）。
+  解析），`ylibs` 提供已编译的 YI 模块：`--lib` 把库源码经前端/语义/降级为 MIR 后
+  序列化进 ZIP（条目 `<库名>.mir`）；使用方登记后读取 `.mir`，按其中的 `decl` 接口
+  合成声明参与语义检查，并把 MIR 函数并入代码生成（不再重新编译库源码）。
   `ylibs` 与同名源码同时出现时以 `.yar` 为准。
-- 找不到库文件报 `C0009`；`ylibs` 版本不兼容报 `C0012`。
+- 找不到库文件报 `C0009`；`ylibs` 版本不兼容（MIR 版本或格式非法）报 `C0012`。
 - `isolate: none` 只给尚未迁移的旧工程用；`compiler/y.mod` 已使用 `isolate: subdirs`，
   新工程也不应写它。
 - 平台后缀过滤同样适用于 `sources`：`_windows.y` / `_linux.y` / `_darwin.y` /
@@ -1409,6 +1411,59 @@ print((string)st.has("x"))
 | `panic(msg)` | stderr 打 `panic: msg` 并 `exit(2)` |
 | `sizeof(T)` | 类型的字节宽度（编译期常量） |
 
+### 12.9 `compress` 压缩
+
+`import "compress"` 会一并导出 `zip` / `tar` / `gzip` / `zstd` / `xz` 子模块与根目录
+的 `deflate` / `rle` / `util`，全部为纯 YI 实现（无外部依赖）。
+归档类均用 `push(name, data)` 追加成员、`bytes()` 取归档字节；读取类用
+`entries()` / `read(name)` / `has(name)`。
+
+| 模块 | 接口 | 说明 |
+| --- | --- | --- |
+| `deflate` | `deflate_raw` / `inflate_raw` | 裸 DEFLATE（RFC 1951），动态 Huffman 压缩 |
+| | `deflate` / `inflate` / `is_zlib` | zlib 容器（头 `78 01` + 裸流 + Adler-32） |
+| `rle` / `util` | `rle_encode` / `rle_decode` / `ratio_text` | 游程编码与压缩比文本 |
+| `zip` | `ZipWriter`：`push(name, data)` `bytes()`；`ZipReader(bytes)`：`entries()` `read(name)` `has(name)` | ZIP 归档，优先 deflate(method=8)，不变小时用存储(method=0) |
+| | `zip_entries(b)` `zip_read(b, name)` `zip_has(b, name)` | ZIP 兼容函数 |
+| `tar` | `TarWriter`：`push(name, data)` `bytes()`；`TarReader(bytes)`：`entries()` `read(name)` `has(name)` | tar（ustar）归档，可由 `tar` 命令解开 |
+| | `tar_entries(b)` `tar_read(b, name)` `tar_has(b, name)` | tar 兼容函数 |
+| `gzip` | `gzip_encode(data)` `gzip_decode(gz)` `is_gzip(b)` `gzip_size(gz)` | gzip（RFC 1952）：头 + 裸 deflate + CRC32 + 原始长度 |
+| | `GzipWriter`：`encode(data)` `push(data)` `bytes()`；`GzipReader(gz)`：`valid()` `decode()` `size()` | gzip 类封装 |
+| `zstd` | `zstd_compress(data)` `zstd_decompress(zst)` `is_zstd(b)` | Zstandard（RFC 8878）子集 |
+| | `ZstdWriter`：`encode(data)` `push(data)` `bytes()`；`ZstdReader(zst)`：`valid()` `decode()` | zstd 类封装 |
+| `xz` | `xz_compress(data)` `xz_decompress(xz)` `is_xz(b)` | XZ 容器 + LZMA2 子集（CRC32 校验） |
+| | `XzWriter`：`encode(data)` `push(data)` `bytes()`；`XzReader(xz)`：`valid()` `decode()` | xz 类封装 |
+
+```yi
+import "compress"
+import "bytes"
+
+var zw = new compress.ZipWriter()
+zw.push("a.txt", bytes.from_string("hello"))
+var zb = zw.bytes()
+print(bytes.to_string(compress.zip_read(zb, "a.txt")))   // hello
+
+var gz = compress.gzip_encode(bytes.from_string("hi"))
+print(compress.is_gzip(gz))                    // true
+
+var xz = compress.xz_compress(bytes.from_string("data"))
+var zr = new compress.XzReader(xz)
+print(zr.valid())                              // true
+```
+
+实现边界：
+
+- `zstd` 压缩端使用单段帧头、每块最多 128 KiB（全同字节用 RLE 块，其余用
+  3 字节哈希链 LZ77 + Raw 字面量 + 预定义 FSE 序列），压缩不赢时退回 Raw 块；
+  解压端支持 Raw/RLE/Compressed/Treeless 字面量段（单流与 4 流）、Huffman
+  直接与 FSE 压缩权重、序列 FSE 模式 0–3、重复偏移与跨块历史；**不支持外部
+  字典、不校验 xxHash64 校验和、不支持多帧拼接**，未强制执行 window size。
+- `xz` 编码端为单 Block、单 LZMA2 过滤器、每 64 KiB 一个 chunk（可压缩用
+  LZMA 范围编码，否则未压缩 chunk），容器使用 CRC32 校验；解码端支持 LZMA2
+  未压缩/LZMA chunk、单过滤器 LZMA2 与 CRC32，跳过其它校验类型。
+- 生成的 zip/tar/gz/zst/xz 字节流均可被系统 `unzip`/`tar`/`gzip`/`xz` 及
+  Node `zlib` 解开。
+
 ---
 
 ## 13. C 语言互操作
@@ -1422,7 +1477,7 @@ print((string)st.has("x"))
 | C 兼容 `struct`（布局、**按值或指针**传参/返回） | 支持 |
 | 定长数组 `T[N]`（直接声明与 struct 字段） | 支持（内联、无对象头） |
 | 链接 C 静态库/目标文件（`y.mod` 的 `clibs`） | 支持（x64 COFF 目标文件/归档，按需拉起成员） |
-| YI 静态库（`y.mod` 的 `ylibs`） | 支持（`.yar` 源码包，等价于加入 `sources`） |
+| YI 静态库（`y.mod` 的 `ylibs`） | 支持（`.yar` 为 ZIP，内含 MIR 编译产物；使用方读取 MIR 参与代码生成） |
 | 把 YI 函数导出给 C 调用 | **不在支持范围**（不生成 C ABI 包装） |
 | C 回调/函数指针、可变参数、C++ | 不支持 |
 
@@ -1894,7 +1949,7 @@ kind：`1` String、`2` Vector/List、`3` Map、`4` Set、`5` Buffer、`7` File�
 | 严格访问控制 | 默认 `public`；`protected` 限同包；`private` 限当前文件；越界报 `S0080`（成员访问、静态成员、跨包导入都会检查） |
 | 字符串跨行 + 相邻自动拼接 | 词法层：字面换行不进入字符串值，相邻字符串字面量（中间只允许空白/注释）拼成一个 token |
 | `y.mod` 的 `clibs` | 真实链接：程序先产出 COFF 目标文件，再由 `CoffLinker` 与 C 目标文件/归档一起按 AMD64 规则应用重定位（REL32/ADDR64/ADDR32/ADDR32NB/SECREL/SECTION）并写 PE；归档成员"按需拉起"，系统 DLL 导入生成跳转桩 |
-| `y.mod` 的 `ylibs` | `y2 build --lib` 把工程源码打成 `.yar` 编译单元包；使用方登记后展开到 `compiler/build/ylib/<库名>/` 并入 `sources`（与规范"等价于加入 sources"一致） |
+| `y.mod` 的 `ylibs` | `y2 build --lib` 把工程源码编译成 MIR（完整字段文本序列化）并打成 ZIP（`.yar`，条目 `<库名>.mir`）；使用方读取 ZIP 内的 `.mir`：接口 `decl` 合成空体函数声明参与语义检查，MIR 函数并入优化/代码生成，不再编译库源码 |
 | 严格子目录模块隔离 | `isolate: subdirs`（默认）：工程每个子目录是独立子模块，跨子模块必须先用 `import` 引入（整包/别名/分组），取消隐式模块访问与跨包短名类回退，跨模块使用未 `export` 的顶层符号报 `S0060`；`modules/` 下的基础库仍按首段取包名；compiler 自身已迁移为每层一个子模块 |
 | 不导出 YI 函数给 C | 一致（y2 只有 PE 导出表符号，无 C ABI 包装） |
 
@@ -1903,7 +1958,7 @@ kind：`1` String、`2` Vector/List、`3` Map、`4` Set、`5` Buffer、`7` File�
 | 条目 | 说明 |
 | --- | --- |
 | `clibs` 的目标范围 | 只支持 x64/windows 的 COFF 目标文件与归档（`.o`/`.a`）；MSVC 导入库（`.lib` 里的 `xxx.dll` 成员）与 32 位目标报 `C0009` |
-| `ylibs` 的形态 | `.yar` 存的是源码包而不是机器码归档，跨目标可直接复用，但不会跳过前端 |
+| `ylibs` 的导出范围 | `.yar` 是目标无关的 MIR（ZIP 压缩）编译产物包；当前导出非 `private` 顶层函数及其依赖闭包，类/结构体定义、全局变量与模块级 `init` 暂不随库导出 |
 
 ### C.4 其它限制（两个版本一致）
 

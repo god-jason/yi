@@ -6,9 +6,14 @@
 //   gzip_decode(gz)              解开（校验魔数；失败返回空数组）
 //   is_gzip(data)                是否 gzip（1f 8b）
 //
-// deflate 部分用的是同目录的 deflate()（存储块），因此产物能被 gunzip 解开。
+// 类封装：
+//   var gw = new GzipWriter(); var gz = gw.encode(data)
+//   var gr = new GzipReader(gz); gr.valid() / gr.size() / gr.decode()
+//
+// deflate 部分使用 compress/deflate 的动态 Huffman 压缩，产物能被 gunzip 解开。
 // ============================================================================
 
+import "compress"
 import "crypto"
 export function is_gzip(b: byte[]): bool {
     if b == nil || b.length < 2 {
@@ -96,4 +101,49 @@ export function gzip_size(b: byte[]): int {
     var i = b.length - 4
     return (b[i] & 255) + (b[i + 1] & 255) * 256 + (b[i + 2] & 255) * 65536 +
            (b[i + 3] & 255) * 16777216
+}
+
+export class GzipWriter {
+    var pending: byte[] = nil
+
+    init() {
+        this.pending = nil
+    }
+
+    /* 把 data 压成 gzip 字节流 */
+    encode(data: byte[]): byte[] {
+        return gzip_encode(data)
+    }
+
+    /* 数据暂存后由 bytes() 生成（与 ZipWriter/TarWriter 写法对齐） */
+    push(data: byte[]) {
+        this.pending = data
+    }
+
+    bytes(): byte[] {
+        return gzip_encode(this.pending)
+    }
+}
+
+export class GzipReader {
+    var data: byte[]
+
+    init(bytes: byte[]) {
+        this.data = bytes
+    }
+
+    /* 是否带 gzip 魔数 */
+    valid(): bool {
+        return is_gzip(this.data)
+    }
+
+    /* 解开 gzip 流（失败返回空数组） */
+    decode(): byte[] {
+        return gzip_decode(this.data)
+    }
+
+    /* 头部记录的原始长度 */
+    size(): int {
+        return gzip_size(this.data)
+    }
 }
